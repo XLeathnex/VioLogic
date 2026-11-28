@@ -4,6 +4,7 @@
 #include "Theme.h"
 
 #include <cmath>
+#include <cstring>
 #include <iterator>
 
 using namespace brand;
@@ -15,31 +16,26 @@ namespace
     constexpr float kPad = 24.0f;
 
     // The graphs on the right, from the top down: pitch, a small gap, loudness, time marks.
-    constexpr float kGraphTop = 16.0f, kGraphBottom = 14.0f;
+    // The pitch and loudness heights come from layout::graphSplit (75 / 25).
+    constexpr float kGraphTop = (float) layout::kGraphTop, kGraphBottom = (float) layout::kGraphBottom;
     constexpr float kLabelWidth = 30.0f;
-    constexpr float kLevelHeight = 64.0f, kLevelGap = 10.0f, kTimeRowHeight = 16.0f;
+    constexpr float kLevelGap = (float) layout::kLevelGap, kTimeRowHeight = (float) layout::kTimeRowHeight;
 
-    // The loudness scale, the same as the input meter's.
+    // The loudness scale of the standard view, the same as the input meter's.
     constexpr float kLowDb = -72.0f, kHighDb = 0.0f;
 
     // The emblem behind the grid: there, but never in the way of the lines.
     constexpr float kWatermarkOpacity = 0.08f;
 
-    /** One zoom step: the time and pitch span shown, and how far apart the time marks are. */
-    struct ZoomStep { float seconds, semitones, tick; };
-
-    // Time and pitch zoom together: short and narrow for fast runs and vibrato,
-    // long and wide for whole phrases. The middle one is the standard view.
-    constexpr ZoomStep kZoomSteps[] = { { 1.5f, 5.0f, 0.5f }, { 3.0f, 8.0f, 1.0f }, { 6.0f, 14.0f, 1.0f },
-                                        { 12.0f, 24.0f, 2.0f }, { 24.0f, 36.0f, 4.0f } };
-    constexpr int kStandardZoom = 2;
-    constexpr int kZoomCount = (int) std::size (kZoomSteps);
-
-    static_assert ((float) LiveDisplay::kFrames > kZoomSteps[kZoomCount - 1].seconds * (float) LiveDisplay::kFramesPerSecond,
+    static_assert ((float) LiveDisplay::kFrames > layout::kTimeSteps[layout::kZoomSteps - 1].seconds * (float) LiveDisplay::kFramesPerSecond,
                    "the history must hold the longest zoom step");
 
-    // The zoom strip in the top left corner of the pitch graph.
-    constexpr int kStripInset = 6, kStripHeight = 22, kSignWidth = 26, kResetWidth = 70;
+    // The zoom strip in the top left corner of the pitch graph:
+    // [- | Zeit | +] 6 [- | Hoehe | +] 6 [Standard], 232 px.
+    constexpr int kStripInset = 6, kStripHeight = 22, kSignWidth = 22, kTimeLabelWidth = 32, kHeightLabelWidth = 36,
+                  kGroupGap = 6, kResetWidth = 64;
+    constexpr int kStripWidth = 4 * kSignWidth + kTimeLabelWidth + kHeightLabelWidth + 2 * kGroupGap + kResetWidth;
+    static_assert (kStripWidth == 232, "the zoom strip of the design");
 
     const juce::String& minus()
     {
@@ -105,19 +101,41 @@ namespace
         "Die gespielte Note: rot, solange sie als MIDI gesendet wird, grau, wenn sie nur geh\xc3\xb6rt wird. "
         "Darunter die Stimmung von \xe2\x88\x92" "50 bis +50 Cent und die Frequenz, ganz unten, was gerade hinausgeht.";
 
+    // spec 6, verbatim: over the pitch graph and over the loudness lane, then the part's own text
+    const char* const kAnalysisTip =
+        "Oben (75 %) siehst du den Tonh\xc3\xb6henverlauf, unten (25 %) die synchronisierte Lautst\xc3\xa4rke-Waveform "
+        "inklusive Schwellenwert-Linien. Zoome Zeit (X-Achse) und Tonh\xc3\xb6he/Pegel (Y-Achse) unabh\xc3\xa4ngig voneinander.";
+
     const char* const kPitchTip =
         "Tonh\xc3\xb6henverlauf, ganz rechts ist jetzt. Die silberwei\xc3\x9f" "e Linie mit rotem Schein ist die erkannte "
         "Melodie, solange sie als MIDI gesendet wird; grau ist, was nur geh\xc3\xb6rt, aber nicht gesendet wird. Die roten "
-        "Balken sind die gesendeten MIDI-Noten, ihre Kante links ist der Notenbeginn. Mit \xe2\x88\x92 und + oben links "
-        "zoomen: kurz f\xc3\xbcr schnelle L\xc3\xa4ufe und Vibrato, lang f\xc3\xbcr ganze Phrasen. Standard holt die "
-        "normale Ansicht zur\xc3\xbc" "ck.";
+        "Balken sind die gesendeten MIDI-Noten, ihre Kante links ist der Notenbeginn. Die d\xc3\xbcnnen silbernen Linien "
+        "sind die Harmoniestimmen.";
 
+    // {range}: the dB range of the lane at the current zoom ("von -72 bis 0 dB")
     const char* const kLevelTip =
-        "Lautst\xc3\xa4rkeverlauf im selben Zeitraster wie die Tonh\xc3\xb6he dar\xc3\xbc" "ber, von \xe2\x88\x92" "72 bis 0 dB: "
+        "Lautst\xc3\xa4rkeverlauf im selben Zeitraster wie die Tonh\xc3\xb6he dar\xc3\xbc" "ber, {range}: "
         "Bogenansatz, Crescendo und Decrescendo direkt unter den gespielten T\xc3\xb6nen. Rot, solange eine Note gesendet wird. "
         "Die obere Linie (In) ist die Einschalt-Schwelle: dar\xc3\xbc" "ber kann ein Ton beginnen. Die gestrichelte (Out) "
         "ist die Ausschalt-Schwelle: darunter endet er. Beide folgen den Reglern. Die Punkte zeigen, wo eine Note "
-        "beginnt (rot) und wo sie endet (silbern).";
+        "beginnt (rot) und wo sie endet (silbern). Die feinen senkrechten Striche zeigen, wie weit der Pegel zwischen "
+        "zwei Bildern schwankt \xe2\x80\x93 so sind auch kurze Einbr\xc3\xbc" "che beim Bogenwechsel zu sehen.";
+
+    const char* const kTimeAxisTip =
+        "Zoom der X-Achse (Zeit): wie viele Sekunden Tonh\xc3\xb6he und Lautst\xc3\xa4rke gemeinsam zeigen, von 1,5 bis 24 s. "
+        "Kurz, um Bogenwechsel und schnelle L\xc3\xa4ufe zu pr\xc3\xbc" "fen; lang f\xc3\xbcr ganze Phrasen.";
+
+    const char* const kHeightAxisTip =
+        "Zoom der Y-Achse (Tonh\xc3\xb6he/Pegel): wie viele Halbt\xc3\xb6ne die Tonh\xc3\xb6he zeigt, von 5 bis 36. In den "
+        "zwei engsten Stufen zeigt auch die Lautst\xc3\xa4rke nur den Bereich um die In- und Out-Schwelle, damit "
+        "Bogenwechsel und Schwellen genau zu sehen sind.";
+
+    /** "-72" with the real minus sign, whole dB, no unit. */
+    juce::String wholeDecibels (float db)
+    {
+        const int v = juce::roundToInt (db);
+        return (v < 0 ? minus() : juce::String()) + juce::String (std::abs (v));
+    }
 }
 
 juce::String noteName (int midiNote)
@@ -213,21 +231,47 @@ void ButtonRow::paint (juce::Graphics& g)
 }
 
 //==============================================================================
+LiveDisplay::AxisLabel::AxisLabel (const juce::String& text) : label (text)
+{
+    setInterceptsMouseClicks (true, false);   // for its tooltip; a click does nothing
+}
+
+void LiveDisplay::AxisLabel::paint (juce::Graphics& g)
+{
+    // the middle of a connected group: a flat plate between its two buttons
+    const auto r = getLocalBounds().toFloat();
+    g.setColour (colour::control);
+    g.fillRect (r);
+    g.setColour (colour::window.withAlpha (0.8f));
+    g.fillRect (r.getRight() - 1.0f, r.getY() + 5.0f, 1.0f, r.getHeight() - 10.0f);
+    g.setColour (colour::silver.withAlpha (0.6f));
+    g.setFont (font (11.0f));
+    g.drawText (label, r, juce::Justification::centred, false);
+}
+
+//==============================================================================
 LiveDisplay::LiveDisplay()
-    : frames ((size_t) kFrames)
+    : frames ((size_t) kFrames),
+      timeLabel ("Zeit"),
+      heightLabel (text ("H\xc3\xb6he"))
 {
     setOpaque (true);
     setTooltip (text (kDisplayTip));
 
-    // A small segmented strip: zoom out, zoom in, back to the standard view.
-    zoomOutButton.setButtonText (minus());
-    zoomInButton.setButtonText ("+");
+    // The zoom strip: two connected groups [- | Zeit | +] and [- | Hoehe | +], then "Standard".
+    for (auto* b : { &timeOutButton, &heightOutButton })
+    {
+        b->setButtonText (minus());
+        b->setConnectedEdges (juce::Button::ConnectedOnRight);
+    }
+    for (auto* b : { &timeInButton, &heightInButton })
+    {
+        b->setButtonText ("+");
+        b->setConnectedEdges (juce::Button::ConnectedOnLeft);
+    }
     zoomResetButton.setButtonText ("Standard");
-    zoomOutButton.setConnectedEdges (juce::Button::ConnectedOnRight);
-    zoomInButton.setConnectedEdges (juce::Button::ConnectedOnLeft | juce::Button::ConnectedOnRight);
-    zoomResetButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
 
-    for (auto* b : { &zoomOutButton, &zoomInButton, &zoomResetButton })
+    for (auto* b : { &timeOutButton, &timeInButton, &heightOutButton, &heightInButton, &zoomResetButton })
     {
         // The space bar belongs to the master switch, so these never take the keyboard.
         b->setWantsKeyboardFocus (false);
@@ -235,25 +279,37 @@ LiveDisplay::LiveDisplay()
         addAndMakeVisible (*b);
     }
 
-    zoomOutButton.onClick   = [this] { setZoom (zoom + 1); };
-    zoomInButton.onClick    = [this] { setZoom (zoom - 1); };
-    zoomResetButton.onClick = [this] { setZoom (kStandardZoom); };
-    setZoom (kStandardZoom);
+    timeLabel.setTooltip (text (kTimeAxisTip));
+    heightLabel.setTooltip (text (kHeightAxisTip));
+    addAndMakeVisible (timeLabel);
+    addAndMakeVisible (heightLabel);
+
+    // Out = a longer time or a wider pitch span (the next step), in = the step before.
+    timeOutButton.onClick   = [this] { zoomClicked (zoomX + 1, zoomY); };
+    timeInButton.onClick    = [this] { zoomClicked (zoomX - 1, zoomY); };
+    heightOutButton.onClick = [this] { zoomClicked (zoomX, zoomY + 1); };
+    heightInButton.onClick  = [this] { zoomClicked (zoomX, zoomY - 1); };
+    zoomResetButton.onClick = [this] { zoomClicked (layout::kStandardZoom, layout::kStandardZoom); };
+    applyZoom (layout::kStandardZoom, layout::kStandardZoom);
 }
 
 void LiveDisplay::push (const LiveFrame& f, float a4Hz, float gateDb, float gateOffDb)
 {
     const auto& before = frames[(size_t) head];
     const bool changed = f.enabled != before.enabled || f.triadCount != before.triadCount || f.held != before.held
-                      || f.frozenNote != before.frozenNote || f.harmonyFrozen != before.harmonyFrozen;
+                      || f.frozenNote != before.frozenNote || f.harmonyFrozen != before.harmonyFrozen
+                      || std::strncmp (f.chord, before.chord, sizeof (f.chord)) != 0;
 
     head = (head + 1) % kFrames;
     frames[(size_t) head] = f;
+    frames[(size_t) head].chord[sizeof (f.chord) - 1] = 0;   // always terminated, whatever the sender wrote
     a4 = a4Hz;
 
     const bool thresholdsMoved = ! juce::exactlyEqual (gateDb, gateIn) || ! juce::exactlyEqual (gateOffDb, gateOut);
     gateIn = gateDb;
     gateOut = gateOffDb;
+    if (thresholdsMoved && zoomY != layout::kStandardZoom)
+        applyZoom (zoomX, zoomY);   // the loudness window and its tooltip follow the thresholds
 
     // Something to show: a pitch, a note, or a level the loudness curve lifts off its floor for.
     const bool live = f.active || f.heard;
@@ -287,36 +343,74 @@ void LiveDisplay::push (const LiveFrame& f, float a4Hz, float gateDb, float gate
 
 int LiveDisplay::spanFrames() const
 {
-    return juce::roundToInt (kZoomSteps[zoom].seconds * (float) kFramesPerSecond);
+    return juce::roundToInt (layout::kTimeSteps[zoomX].seconds * (float) kFramesPerSecond);
 }
 
 float LiveDisplay::spanSemitones() const
 {
-    return kZoomSteps[zoom].semitones;
+    return layout::kHeightSteps[zoomY].semitones;
 }
 
-void LiveDisplay::setZoom (int step)
+layout::LevelWindow LiveDisplay::levelWindow() const
 {
-    zoom = juce::jlimit (0, kZoomCount - 1, step);
+    return layout::levelWindow (layout::kHeightSteps[zoomY].levelSpanDb, gateIn, juce::jmin (gateIn, gateOut));
+}
 
-    const auto describe = [] (const ZoomStep& z)
+void LiveDisplay::setZoom (int timeStep, int heightStep)
+{
+    applyZoom (timeStep, heightStep);
+}
+
+void LiveDisplay::zoomClicked (int timeStep, int heightStep)
+{
+    applyZoom (timeStep, heightStep);
+    if (onZoom)
+        onZoom (zoomX, zoomY);
+}
+
+void LiveDisplay::applyZoom (int timeStep, int heightStep)
+{
+    zoomX = juce::jlimit (0, layout::kZoomSteps - 1, timeStep);
+    zoomY = juce::jlimit (0, layout::kZoomSteps - 1, heightStep);
+    constexpr int last = layout::kZoomSteps - 1;
+
+    const auto seconds = [] (int step) { return decimal (layout::kTimeSteps[step].seconds) + " s"; };
+    const auto semitones = [] (int step) { return juce::String (juce::roundToInt (layout::kHeightSteps[step].semitones)); };
+
+    timeOutButton.setTooltip (zoomX < last
+                                ? text ("Zeit herauszoomen auf ") + seconds (zoomX + 1) + text (": mehr \xc3\x9c" "berblick f\xc3\xbcr lange Phrasen.")
+                                : text ("Weiter geht es nicht heraus: ") + seconds (last) + ".");
+    timeInButton.setTooltip (zoomX > 0
+                               ? text ("Zeit hineinzoomen auf ") + seconds (zoomX - 1) + text (": f\xc3\xbcr schnelle L\xc3\xa4ufe und Bogenwechsel.")
+                               : text ("N\xc3\xa4her geht es nicht heran: ") + seconds (0) + ".");
+    heightOutButton.setTooltip (zoomY < last
+                                  ? text ("H\xc3\xb6he herauszoomen auf ") + semitones (zoomY + 1)
+                                      + text (" Halbt\xc3\xb6ne: weite Spr\xc3\xbc" "nge und Lagenwechsel im Blick.")
+                                  : text ("Weiter geht es nicht heraus: ") + semitones (last) + text (" Halbt\xc3\xb6ne."));
+    if (zoomY > 0)
     {
-        return decimal (z.seconds) + " s und " + juce::String (juce::roundToInt (z.semitones)) + text (" Halbt\xc3\xb6ne");
-    };
+        const int next = zoomY - 1;
+        juce::String level;
+        if (layout::kHeightSteps[next].levelSpanDb < 72.0f)
+        {
+            const auto w = layout::levelWindow (layout::kHeightSteps[next].levelSpanDb, gateIn, juce::jmin (gateIn, gateOut));
+            level = " und " + juce::String (juce::roundToInt (w.top - w.bottom)) + " dB Pegel um die Schwellen";
+        }
+        heightInButton.setTooltip (text ("H\xc3\xb6he hineinzoomen auf ") + semitones (next) + text (" Halbt\xc3\xb6ne") + level
+                                   + ": Intonation und Vibrato im Detail.");
+    }
+    else
+    {
+        heightInButton.setTooltip (text ("N\xc3\xa4her geht es nicht heran: ") + semitones (0) + text (" Halbt\xc3\xb6ne."));
+    }
+    zoomResetButton.setTooltip (text ("Zur\xc3\xbc" "ck zur Standardansicht: ") + seconds (layout::kStandardZoom) + ", "
+                                + semitones (layout::kStandardZoom) + text (" Halbt\xc3\xb6ne, Pegel ") + minus() + text ("72 bis 0 dB."));
 
-    zoomOutButton.setTooltip (zoom < kZoomCount - 1
-                                ? text ("Herauszoomen auf ") + describe (kZoomSteps[zoom + 1])
-                                    + text (": mehr \xc3\x9c" "berblick f\xc3\xbcr lange Phrasen.")
-                                : text ("Weiter geht es nicht heraus: ") + describe (kZoomSteps[zoom]) + ".");
-    zoomInButton.setTooltip (zoom > 0
-                               ? text ("Hineinzoomen auf ") + describe (kZoomSteps[zoom - 1])
-                                   + text (": f\xc3\xbcr schnelle L\xc3\xa4ufe und Vibrato-Details.")
-                               : text ("N\xc3\xa4her geht es nicht heran: ") + describe (kZoomSteps[zoom]) + ".");
-    zoomResetButton.setTooltip (text ("Zur\xc3\xbc" "ck zur Standardansicht: ") + describe (kZoomSteps[kStandardZoom]) + ".");
-
-    zoomOutButton.setEnabled (zoom < kZoomCount - 1);
-    zoomInButton.setEnabled (zoom > 0);
-    zoomResetButton.setEnabled (zoom != kStandardZoom);
+    timeOutButton.setEnabled (zoomX < last);
+    timeInButton.setEnabled (zoomX > 0);
+    heightOutButton.setEnabled (zoomY < last);
+    heightInButton.setEnabled (zoomY > 0);
+    zoomResetButton.setEnabled (zoomX != layout::kStandardZoom || zoomY != layout::kStandardZoom);
     repaint();
 }
 
@@ -326,12 +420,14 @@ LiveDisplay::Layout LiveDisplay::layout() const
     auto area = getLocalBounds().toFloat();
     l.note = area.removeFromLeft ((float) kNoteWidth).reduced (kPad);
 
+    // pitch 75 %, loudness 25 % of what is left for the two graphs
+    const auto split = layout::graphSplit (getHeight());
     auto r = area.reduced (kPad, 0.0f).withTrimmedLeft (8.0f).withTrimmedTop (kGraphTop).withTrimmedBottom (kGraphBottom);
     l.labels = r.removeFromLeft (kLabelWidth);
     l.timeRow = r.removeFromBottom (kTimeRowHeight);
-    l.level = r.removeFromBottom (kLevelHeight);
+    l.level = r.removeFromBottom ((float) split.level);
     r.removeFromBottom (kLevelGap);
-    l.pitch = r;
+    l.pitch = r.withHeight (juce::jmax (0.0f, juce::jmin (r.getHeight(), (float) split.pitch)));
     return l;
 }
 
@@ -350,16 +446,22 @@ juce::Rectangle<int> LiveDisplay::overlayArea() const
 void LiveDisplay::resized()
 {
     const auto plot = layout().pitch.toNearestInt();
-    auto strip = juce::Rectangle<int> (plot.getX() + kStripInset, plot.getY() + kStripInset,
-                                       2 * kSignWidth + kResetWidth, kStripHeight);
-    zoomOutButton.setBounds (strip.removeFromLeft (kSignWidth));
-    zoomInButton.setBounds (strip.removeFromLeft (kSignWidth));
+    auto strip = juce::Rectangle<int> (plot.getX() + kStripInset, plot.getY() + kStripInset, kStripWidth, kStripHeight);
+    timeOutButton.setBounds (strip.removeFromLeft (kSignWidth));
+    timeLabel.setBounds (strip.removeFromLeft (kTimeLabelWidth));
+    timeInButton.setBounds (strip.removeFromLeft (kSignWidth));
+    strip.removeFromLeft (kGroupGap);
+    heightOutButton.setBounds (strip.removeFromLeft (kSignWidth));
+    heightLabel.setBounds (strip.removeFromLeft (kHeightLabelWidth));
+    heightInButton.setBounds (strip.removeFromLeft (kSignWidth));
+    strip.removeFromLeft (kGroupGap);
     zoomResetButton.setBounds (strip);
 }
 
 juce::String LiveDisplay::getTooltip()
 {
-    // One explanation for each part, so the tip says what is under the mouse.
+    // One explanation for each part, so the tip says what is under the mouse. Over both graphs
+    // the spec's text comes first, the part's own after a blank line.
     const auto l = layout();
     const auto p = getMouseXYRelative().toFloat();
     const float split = l.pitch.getBottom() + kLevelGap * 0.5f;
@@ -367,9 +469,13 @@ juce::String LiveDisplay::getTooltip()
     if (p.x < (float) kNoteWidth)
         return text (kNoteTip);
     if (p.x >= l.labels.getX() && p.y < split)
-        return text (kPitchTip);
+        return text (kAnalysisTip) + "\n\n" + text (kPitchTip);
     if (p.x >= l.labels.getX() && p.y < l.level.getBottom())
-        return text (kLevelTip);
+    {
+        const auto w = levelWindow();
+        const auto range = "von " + wholeDecibels (w.bottom) + " bis " + wholeDecibels (w.top) + " dB";
+        return text (kAnalysisTip) + "\n\n" + text (kLevelTip).replace ("{range}", range);
+    }
     return SettableTooltipClient::getTooltip();
 }
 
@@ -476,11 +582,20 @@ void LiveDisplay::paintNote (juce::Graphics& g, juce::Rectangle<float> r)
 
     if (f.triadCount > 0)
     {
-        juce::String chord = f.harmonyFrozen ? "Harmonie eingefroren:" : "Harmonie";
-        for (int i = 0; i < f.triadCount; ++i)
-            chord << " " << noteName (f.triad[i]);
+        // with external chords the chord symbol: "Harmonie Am7: A4 C5 E5"
+        int length = 0;
+        while (length < (int) sizeof (f.chord) && f.chord[length] != 0)
+            ++length;
+        const auto symbol = juce::String::fromUTF8 (f.chord, length);
+        juce::String line;
+        if (symbol.isEmpty())
+            line = f.harmonyFrozen ? "Harmonie eingefroren:" : "Harmonie";
+        else
+            line = f.harmonyFrozen ? "Harmonie eingefroren (" + symbol + "):" : "Harmonie " + symbol + ":";
+        for (int i = 0; i < juce::jmin (f.triadCount, vm::scale::kMaxVoices); ++i)
+            line << " " << noteName (f.triad[i]);
         g.setColour (colour::secondary);
-        g.drawText (chord, out.translated (0.0f, 17.0f), juce::Justification::centredLeft, true);
+        g.drawText (line, out.translated (0.0f, 17.0f), juce::Justification::centredLeft, true);
     }
 }
 
@@ -525,14 +640,14 @@ void LiveDisplay::paintWatermark (juce::Graphics& g, juce::Rectangle<float> plot
 void LiveDisplay::paintTimeGrid (juce::Graphics& g, const Layout& l)
 {
     // One time grid for both graphs, with the marks below; they follow the zoom.
-    const auto& z = kZoomSteps[zoom];
-    const int marks = juce::roundToInt (z.seconds / z.tick);
+    const auto& z = layout::kTimeSteps[zoomX];
+    const int marks = juce::roundToInt (z.seconds / z.tickSeconds);
     const auto& plot = l.pitch;
 
     g.setFont (font (11.0f));
     for (int k = 0; k <= marks; ++k)
     {
-        const float seconds = (float) k * z.tick;
+        const float seconds = (float) k * z.tickSeconds;
         const float x = plot.getRight() - seconds / z.seconds * plot.getWidth();
 
         if (k > 0 && k < marks)
@@ -643,6 +758,8 @@ void LiveDisplay::paintPitch (juce::Graphics& g, const Layout& l)
     }
     g.restoreState();
 
+    paintVoices (g, l);
+
     // The detected melody: while it is sent, a crisp silver-white line with a
     // soft crimson glow; while it is only heard, a plain grey one.
     juce::Path sent, heard;
@@ -708,7 +825,7 @@ void LiveDisplay::paintPitch (juce::Graphics& g, const Layout& l)
     {
         // The grid is wiped from under the words and the watermark put back, so
         // no line runs through the text and the emblem stays whole.
-        const auto hint = text ("Gespielte T\xc3\xb6ne und gesendete MIDI-Noten der letzten ") + decimal (kZoomSteps[zoom].seconds)
+        const auto hint = text ("Gespielte T\xc3\xb6ne und gesendete MIDI-Noten der letzten ") + decimal (layout::kTimeSteps[zoomX].seconds)
                         + " Sekunden";
         const auto hintFont = font (13.0f);
         const auto box = plot.withSizeKeepingCentre (juce::GlyphArrangement::getStringWidth (hintFont, hint) + 16.0f, 20.0f)
@@ -726,26 +843,80 @@ void LiveDisplay::paintPitch (juce::Graphics& g, const Layout& l)
     }
 }
 
+void LiveDisplay::paintVoices (juce::Graphics& g, const Layout& l)
+{
+    // The harmony voices as thin bars: per voice slot, runs of the same note. A voice on the
+    // played note itself is left out (the melody shows it), and so is a voice outside the view.
+    const auto plot = l.pitch;
+    const float span = spanSemitones();
+    const float top = centre + span * 0.5f;
+    const int frameSpan = spanFrames();
+    const auto yFor = [plot, top, span] (float pitch) { return plot.getY() + (top - pitch) / span * plot.getHeight(); };
+    const auto xFor = [plot, frameSpan] (int age) { return plot.getRight() - (float) age / (float) frameSpan * plot.getWidth(); };
+    const auto voiceAt = [this] (int age, int slot)
+    {
+        const auto& f = frameAt (age);
+        if (slot >= juce::jmin (f.triadCount, vm::scale::kMaxVoices))
+            return -1;
+        const int note = f.triad[slot];
+        return note >= 0 && note != f.note ? note : -1;
+    };
+
+    juce::Graphics::ScopedSaveState state (g);
+    g.reduceClipRegion (plot.toNearestInt());
+    g.setColour (colour::silver.withAlpha (0.22f));
+
+    for (int slot = 0; slot < vm::scale::kMaxVoices; ++slot)
+    {
+        for (int age = 0; age <= frameSpan;)
+        {
+            const int note = voiceAt (age, slot);
+            if (note < 0)
+            {
+                ++age;
+                continue;
+            }
+
+            int end = age;
+            while (end + 1 <= frameSpan && voiceAt (end + 1, slot) == note)
+                ++end;
+
+            const float y = yFor ((float) note);
+            if (y >= plot.getY() - 1.0f && y <= plot.getBottom() + 1.0f)
+            {
+                const float x0 = xFor (end), x1 = xFor (age);
+                g.fillRect (juce::Rectangle<float> (x0, std::round (y) - 1.0f, juce::jmax (1.0f, x1 - x0), 2.0f));
+            }
+            age = end + 1;
+        }
+    }
+}
+
 void LiveDisplay::paintLevel (juce::Graphics& g, const Layout& l)
 {
     const auto lane = l.level;
     const int frameSpan = spanFrames();
     const float base = lane.getBottom();
-    const auto yFor = [lane] (float db)
+
+    // -72 .. 0 dB in the standard view; zoomed, a narrower window around the two thresholds
+    const auto window = levelWindow();
+    const float lowDb = window.bottom, highDb = window.top;
+    const auto yFor = [lane, lowDb, highDb] (float db)
     {
-        return lane.getY() + (kHighDb - juce::jlimit (kLowDb, kHighDb, db)) / (kHighDb - kLowDb) * lane.getHeight();
+        return lane.getY() + (highDb - juce::jlimit (lowDb, highDb, db)) / (highDb - lowDb) * lane.getHeight();
     };
     const auto xFor = [lane, frameSpan] (int age) { return lane.getRight() - (float) age / (float) frameSpan * lane.getWidth(); };
 
-    // dB lines with their marks in the label column; the floor is a hairline
+    // dB lines with their marks in the label column, as close as there is room for; the floor is a hairline
     g.setFont (font (10.0f));
-    for (const float db : { 0.0f, -24.0f, -48.0f })
+    const int step = layout::levelMarkStep (highDb - lowDb, juce::roundToInt (lane.getHeight()));
+    for (int db = (int) std::floor (highDb / (float) step) * step; (float) db > lowDb + 0.5f * (float) step; db -= step)
     {
-        const float y = std::round (yFor (db));
+        const float y = std::round (yFor ((float) db));
         g.setColour (colour::grid);
         g.fillRect (lane.getX(), y, lane.getWidth(), 1.0f);
         g.setColour (colour::silver.withAlpha (0.5f));
-        g.drawText (db < 0.0f ? minus() + juce::String (juce::roundToInt (-db)) : juce::String ("0"),
+        g.drawText (db < 0 ? minus() + juce::String (-db) : juce::String ("0"),
                     juce::Rectangle<float> (l.labels.getX(), y - 6.0f, kLabelWidth - 8.0f, 12.0f),
                     juce::Justification::centredRight);
     }
@@ -794,6 +965,19 @@ void LiveDisplay::paintLevel (juce::Graphics& g, const Layout& l)
     juce::Graphics::ScopedSaveState state (g);
     g.reduceClipRegion (lane.expanded (0.0f, 2.0f).withTrimmedRight (-7.0f).toNearestInt());
 
+    // How far the level moved between two frames (a bow change dips for 20 to 80 ms, less
+    // than a frame): a 1-px line from the lowest to the highest level, under the curve.
+    for (int age = frameSpan; age >= 0; --age)
+    {
+        const auto& f = frameAt (age);
+        const float low = juce::jmin (f.levelMinDb, f.levelMaxDb), high = juce::jmax (f.levelMinDb, f.levelMaxDb);
+        if (high - low < 2.0f || high <= lowDb)
+            continue;
+        const float y0 = yFor (high), y1 = yFor (low);
+        g.setColour (f.active ? colour::crimson.withAlpha (0.25f) : colour::silver.withAlpha (0.18f));
+        g.fillRect (juce::Rectangle<float> (std::round (xFor (age)) - 0.5f, y0, 1.0f, juce::jmax (1.0f, y1 - y0)));
+    }
+
     g.setColour (colour::silver.withAlpha (0.05f));
     g.fillPath (area[0]);
     g.setColour (colour::crimson.withAlpha (0.12f));
@@ -824,7 +1008,7 @@ void LiveDisplay::paintLevel (juce::Graphics& g, const Layout& l)
 
     // the live end
     const auto& now = frameAt (0);
-    if (now.levelDb > kLowDb + 0.5f)
+    if (now.levelDb > lowDb + 0.5f)
     {
         const juce::Point<float> pt (xFor (0), yFor (now.levelDb));
         if (now.active)
@@ -911,14 +1095,52 @@ void LevelMeter::paint (juce::Graphics& g)
 }
 
 //==============================================================================
-void LiveDisplay::setZoom (int, int) {}
-
-IconButton::IconButton (const juce::String& name) : juce::Button (name) {}
+IconButton::IconButton (const juce::String& name) : juce::Button (name)
+{
+    // The space bar belongs to the master switch.
+    setWantsKeyboardFocus (false);
+    setMouseClickGrabsKeyboardFocus (false);
+}
 
 void IconButton::setIcon (Icon i)
 {
+    if (i == shown)
+        return;
     shown = i;
     repaint();
 }
 
-void IconButton::paintButton (juce::Graphics&, bool, bool) {}
+void IconButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
+{
+    // the plate of a TextButton
+    getLookAndFeel().drawButtonBackground (g, *this, findColour (juce::TextButton::buttonColourId), highlighted, down);
+
+    // Four corner arrows: pointing out of the square to go fullscreen, into it to come back.
+    const auto r = getLocalBounds().toFloat();
+    const float half = std::floor (juce::jmin (r.getWidth(), r.getHeight()) * 0.5f - 6.0f);
+    if (half < 3.0f)
+        return;
+
+    const auto c = r.getCentre();
+    const float head = juce::jmax (2.5f, half * 0.55f);
+    const bool out = shown == Icon::enterFullscreen;
+
+    juce::Path p;
+    for (const float dx : { -1.0f, 1.0f })
+        for (const float dy : { -1.0f, 1.0f })
+        {
+            const juce::Point<float> corner (c.x + dx * half, c.y + dy * half);
+            const juce::Point<float> inner (c.x + dx * half * 0.3f, c.y + dy * half * 0.3f);
+            // the shaft along the diagonal, the head (an L) at the end it points to
+            const auto tip = out ? corner : inner;
+            const float back = out ? -1.0f : 1.0f;   // from the tip towards the shaft
+            p.startNewSubPath (out ? inner : corner);
+            p.lineTo (tip);
+            p.startNewSubPath (tip.x + back * dx * head, tip.y);
+            p.lineTo (tip);
+            p.lineTo (tip.x, tip.y + back * dy * head);
+        }
+
+    g.setColour (colour::silver.withMultipliedAlpha (isEnabled() ? (highlighted ? 1.0f : 0.85f) : 0.4f));
+    g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}

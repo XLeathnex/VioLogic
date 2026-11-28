@@ -1,12 +1,15 @@
 // The audio harmonizer (the harmony voices made from the violin's own sound),
 // the content of its own window "Audio-Harmonizer".
 //
-// Left: the two curves over the played pitch - how much of the body resonance
-// the voices keep (formant correction) and where their low-pass sits (high-cut
-// on the wet signal only). Right: drop voicing, the ensemble controls, the
-// level of the voices and dry-kill. A line under the heading names the audio
-// output; the main switch sits at the top right. While the harmonizer is off
-// everything but the main switch is dimmed.
+// At the top, under the heading, the routing band (2.1): the output device, the
+// channel pair and "Nur Harmoniestimmen (Wet)" (the former Dry-Kill, now part of
+// the wiring), with a hint when input and output are different devices. Below:
+// on the left the two curves over the played pitch - how much of the body
+// resonance the voices keep (formant correction) and where their low-pass sits
+// (high-cut on the wet signal only); on the right drop voicing, the ensemble
+// controls, the level of the voices and "Auf alle Presets anwenden ...". A line
+// under the heading says where the voices go; the main switch sits at the top
+// right. While the harmonizer is off everything below the routing band is dimmed.
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -34,7 +37,7 @@ public:
         bool      dryKill = false;
     };
 
-    static constexpr int kWidth = 760, kHeight = 540;
+    static constexpr int kWidth = 760, kHeight = 642;
 
     AudioPanel (const Values&, const juce::String& outputInfo);
 
@@ -42,7 +45,8 @@ public:
 
     const Values& values() const noexcept   { return current; }
 
-    /** One line under the heading, e.g. "Ausgang: MacBook Pro-Lautsprecher", or a problem text (amber). */
+    /** One line under the heading, e.g. "Vorschau ohne Audio.", or a problem text (amber). Once
+        setOutput() was called, the line says where the voices go (from the Output and the wet switch). */
     void setOutputInfo (const juce::String& text, bool isProblem);
 
     /** Shows values that changed elsewhere (a preset, a foot switch) without calling
@@ -102,17 +106,43 @@ private:
         juce::Slider slider;
     };
 
+    /** The two lines under the routing band: the clock hint when input and output are different
+        devices (its tooltip has the whole text and the detail), or what to do about a chosen
+        device that is not connected; empty otherwise, with the room kept. */
+    class ClockHint final : public juce::Component,
+                            public juce::SettableTooltipClient
+    {
+    public:
+        ClockHint();
+        void show (const juce::String& inputDevice, const juce::String& outputDevice, bool differ, const juce::String& notice);
+        void paint (juce::Graphics&) override;
+        void resized() override;
+
+    private:
+        void update();
+        juce::String input, output, notice, shown;
+        bool on = false;
+    };
+
     void setupBlock (Block&, const juce::String& label, Kind, double low, double high, double step,
                      double defaultValue, const juce::String& tip);
     juce::String valueText (const Block&) const;
     void showEnabledState();
     void changed();
+    void showOutput();                                   // the two boxes and the hint from `output`
+    void outputChosen();                                 // a box changed by the user
+    juce::String routingInfo (bool& isProblem) const;    // the info line from `output` and the wet switch
 
     Values current;
     juce::String outputInfo;
     bool outputIsProblem = false;
+    Output output;
+    bool haveOutput = false;      // setOutput() was called: the info line describes the routing
 
     Switch onSwitch, dropSwitch, dryKillSwitch;
+    juce::ComboBox deviceBox, pairBox;
+    ClockHint clockHint;
+    juce::TextButton applyAllButton;
     CurveEditor formantEditor, hiCutEditor;
     std::array<Block, 4> blocks;   // ensemble, vibrato coupling, stereo spread, level
 

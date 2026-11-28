@@ -5,6 +5,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "AudioHost.h"
+#include "WindowLayout.h"
 
 #include <array>
 #include <functional>
@@ -56,10 +57,10 @@ private:
 
 //==============================================================================
 /** The dominant element of the main window. Left: the note, a tuning scale and
-    what goes out. Right: the pitch history over the note grid and, in the same
-    time grid below it, the loudness with the In and Out thresholds. A small
-    zoom strip in the top left corner of the pitch graph changes the time and
-    pitch span together. */
+    what goes out. Right: the pitch history over the note grid (75 % of the graph
+    height) and, in the same time grid below it, the loudness with the In and Out
+    thresholds (25 %). A small zoom strip in the top left corner of the pitch graph
+    zooms time (X) and pitch/level (Y) separately. */
 class LiveDisplay final : public juce::Component,
                           public juce::SettableTooltipClient
 {
@@ -102,15 +103,31 @@ private:
         juce::Rectangle<float> timeRow;   // the time marks under both
     };
 
+    /** The painted, non-clickable middle segment of a zoom group ("Zeit", "Hoehe"); it carries the
+        axis's tooltip. */
+    class AxisLabel final : public juce::Component,
+                            public juce::SettableTooltipClient
+    {
+    public:
+        explicit AxisLabel (const juce::String& text);
+        void paint (juce::Graphics&) override;
+
+    private:
+        juce::String label;
+    };
+
     Layout layout() const;
     const LiveFrame& frameAt (int age) const   { return frames[(size_t) ((head - age + kFrames) % kFrames)]; }
     int spanFrames() const;
     float spanSemitones() const;
-    void setZoom (int step);
+    layout::LevelWindow levelWindow() const;          // the loudness lane's dB window at the current zoom
+    void applyZoom (int timeStep, int heightStep);    // limits, tooltips, enabled states, repaint
+    void zoomClicked (int timeStep, int heightStep);  // a click in the strip: apply and report
 
     void paintNote (juce::Graphics&, juce::Rectangle<float>);
     void paintTimeGrid (juce::Graphics&, const Layout&);
     void paintPitch (juce::Graphics&, const Layout&);
+    void paintVoices (juce::Graphics&, const Layout&);
     void paintLevel (juce::Graphics&, const Layout&);
     void paintWatermark (juce::Graphics&, juce::Rectangle<float>);
 
@@ -122,9 +139,12 @@ private:
     float shownCents = 0.0f;
     float a4 = 440.0f;
     float gateIn = -45.0f, gateOut = -51.0f;
-    int zoom = 2;              // index into the zoom steps; 2 is the standard view
+    int zoomX = layout::kStandardZoom;   // index into layout::kTimeSteps
+    int zoomY = layout::kStandardZoom;   // index into layout::kHeightSteps
 
-    juce::TextButton zoomOutButton, zoomInButton, zoomResetButton;
+    // [- | Zeit | +]  [- | Hoehe | +]  [Standard]
+    juce::TextButton timeOutButton, timeInButton, heightOutButton, heightInButton, zoomResetButton;
+    AxisLabel timeLabel, heightLabel;
 
     // The emblem behind the grid, drawn once per size and screen scale.
     juce::Image watermark;

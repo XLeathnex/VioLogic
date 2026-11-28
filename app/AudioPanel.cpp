@@ -1,6 +1,8 @@
 #include "AudioPanel.h"
 
 #include "Brand.h"
+#include "DescribedMenu.h"
+#include "OutputRouting.h"
 #include "Theme.h"
 
 namespace
@@ -8,30 +10,44 @@ namespace
     constexpr int kMargin = 16;
     constexpr int kContentW = AudioPanel::kWidth - 2 * kMargin;     // 728
 
-    // Header: heading and output line on the left, the main switch on the right.
+    // Header: heading and info line on the left, the main switch on the right.
     constexpr int kHeadingY = 14, kHeadingH = 20;
     constexpr int kInfoY = 36, kInfoH = 16;
     constexpr int kSwitchW = 96, kSwitchH = 26;
     constexpr int kMainSwitchY = 20;                                   // centred on the two lines
     constexpr int kTopSepY = 64;
 
-    // Two columns: the curves on the left, everything else on the right.
-    constexpr int kColumnsY = 76, kColumnsBottom = AudioPanel::kHeight - kMargin;   // 76 .. 524
+    // The routing band (2.1): names, then device box, pair box and the wet switch; the clock hint below.
+    constexpr int kRouteNameY = 76, kRouteControlY = 96, kBoxH = 24;
+    constexpr int kDeviceX = kMargin, kDeviceW = 340;
+    constexpr int kPairX = 372, kPairW = 120;
+    constexpr int kWetX = 508, kWetW = 236, kWetY = 95;
+    constexpr int kHintY = 128, kHintH = 30;
+    constexpr int kRouteSepY = 166;
+    static_assert (kWetX + kWetW == kMargin + kContentW, "the routing band ends at the right margin");
+
+    // Two columns: the curves on the left, everything else on the right (2.0's, 102 px lower).
+    constexpr int kShift = 102;
+    constexpr int kColumnsY = 76 + kShift, kColumnsBottom = AudioPanel::kHeight - kMargin;   // 178 .. 626
     constexpr int kLeftW = 440, kColumnGap = 24;
     constexpr int kRightX = kMargin + kLeftW + kColumnGap;             // 480
     constexpr int kRightW = AudioPanel::kWidth - kMargin - kRightX;   // 264
     constexpr int kEditorGap = 16;
     constexpr int kEditorH = (kColumnsBottom - kColumnsY - kEditorGap) / 2;   // 216
+    static_assert (kEditorH == 216, "the curve editors keep their 2.0 height");
 
     // Right column: name lines with the control below.
     constexpr int kNameH = 18;
     constexpr int kRowOffset = 22;                       // a switch row below its name line
     constexpr int kSliderOffset = 20, kSliderH = 24;     // a slider below its name line
-    constexpr int kDropY = kColumnsY + 2;                // centred on the curves' titles; switch row 100 .. 126
-    constexpr int kSep1Y = 147;
-    constexpr int kBlockY[] = { 168, 240, 312, 400 };    // ensemble, coupling, spread | level (slider to 444)
-    constexpr int kSep2Y = 378;
-    constexpr int kDryY = 472;                           // switch row 494 .. 520
+    constexpr int kDropY = kColumnsY + 2;                // centred on the curves' titles; switch row 202 .. 228
+    constexpr int kSep1Y = 147 + kShift;
+    constexpr int kBlockY[] = { 168 + kShift, 240 + kShift, 312 + kShift, 400 + kShift };   // ensemble, coupling, spread | level
+    constexpr int kSep2Y = 378 + kShift;
+    constexpr int kApplyY = 472 + kShift;                // the name line; the button 596 .. 622
+    constexpr int kApplyW = 264, kApplyH = 26;
+    static_assert (kApplyY + kRowOffset + kApplyH <= AudioPanel::kHeight - kMargin, "the last control ends inside the margin");
+    static_assert (kBlockY[3] + kSliderOffset + kSliderH <= kApplyY, "the level slider stays above the apply block");
 
     juce::String U (const char* utf8) { return juce::String::fromUTF8 (utf8); }
 
@@ -123,10 +139,65 @@ namespace
         "bis +6 dB. Standard 0 dB: so laut wie die Geige. Leiser, wenn die Stimmen die Melodie zudecken. "
         "Doppelklick: Standard.";
 
-    const char* const kDryKillTip =
-        "Dry-Kill: L\xc3\xa4sst den Originalklang der Geige aus dem Ausgang weg, es kommen nur die Harmoniestimmen. "
-        "F\xc3\xbc" "r parallele Effektwege oder wenn die Geige schon \xc3\xbc" "ber einen eigenen Kanal am Pult liegt. "
-        "Standard: Aus.";
+    const char* const kWetTip =
+        "Reines Wet-Routing: Am gew\xc3\xa4hlten Ausgang kommen nur die Harmoniestimmen, ohne die Geige selbst \xe2\x80\x93 "
+        "f\xc3\xbcr eine eigene MainStage-Eingangsspur, w\xc3\xa4hrend das trockene Geigensignal direkt in MainStage anliegt "
+        "(bisher \xe2\x80\x9e" "Dry-Kill\xe2\x80\x9c). Gilt f\xc3\xbcr alle Presets, weil es zur Verkabelung geh\xc3\xb6rt.";
+
+    // spec 6, verbatim: the device box and the pair box
+    const char* const kOutputTip =
+        "W\xc3\xa4hle hier das Audio-Interface (oder einen virtuellen Audio-Bus wie BlackHole 2ch) und das "
+        "Ausgangs-Kanalpaar, \xc3\xbc" "ber das die erzeugten Harmoniestimmen an MainStage oder dein Mischpult "
+        "ausgegeben werden.";
+
+    const char* const kAutomaticDescription =
+        "Wie bisher: Der Standard-Ausgang von macOS wird ge\xc3\xb6" "ffnet, sobald der Harmonizer an ist.";
+
+    const char* const kApplyTip =
+        "\xc3\x9c" "bertr\xc3\xa4gt die Formant- und High-Cut-Kurve und den Harmonie-Pegel dieses Fensters in alle "
+        "gespeicherten Presets. Ihre \xc3\xbc" "brigen Einstellungen bleiben, wie sie sind. Vorher wird nachgefragt.";
+
+    const char* const kClockDetailTip =
+        "VioLogic gleicht die beiden Taktgeber schon selbst aus (Drift-Korrektur von macOS). Ein eigenes "
+        "Aggregate-Device ist trotzdem besser: Du legst fest, welches Ger\xc3\xa4t den Takt vorgibt, und MainStage "
+        "kann dasselbe Ger\xc3\xa4t benutzen.";
+
+    /** The clock hint with these device names. */
+    juce::String clockText (const juce::String& in, const juce::String& out)
+    {
+        return U ("Eingang (\xe2\x80\x9e") + in + U ("\xe2\x80\x9c) und Ausgang (\xe2\x80\x9e") + out
+             + U ("\xe2\x80\x9c) sind verschiedene Ger\xc3\xa4te: Ihre Taktgeber laufen auseinander. Empfohlen: in "
+                  "\xe2\x80\x9e" "Audio-MIDI-Setup\xe2\x80\x9c ein Aggregate-Device mit Drift-Korrektur anlegen und es hier "
+                  "und unter \xe2\x80\x9e" "Einstellungen\xe2\x80\x9c w\xc3\xa4hlen.");
+    }
+
+    /** A device name cut with an ellipsis to at most `width` px in this font. */
+    juce::String shortened (const juce::String& name, const juce::Font& f, float width)
+    {
+        if (juce::GlyphArrangement::getStringWidth (f, name) <= width)
+            return name;
+        const auto ellipsis = U ("\xe2\x80\xa6");
+        auto cut = name;
+        while (cut.isNotEmpty() && juce::GlyphArrangement::getStringWidth (f, cut.trimEnd() + ellipsis) > width)
+            cut = cut.dropLastCharacters (1);
+        return cut.trimEnd() + ellipsis;
+    }
+
+    /** Channel names that say nothing beyond the number ("Output 3 \xc2\xb7 Output 4") are not shown. */
+    bool sayNothing (const juce::String& channelNames)
+    {
+        for (auto part : juce::StringArray::fromTokens (channelNames, U ("\xc2\xb7"), {}))
+        {
+            part = part.trim();
+            const auto word = part.upToLastOccurrenceOf (" ", false, false).trim();
+            const auto number = part.fromLastOccurrenceOf (" ", false, false);
+            const bool generic = (word.equalsIgnoreCase ("Output") || word.equalsIgnoreCase ("Out") || word.equalsIgnoreCase ("Ausgang"))
+                              && number.containsOnly ("0123456789") && number.isNotEmpty();
+            if (! generic && part.isNotEmpty())
+                return false;
+        }
+        return true;
+    }
 }
 
 //==============================================================================
@@ -174,7 +245,7 @@ AudioPanel::AudioPanel (const Values& v, const juce::String& info)
       outputInfo (info),
       onSwitch (1, U (kMainTip)),
       dropSwitch (2, U (kDropTip)),
-      dryKillSwitch (3, U (kDryKillTip)),
+      dryKillSwitch (3, U (kWetTip)),
       formantEditor (U ("Formantkorrektur (Korpus)"), vm::curve::kFormantLow, vm::curve::kFormantHigh, false, formatPercent),
       hiCutEditor (U ("High-Cut (Wet)"), vm::curve::kHiCutLowHz, vm::curve::kHiCutHighHz, true, formatKilohertz)
 {
@@ -215,6 +286,24 @@ AudioPanel::AudioPanel (const Values& v, const juce::String& info)
         s->onButton.onClick = [this] { changed(); };
     }
 
+    // The routing band: what the user chooses goes to MainComponent, which opens it and answers
+    // with setOutput().
+    for (auto* box : { &deviceBox, &pairBox })
+    {
+        box->setWantsKeyboardFocus (false);
+        box->setTooltip (U (kOutputTip));
+        box->onChange = [this] { outputChosen(); };
+        addAndMakeVisible (*box);
+    }
+    addAndMakeVisible (clockHint);
+
+    applyAllButton.setButtonText (U ("Auf alle Presets anwenden \xe2\x80\xa6"));
+    applyAllButton.setTooltip (U (kApplyTip));
+    applyAllButton.setWantsKeyboardFocus (false);
+    applyAllButton.onClick = [this] { if (onApplyToAllPresets) onApplyToAllPresets(); };
+    addAndMakeVisible (applyAllButton);
+
+    showOutput();
     showEnabledState();
     setOpaque (true);   // it fills its window; the curves' live line repaints often
     setSize (kWidth, kHeight);
@@ -255,7 +344,7 @@ juce::String AudioPanel::valueText (const Block& b) const
     return {};
 }
 
-/** Everything but the main switch is dimmed and locked while the harmonizer is off. */
+/** Everything below the routing band is dimmed and locked while the harmonizer is off. */
 void AudioPanel::setValues (const Values& v)
 {
     onSwitch.set (v.on);
@@ -281,11 +370,12 @@ void AudioPanel::setValues (const Values& v)
 
 void AudioPanel::showEnabledState()
 {
+    // The routing band (device, pair, wet) stays usable: it can be set up before the harmonizer is on.
     const bool on = current.on;
     formantEditor.setEnabled (on);
     hiCutEditor.setEnabled (on);
     dropSwitch.row.setEnabled (on);
-    dryKillSwitch.row.setEnabled (on);
+    applyAllButton.setEnabled (on);
     for (auto& b : blocks)
         b.slider.setEnabled (on);
 }
@@ -309,9 +399,184 @@ void AudioPanel::changed()
         onChange (current);
 }
 
+//==============================================================================
+void AudioPanel::setOutput (const Output& o)
+{
+    output = o;
+    haveOutput = true;
+    showOutput();
+    repaint (kMargin, kInfoY, kContentW, kInfoH);
+}
+
+void AudioPanel::showOutput()
+{
+    // the device box: Automatisch, the devices, and a chosen one that is not connected
+    deviceBox.clear (juce::dontSendNotification);
+    const auto automatic = output.systemDefault.isNotEmpty() ? U ("Automatisch (") + output.systemDefault + ")"
+                                                             : U ("Automatisch");
+    addDescribedItem (deviceBox, 1, automatic, U (kAutomaticDescription));
+    if (! output.devices.isEmpty())
+        deviceBox.addSeparator();
+    for (int i = 0; i < output.devices.size(); ++i)
+        deviceBox.addItem (output.devices[i], i + 2);
+
+    const int found = output.devices.indexOf (output.chosen);
+    if (output.chosen.isEmpty())
+        deviceBox.setSelectedId (1, juce::dontSendNotification);
+    else if (found >= 0 && ! output.chosenMissing)
+        deviceBox.setSelectedId (found + 2, juce::dontSendNotification);
+    else
+    {
+        const int missingId = output.devices.size() + 2;
+        deviceBox.addItem (output.chosen + U (" (nicht verbunden)"), missingId);
+        deviceBox.setSelectedId (missingId, juce::dontSendNotification);
+    }
+
+    // the pair box: the pairs of the open device; without one only the stored pair, disabled
+    pairBox.clear (juce::dontSendNotification);
+    if (output.pairs.isEmpty())
+    {
+        const int stored = juce::jmax (0, output.pair);
+        pairBox.addItem (routing::pairLabel (stored, 0), stored + 1);
+        pairBox.setSelectedId (stored + 1, juce::dontSendNotification);
+        pairBox.setEnabled (false);
+    }
+    else
+    {
+        for (int i = 0; i < output.pairs.size(); ++i)
+        {
+            const auto detail = output.pairDetails[i];
+            if (detail.isNotEmpty() && ! sayNothing (detail))
+                addDescribedItem (pairBox, i + 1, output.pairs[i], detail);
+            else
+                pairBox.addItem (output.pairs[i], i + 1);
+        }
+        pairBox.setSelectedId (juce::jlimit (0, output.pairs.size() - 1, output.pair) + 1, juce::dontSendNotification);
+        pairBox.setEnabled (true);
+    }
+
+    clockHint.show (output.inputDevice, output.outputDevice, output.clocksDiffer,
+                    output.chosen.isNotEmpty() && output.chosenMissing
+                        ? U ("Ger\xc3\xa4t anschlie\xc3\x9f" "en oder einen anderen Ausgang w\xc3\xa4hlen.") : juce::String());
+}
+
+void AudioPanel::outputChosen()
+{
+    const int id = deviceBox.getSelectedId();
+    juce::String device;
+    if (id >= 2 && id - 2 < output.devices.size())
+        device = output.devices[id - 2];
+    else if (id >= 2)
+        device = output.chosen;   // the one that is not connected, chosen again
+
+    const int pair = output.pairs.isEmpty() ? output.pair : juce::jmax (0, pairBox.getSelectedId() - 1);
+    if (device == output.chosen && pair == output.pair)
+        return;
+
+    // what is chosen until MainComponent answers with setOutput()
+    output.chosen = device;
+    output.pair = pair;
+    if (onOutputChange)
+        onOutputChange (device, pair);
+}
+
+juce::String AudioPanel::routingInfo (bool& isProblem) const
+{
+    isProblem = false;
+    const auto wet = current.dryKill ? U ("nur Harmoniestimmen") : U ("Geige und Harmoniestimmen");
+
+    if (output.chosen.isNotEmpty() && output.chosenMissing)
+    {
+        isProblem = current.on;
+        // what to do about it stands in the two lines under the boxes (ClockHint)
+        return U ("\xe2\x80\x9e") + output.chosen + U ("\xe2\x80\x9c ist nicht verbunden \xe2\x80\x93 die Harmoniestimmen sind stumm.");
+    }
+
+    if (output.outputDevice.isEmpty())
+    {
+        if (current.on)
+        {
+            isProblem = true;
+            return U ("Kein Audio-Ausgang. Oben ein Ausgabeger\xc3\xa4t w\xc3\xa4hlen.");
+        }
+        return U ("Ausgang: Automatisch \xe2\x80\x93 der Standard-Ausgang von macOS wird ge\xc3\xb6" "ffnet, sobald der Harmonizer an ist.");
+    }
+
+    const auto pair = juce::isPositiveAndBelow (output.pair, output.pairs.size()) ? output.pairs[output.pair]
+                                                                                   : juce::String (routing::pairLabel (output.pair, 0));
+    return "Ausgang: " + output.outputDevice + U ("  \xc2\xb7  ") + pair + U ("  \xc2\xb7  ") + wet;
+}
+
+//==============================================================================
+AudioPanel::ClockHint::ClockHint()
+{
+    setInterceptsMouseClicks (true, false);   // for its tooltip
+}
+
+void AudioPanel::ClockHint::show (const juce::String& inputDevice, const juce::String& outputDevice, bool differ,
+                                  const juce::String& noticeText)
+{
+    const bool clocks = differ && inputDevice.isNotEmpty() && outputDevice.isNotEmpty();
+    if (inputDevice == input && outputDevice == output && clocks == on && noticeText == notice)
+        return;
+    input = inputDevice;
+    output = outputDevice;
+    on = clocks;
+    notice = noticeText;
+    update();
+}
+
+void AudioPanel::ClockHint::resized()
+{
+    update();
+}
+
+void AudioPanel::ClockHint::update()
+{
+    if (notice.isNotEmpty())
+    {
+        shown = notice;
+        setTooltip ({});
+    }
+    else if (on)
+    {
+        // Two lines; long names are cut so the sentence stays whole. Each name gets half the room,
+        // and what one does not need goes to the other.
+        const auto f = brand::font (11.5f);
+        const float room = (float) getWidth() * 2.0f * 0.93f - juce::GlyphArrangement::getStringWidth (f, clockText ({}, {}));
+        const float wIn = juce::GlyphArrangement::getStringWidth (f, input), wOut = juce::GlyphArrangement::getStringWidth (f, output);
+        float roomIn = juce::jmax (40.0f, room * 0.5f), roomOut = roomIn;
+        if (wIn < roomIn)  roomOut += roomIn - wIn;
+        if (wOut < roomOut && wIn > roomIn) roomIn += roomOut - wOut;
+        shown = clockText (shortened (input, f, roomIn), shortened (output, f, roomOut));
+        setTooltip (clockText (input, output) + "\n\n" + U (kClockDetailTip));
+    }
+    else
+    {
+        shown.clear();
+        setTooltip ({});
+    }
+    repaint();
+}
+
+void AudioPanel::ClockHint::paint (juce::Graphics& g)
+{
+    if (shown.isEmpty())
+        return;
+    g.setColour (brand::colour::problem);
+    g.setFont (brand::font (11.5f));
+    g.drawFittedText (shown, getLocalBounds(), juce::Justification::topLeft, 2, 1.0f);
+}
+
+//==============================================================================
 void AudioPanel::resized()
 {
     onSwitch.row.setBounds (kMargin + kContentW - kSwitchW, kMainSwitchY, kSwitchW, kSwitchH);
+
+    deviceBox.setBounds (kDeviceX, kRouteControlY, kDeviceW, kBoxH);
+    pairBox.setBounds (kPairX, kRouteControlY, kPairW, kBoxH);
+    dryKillSwitch.row.setBounds (kWetX, kWetY, kSwitchW, kSwitchH);
+    clockHint.setBounds (kMargin, kHintY, kContentW, kHintH);
 
     formantEditor.setBounds (kMargin, kColumnsY, kLeftW, kEditorH);
     hiCutEditor.setBounds (kMargin, kColumnsY + kEditorH + kEditorGap, kLeftW, kEditorH);
@@ -319,7 +584,7 @@ void AudioPanel::resized()
     dropSwitch.row.setBounds (kRightX, kDropY + kRowOffset, kSwitchW, kSwitchH);
     for (size_t i = 0; i < blocks.size(); ++i)
         blocks[i].slider.setBounds (kRightX, kBlockY[i] + kSliderOffset, kRightW, kSliderH);
-    dryKillSwitch.row.setBounds (kRightX, kDryY + kRowOffset, kSwitchW, kSwitchH);
+    applyAllButton.setBounds (kRightX, kApplyY + kRowOffset, kApplyW, kApplyH);
 }
 
 void AudioPanel::paint (juce::Graphics& g)
@@ -333,17 +598,30 @@ void AudioPanel::paint (juce::Graphics& g)
     g.drawText ("Audio-Harmonizer", juce::Rectangle<int> (kMargin, kHeadingY, kContentW - kSwitchW - 16, kHeadingH),
                 juce::Justification::centredLeft, false);
 
+    // the info line: where the voices go, once the routing is known (2.1); before, what MainComponent said
+    bool problem = outputIsProblem;
+    const auto info = haveOutput ? routingInfo (problem) : outputInfo;
     g.setFont (font (11.5f));
-    g.setColour (outputIsProblem ? colour::problem : colour::secondary);
-    g.drawText (outputInfo, juce::Rectangle<int> (kMargin, kInfoY, kContentW - kSwitchW - 16, kInfoH),
+    g.setColour (problem ? colour::problem : colour::secondary);
+    g.drawText (info, juce::Rectangle<int> (kMargin, kInfoY, kContentW - kSwitchW - 16, kInfoH),
                 juce::Justification::centredLeft, true);
 
-    // hairlines: under the header, between the columns, between the groups on the right
+    // hairlines: under the header, under the routing band, between the columns, between the groups on the right
     g.setColour (colour::hairline);
     g.fillRect (kMargin, kTopSepY, kContentW, 1);
+    g.fillRect (kMargin, kRouteSepY, kContentW, 1);
     g.fillRect (kMargin + kLeftW + kColumnGap / 2, kColumnsY, 1, kColumnsBottom - kColumnsY);
     g.fillRect (kRightX, kSep1Y, kRightW, 1);
     g.fillRect (kRightX, kSep2Y, kRightW, 1);
+
+    // the names of the routing band, never dimmed
+    g.setFont (font (12.5f));
+    g.setColour (colour::secondary);
+    g.drawText (U ("Ausgang f\xc3\xbcr die Harmoniestimmen"), juce::Rectangle<int> (kDeviceX, kRouteNameY, kDeviceW, kNameH),
+                juce::Justification::centredLeft, true);
+    g.drawText ("Kanalpaar", juce::Rectangle<int> (kPairX, kRouteNameY, kPairW, kNameH), juce::Justification::centredLeft, true);
+    g.drawText ("Nur Harmoniestimmen (Wet)", juce::Rectangle<int> (kWetX, kRouteNameY, kWetW, kNameH),
+                juce::Justification::centredLeft, true);
 
     // Name lines, value on the right in silver; dimmed while the harmonizer is off.
     const float alpha = current.on ? 1.0f : 0.5f;
@@ -365,8 +643,5 @@ void AudioPanel::paint (juce::Graphics& g)
     nameLine ("Drop-Voicing", {}, kDropY);
     for (size_t i = 0; i < blocks.size(); ++i)
         nameLine (blocks[i].label, valueText (blocks[i]), kBlockY[i]);
-    nameLine ("Dry-Kill", {}, kDryY);
+    nameLine ("Kurven und Pegel", {}, kApplyY);
 }
-
-//==============================================================================
-void AudioPanel::setOutput (const Output&) {}
