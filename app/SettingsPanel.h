@@ -27,6 +27,9 @@ private:
     void refreshStatus();
     void showPage (int index);
     void explainDeviceControls();
+    void refreshButtons();
+    void placeOutputHint();
+    void childBoundsChanged (juce::Component*) override;
 
     UpdateManager& updates;
     juce::TextButton pageButtons[3];
@@ -34,6 +37,7 @@ private:
     int page = 0;
 
     juce::AudioDeviceSelectorComponent selector;
+    juce::Label outputHint;   ///< the harmony output is chosen in the harmonizer window (2.1)
     MappingPanel mapping;
 
     juce::Label runningLabel, statusLabel;

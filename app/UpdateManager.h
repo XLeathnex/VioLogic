@@ -1,5 +1,8 @@
-// Runs the slow update steps (looking up versions, downloading, unpacking) on a
-// background thread and tells the window what happened.
+// Runs the slow update steps (looking up versions, downloading, unpacking, and
+// in 2.1 putting a version that started well into the Programs folder) on a
+// background thread and tells the window what happened. A switch changes the
+// version to run only as its last step; "Abbrechen" (cancel) or a failure
+// leaves everything as it was.
 #pragma once
 
 #include "Updater.h"
@@ -46,11 +49,14 @@ public:
     std::function<void()> onRestart;
 
 private:
-    enum class Job { none, check, switchVersion };
+    enum class Job { none, check, switchVersion, startUp };
 
     void run() override;
     void finishCheck (const juce::Array<updater::Release>& found, const juce::Result& result);
-    void finishSwitch (const juce::String& version, const juce::Result& result);
+    void finishSwitch (const juce::String& version, const juce::Result& result, bool alreadySelected);
+    void finishStartUp (const updater::PromotionResult& promoted, bool checkRan,
+                        const juce::Array<updater::Release>& found, const juce::Result& result);
+    void restoreSelection();
 
     // message thread only
     bool busy = false, checked = false;
@@ -62,8 +68,15 @@ private:
     juce::String jobVersion;
     updater::Release jobRelease;
     bool jobNeedsDownload = false;
+    bool jobCheckAfterStartUp = false;
+
+    // state.json as it was before the switch began, to put back if the restart fails or is cancelled
+    juce::String stateBefore;
+    bool stateExistedBefore = false;
 
     std::atomic<int> percent { -1 };
+    std::atomic<bool> cancelRequested { false };
+    std::atomic<bool> promoting { false };   ///< the start-up job is copying this version into the Programs folder
 
     JUCE_DECLARE_WEAK_REFERENCEABLE (UpdateManager)
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (UpdateManager)

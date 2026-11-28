@@ -2,12 +2,28 @@
 
 #include <juce_cryptography/juce_cryptography.h>
 
+#include <cerrno>
+#include <climits>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
+#include <string>
+#include <vector>
 
 #if JUCE_WINDOWS
  #include <process.h>
 #else
+ #include <fcntl.h>
+ #include <signal.h>
+ #include <spawn.h>
+ #include <sys/stat.h>
+ #include <sys/wait.h>
  #include <unistd.h>
+#endif
+
+#if JUCE_MAC
+ #include <crt_externs.h>
+ #include <libproc.h>
 #endif
 
 namespace updater
@@ -21,8 +37,12 @@ namespace
     constexpr const char* kBundleId   = "app.violinmidi.ViolinMIDI";
     constexpr const char* kBundleName = "ViolinMIDI.app";
 
-    // A start that has not reported back within this time counts as failed.
-    constexpr juce::int64 kPendingGraceSeconds = 20;
+    // Beside the installed app while it is replaced (hidden; removed at the next promotion).
+    constexpr const char* kIncomingPrefix = ".VioLogic-incoming-";
+    constexpr const char* kOldPrefix      = ".VioLogic-old-";
+
+    // The first version whose installed app has the safe fallback (spec 1.1).
+    constexpr const char* kFirstSafeVersion = "2.1.0";
 
     // Downloaded versions are app bundles started with the system's own tools,
     // which only exist on the Mac. Everything still compiles everywhere.
@@ -44,12 +64,20 @@ namespace
        #endif
     }
 
-    juce::String text (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+    juce::String text (const char* utf8)          { return juce::String::fromUTF8 (utf8); }
+    juce::String text (const std::string& utf8)   { return juce::String::fromUTF8 (utf8.c_str(), (int) utf8.size()); }
 
     juce::File infoPlist (const juce::File& bundle)    { return bundle.getChildFile ("Contents/Info.plist"); }
     juce::File executableIn (const juce::File& bundle) { return bundle.getChildFile ("Contents/MacOS/ViolinMIDI"); }
     juce::File stateFile()                              { return versionsFolder().getChildFile ("state.json"); }
+    juce::File historyFile()                            { return versionsFolder().getChildFile ("started.json"); }
     juce::int64 nowSeconds()                            { return juce::Time::currentTimeMillis() / 1000; }
+
+    /** A path from a state file; anything that is not absolute is no file at all. */
+    juce::File fileAt (const juce::String& path)
+    {
+        return juce::File::isAbsolutePath (path) ? juce::File (path) : juce::File();
+    }
 
     /** Reads one string value from an Info.plist. */
     juce::String plistValue (const juce::File& plist, const juce::String& key)
@@ -63,36 +91,91 @@ namespace
         return {};
     }
 
+    juce::String versionOf (const juce::File& bundle)   { return plistValue (infoPlist (bundle), "CFBundleShortVersionString"); }
+
+   #if ! JUCE_WINDOWS
+    char** environment()
+    {
+       #if JUCE_MAC
+        return *_NSGetEnviron();   // an app has no direct access to `environ` on the Mac
+       #else
+        return environ;
+       #endif
+    }
+   #endif
+
     juce::String shellQuote (const juce::String& s)
     {
         return "'" + s.replace ("'", "'\\''") + "'";
     }
 
-    /** Runs a system tool and waits for it. True if it reports success. */
-    bool runTool (const juce::String& tool, const juce::StringArray& parameters)
+    /** Runs a system tool and waits for it, at most two minutes. True if it exits with 0 (a tool
+        that is killed by a signal is a failure). `shouldStop` is asked while it runs; a true
+        answer ends the tool at once. */
+    bool runTool (const juce::String& tool, const juce::StringArray& parameters,
+                  const std::function<bool()>& shouldStop = nullptr)
     {
+       #if JUCE_WINDOWS
         juce::StringArray arguments;
         arguments.add (tool);
         arguments.addArray (parameters);
-
         juce::ChildProcess process;
-        if (! process.start (arguments))
+        if (! process.start (arguments, 0))
+            return false;
+        while (! process.waitForProcessToFinish (100))
+            if (shouldStop != nullptr && shouldStop())
+            {
+                process.kill();
+                return false;
+            }
+        return process.getExitCode() == 0;
+       #else
+        std::vector<std::string> arguments { tool.toStdString() };
+        for (const auto& p : parameters)
+            arguments.push_back (p.toStdString());
+        std::vector<char*> argv;
+        for (auto& a : arguments)
+            argv.push_back (a.data());
+        argv.push_back (nullptr);
+
+        // Nothing is read from the tool, so it writes into nothing and can never block on a pipe.
+        posix_spawn_file_actions_t actions;
+        posix_spawn_file_actions_init (&actions);
+        posix_spawn_file_actions_addopen (&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+        posix_spawn_file_actions_addopen (&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
+        posix_spawn_file_actions_addopen (&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+        pid_t child = 0;
+        const int spawned = posix_spawn (&child, arguments[0].c_str(), &actions, nullptr, argv.data(), environment());
+        posix_spawn_file_actions_destroy (&actions);
+        if (spawned != 0)
             return false;
 
-        process.readAllProcessOutput(); // drain, so the tool can not block on a full pipe
-        if (! process.waitForProcessToFinish (120000))
+        const double deadline = juce::Time::getMillisecondCounterHiRes() + 120000.0;
+        for (;;)
         {
-            process.kill();
-            return false;
+            int status = 0;
+            const pid_t done = waitpid (child, &status, WNOHANG);
+            if (done == child)
+                return WIFEXITED (status) && WEXITSTATUS (status) == 0;
+            if (done < 0 && errno != EINTR)
+                return false;
+
+            if ((shouldStop != nullptr && shouldStop()) || juce::Time::getMillisecondCounterHiRes() > deadline)
+            {
+                kill (child, SIGKILL);
+                waitpid (child, &status, 0);
+                return false;
+            }
+            juce::Thread::sleep (20);
         }
-        return process.getExitCode() == 0;
+       #endif
     }
 
     /** Starts an app bundle once this process has ended. Two copies running
         at the same moment would fight over the MIDI port and the single-instance lock. */
     bool launchAfterExit (const juce::File& bundle, const juce::StringArray& commandLine)
     {
-        if (! supported())
+        if (! supported() || bundle == juce::File())
             return false;
 
         juce::String command;
@@ -108,6 +191,307 @@ namespace
 
         command << ") >/dev/null 2>&1 &";
         return std::system (command.toRawUTF8()) == 0;
+    }
+
+    //==========================================================================
+    // state.json and started.json. Both are written by reading the file first and replacing only
+    // the keys this version knows, so the keys of later versions survive a visit.
+
+    juce::var readObject (const juce::File& file)
+    {
+        auto value = juce::JSON::parse (file);
+        return value.isObject() ? value : juce::var (new juce::DynamicObject());
+    }
+
+    bool writeObject (const juce::File& file, const juce::var& object)
+    {
+        file.getParentDirectory().createDirectory();
+        return file.replaceWithText (juce::JSON::toString (object));
+    }
+
+    std::string stringOf (const juce::var& object, const char* key)  { return object.getProperty (key, {}).toString().toStdString(); }
+    long long numberOf (const juce::var& object, const char* key)    { return (juce::int64) object.getProperty (key, 0); }
+
+    std::string validVersionOrEmpty (const std::string& v)
+    {
+        return isValidVersion (text (v)) ? v : std::string();
+    }
+
+    updpolicy::State readFullState()
+    {
+        const auto o = readObject (stateFile());
+        updpolicy::State s;
+        s.selected              = validVersionOrEmpty (stringOf (o, "selected"));
+        s.chosenWithInstalled   = stringOf (o, "chosenWithInstalled");
+        s.installedPath         = stringOf (o, "installedPath");
+        s.installedVersion      = stringOf (o, "installedVersion");
+        s.pending               = validVersionOrEmpty (stringOf (o, "pending"));
+        s.pendingSince          = numberOf (o, "pendingSince");
+        s.chosenWithInstalledId = stringOf (o, "chosenWithInstalledId");
+        s.installedId           = stringOf (o, "installedId");
+        s.launchedVersion       = validVersionOrEmpty (stringOf (o, "launchedVersion"));
+        s.launchedAt            = numberOf (o, "launchedAt");
+        s.failedStarts          = juce::jlimit (0, updpolicy::kStrikes, (int) numberOf (o, "failedStarts"));
+        s.notice                = stringOf (o, "notice");
+        return s;
+    }
+
+    bool writeFullState (const updpolicy::State& s)
+    {
+        auto o = readObject (stateFile());
+        auto* d = o.getDynamicObject();
+        d->setProperty ("selected", text (s.selected));
+        d->setProperty ("chosenWithInstalled", text (s.chosenWithInstalled));
+        d->setProperty ("installedPath", text (s.installedPath));
+        d->setProperty ("installedVersion", text (s.installedVersion));
+        d->setProperty ("pending", text (s.pending));
+        d->setProperty ("pendingSince", (juce::int64) s.pendingSince);
+        d->setProperty ("chosenWithInstalledId", text (s.chosenWithInstalledId));
+        d->setProperty ("installedId", text (s.installedId));
+        d->setProperty ("launchedVersion", text (s.launchedVersion));
+        d->setProperty ("launchedAt", (juce::int64) s.launchedAt);
+        d->setProperty ("failedStarts", s.failedStarts);
+        d->setProperty ("notice", text (s.notice));
+        return writeObject (stateFile(), o);
+    }
+
+    bool sameState (const updpolicy::State& a, const updpolicy::State& b)
+    {
+        return a.selected == b.selected && a.chosenWithInstalled == b.chosenWithInstalled && a.installedPath == b.installedPath
+            && a.installedVersion == b.installedVersion && a.pending == b.pending && a.pendingSince == b.pendingSince
+            && a.chosenWithInstalledId == b.chosenWithInstalledId && a.installedId == b.installedId
+            && a.launchedVersion == b.launchedVersion && a.launchedAt == b.launchedAt && a.failedStarts == b.failedStarts
+            && a.notice == b.notice;
+    }
+
+    std::map<std::string, long long> timesIn (const juce::var& object)
+    {
+        std::map<std::string, long long> times;
+        if (const auto* d = object.getDynamicObject())
+            for (const auto& p : d->getProperties())
+                if (isValidVersion (p.name.toString()) && (p.value.isInt() || p.value.isInt64() || p.value.isDouble()))
+                    times[p.name.toString().toStdString()] = (juce::int64) p.value;
+        return times;
+    }
+
+    juce::var timesVar (const std::map<std::string, long long>& times)
+    {
+        auto* d = new juce::DynamicObject();
+        for (const auto& [version, at] : times)
+            d->setProperty (text (version), (juce::int64) at);
+        return juce::var (d);
+    }
+
+    updpolicy::History readHistory()
+    {
+        const auto o = readObject (historyFile());
+        updpolicy::History h;
+        h.good = timesIn (o.getProperty ("good", {}));
+        h.failed = timesIn (o.getProperty ("failed", {}));
+        return h;
+    }
+
+    bool writeHistory (const updpolicy::History& h)
+    {
+        auto o = readObject (historyFile());
+        auto* d = o.getDynamicObject();
+        d->setProperty ("format", 1);
+        d->setProperty ("good", timesVar (h.good));
+        d->setProperty ("failed", timesVar (h.failed));
+        return writeObject (historyFile(), o);
+    }
+
+    /** started.json remembers per key which version's notice was shown: true the first time for `version`. */
+    bool firstNoticeFor (const char* key, const juce::String& version)
+    {
+        auto o = readObject (historyFile());
+        if (o.getProperty (key, {}).toString() == version)
+            return false;
+        o.getDynamicObject()->setProperty (key, version);
+        writeObject (historyFile(), o);
+        return true;
+    }
+
+    //==========================================================================
+    /** Leftovers of an update that was cut short (quit, crash). The single-instance lock is held,
+        so no other VioLogic can be writing them right now. */
+    void removeVersionLeftovers()
+    {
+        const auto folder = versionsFolder();
+        for (const auto& f : folder.findChildFiles (juce::File::findDirectories, false, "incoming-*"))
+            f.deleteRecursively();
+        for (const auto& f : folder.findChildFiles (juce::File::findFiles, false, "download-*.zip"))
+            f.deleteFile();
+    }
+
+    /** Leftovers of a promotion beside the installed app, unless something runs from them. */
+    void removeProgramsLeftovers (const juce::File& parent)
+    {
+        for (const char* prefix : { kIncomingPrefix, kOldPrefix })
+            for (const auto& f : parent.findChildFiles (juce::File::findDirectories, false, juce::String (prefix) + "*.app"))
+                if (! processRunsFrom (f) && ! f.deleteRecursively())
+                    f.moveToTrash();
+    }
+
+    bool ownedByThisUser (const juce::File& f)
+    {
+       #if JUCE_WINDOWS
+        juce::ignoreUnused (f);
+        return true;
+       #else
+        struct stat info {};
+        return ::stat (f.getFullPathName().toRawUTF8(), &info) == 0 && info.st_uid == getuid();
+       #endif
+    }
+
+    /** Puts `incoming` in the place of `installed`: atomically where the file system can (APFS),
+        else with two renames that are undone if the second fails. Returns where the old app is
+        now, or no file if nothing was changed. */
+    juce::File swapIntoPlace (const juce::File& incoming, const juce::File& installed, const juce::File& spare)
+    {
+        const auto from = incoming.getFullPathName(), to = installed.getFullPathName(), aside = spare.getFullPathName();
+
+       #if JUCE_MAC
+        if (renamex_np (from.toRawUTF8(), to.toRawUTF8(), RENAME_SWAP) == 0)
+            return incoming;   // the swap leaves the old app at the incoming path
+        if (errno != ENOTSUP && errno != EINVAL)
+            return {};         // refused (permissions, app protection): nothing changed
+       #endif
+
+        if (std::rename (to.toRawUTF8(), aside.toRawUTF8()) != 0)
+            return {};
+        if (std::rename (from.toRawUTF8(), to.toRawUTF8()) != 0)
+        {
+            std::rename (aside.toRawUTF8(), to.toRawUTF8());
+            return {};
+        }
+        return spare;
+    }
+
+    /** The steps of promoteIfDue once it is due: copy, verify, swap, record, tidy up. Empty on
+        success, else why not. `running` is set when a process from the installed app turned up. */
+    juce::String replaceInstalledApp (const juce::File& installed, const juce::String& me,
+                                      const std::function<bool()>& shouldStop, bool& running)
+    {
+        const auto parent = installed.getParentDirectory();
+        removeProgramsLeftovers (parent);
+
+        const auto tag = juce::String::toHexString (juce::Random::getSystemRandom().nextInt64());
+        const auto incoming = parent.getChildFile (kIncomingPrefix + tag + ".app");
+        const auto spare = parent.getChildFile (kOldPrefix + tag + ".app");
+
+        if (! runTool ("/usr/bin/ditto", { runningBundle().getFullPathName(), incoming.getFullPathName() }, shouldStop))
+        {
+            incoming.deleteRecursively();
+            return text ("die Kopie lie\xc3\x9f sich nicht anlegen");
+        }
+
+        const bool verified = versionOf (incoming) == me
+                           && plistValue (infoPlist (incoming), "CFBundleIdentifier") == kBundleId
+                           && executableIn (incoming).existsAsFile()
+                           && runTool ("/usr/bin/codesign", { "--verify", "--deep", "--strict", incoming.getFullPathName() }, shouldStop);
+        if (! verified)
+        {
+            incoming.deleteRecursively();
+            return text ("die Kopie ist unvollst\xc3\xa4ndig");
+        }
+
+        // The copy took a moment: look again.
+        if (processRunsFrom (installed))
+        {
+            incoming.deleteRecursively();
+            running = true;
+            return text ("sie l\xc3\xa4uft gerade");
+        }
+
+        const auto old = swapIntoPlace (incoming, installed, spare);
+        if (old == juce::File())
+        {
+            incoming.deleteRecursively();
+            return text ("macOS l\xc3\xa4sst das Ersetzen nicht zu");
+        }
+
+        // A crash right here is harmless: the next start sees chosenWithInstalled != the new
+        // installed version and simply runs it.
+        auto s = readFullState();
+        s.installedVersion = me.toStdString();
+        s.installedId = bundleIdentity (installed).toStdString();
+        s.selected.clear();          // the installed app is this version now: it runs itself
+        s.pending.clear();
+        s.pendingSince = 0;
+        s.failedStarts = 0;
+        s.chosenWithInstalled = s.installedVersion;
+        s.chosenWithInstalledId = s.installedId;
+        writeFullState (s);
+
+        if (! processRunsFrom (old) && ! old.deleteRecursively())
+            old.moveToTrash();   // or it is removed as a leftover next time
+
+        // So that the Dock and the Finder show the new version (the result does not matter).
+        runTool ("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
+                 { "-f", installed.getFullPathName() }, shouldStop);
+        return {};
+    }
+
+    /** installZip with a way to stop while unpacking and checking. */
+    juce::Result unpackVersion (const juce::File& zip, const juce::String& expectedVersion, juce::String& installedVersion,
+                                const std::function<bool()>& shouldStop)
+    {
+        if (! supported())
+            return juce::Result::fail (text ("Versionen lassen sich nur auf dem Mac wechseln."));
+
+        const auto folder = versionsFolder();
+        folder.createDirectory();
+
+        // Unpack next to the final place, so the last step is a plain rename.
+        const auto incoming = folder.getChildFile ("incoming-" + juce::String::toHexString (juce::Random::getSystemRandom().nextInt64()));
+        struct Cleanup
+        {
+            juce::File folderToRemove;
+            ~Cleanup() { folderToRemove.deleteRecursively(); }
+        } cleanup { incoming };
+
+        if (! incoming.createDirectory())
+            return juce::Result::fail ("Der Ordner " + folder.getFullPathName() + text (" ist nicht beschreibbar."));
+
+        if (! runTool ("/usr/bin/ditto", { "-x", "-k", zip.getFullPathName(), incoming.getFullPathName() }, shouldStop))
+            return juce::Result::fail (shouldStop != nullptr && shouldStop() ? text ("Abgebrochen.")
+                                                                             : text ("Das Archiv lie\xc3\x9f sich nicht entpacken."));
+
+        const auto bundle = incoming.getChildFile (kBundleName);
+        if (! executableIn (bundle).existsAsFile())
+            return juce::Result::fail (text ("Das Archiv enth\xc3\xa4lt keine VioLogic-App."));
+
+        if (plistValue (infoPlist (bundle), "CFBundleIdentifier") != kBundleId)
+            return juce::Result::fail (text ("Das Archiv enth\xc3\xa4lt eine andere App."));
+
+        const auto version = versionOf (bundle);
+        if (! isValidVersion (version) || (expectedVersion.isNotEmpty() && version != expectedVersion))
+            return juce::Result::fail (text ("Das Archiv enth\xc3\xa4lt nicht die erwartete Version."));
+
+        // The copy that is running must stay as it is.
+        if (version == runningVersion() && runningDownloadedCopy())
+        {
+            installedVersion = version;
+            return juce::Result::ok();
+        }
+
+        runTool ("/usr/bin/xattr", { "-dr", "com.apple.quarantine", bundle.getFullPathName() });
+
+        if (! runTool ("/usr/bin/codesign", { "--verify", "--deep", "--strict", bundle.getFullPathName() }, shouldStop))
+            return juce::Result::fail (shouldStop != nullptr && shouldStop()
+                                           ? text ("Abgebrochen.")
+                                           : text ("Die geladene App ist besch\xc3\xa4" "digt (Signatur ung\xc3\xbcltig)."));
+
+        const auto destination = folder.getChildFile (version);
+        if (destination.exists() && ! destination.deleteRecursively())
+            return juce::Result::fail ("Die vorhandene Kopie von Version " + version + text (" lie\xc3\x9f sich nicht ersetzen."));
+
+        if (! incoming.moveFileTo (destination))
+            return juce::Result::fail ("Version " + version + text (" lie\xc3\x9f sich nicht ablegen."));
+
+        installedVersion = version;
+        return juce::Result::ok();
     }
 }
 
@@ -125,17 +509,7 @@ bool isValidVersion (const juce::String& version)
 
 int compareVersions (const juce::String& a, const juce::String& b)
 {
-    const auto partsA = juce::StringArray::fromTokens (a, ".", "");
-    const auto partsB = juce::StringArray::fromTokens (b, ".", "");
-
-    for (int i = 0; i < juce::jmax (partsA.size(), partsB.size()); ++i)
-    {
-        const int x = i < partsA.size() ? partsA[i].getIntValue() : 0;
-        const int y = i < partsB.size() ? partsB[i].getIntValue() : 0;
-        if (x != y)
-            return x < y ? -1 : 1;
-    }
-    return 0;
+    return updpolicy::compareVersions (a.toStdString(), b.toStdString());
 }
 
 juce::File runningBundle()
@@ -146,7 +520,7 @@ juce::File runningBundle()
 juce::String runningVersion()
 {
     // On the Mac the bundle says which version it is; elsewhere there is no bundle.
-    const auto fromBundle = plistValue (infoPlist (runningBundle()), "CFBundleShortVersionString");
+    const auto fromBundle = versionOf (runningBundle());
     if (isValidVersion (fromBundle))
         return fromBundle;
 
@@ -181,38 +555,29 @@ bool runningDownloadedCopy()
 //==============================================================================
 State readState()
 {
+    const auto full = readFullState();
     State s;
-    const auto json = juce::JSON::parse (stateFile());
-
-    if (auto* object = json.getDynamicObject())
-    {
-        s.selected            = object->getProperty ("selected").toString();
-        s.chosenWithInstalled = object->getProperty ("chosenWithInstalled").toString();
-        s.installedPath       = object->getProperty ("installedPath").toString();
-        s.installedVersion    = object->getProperty ("installedVersion").toString();
-        s.pending             = object->getProperty ("pending").toString();
-        s.pendingSince        = (juce::int64) object->getProperty ("pendingSince");
-    }
-
-    if (! isValidVersion (s.selected)) s.selected.clear();
-    if (! isValidVersion (s.pending))  s.pending.clear();
+    s.selected            = text (full.selected);
+    s.chosenWithInstalled = text (full.chosenWithInstalled);
+    s.installedPath       = text (full.installedPath);
+    s.installedVersion    = text (full.installedVersion);
+    s.pending             = text (full.pending);
+    s.pendingSince        = full.pendingSince;
     return s;
 }
 
 bool writeState (const State& s)
 {
-    auto* object = new juce::DynamicObject();
-    object->setProperty ("selected", s.selected);
-    object->setProperty ("chosenWithInstalled", s.chosenWithInstalled);
-    object->setProperty ("installedPath", s.installedPath);
-    object->setProperty ("installedVersion", s.installedVersion);
-    object->setProperty ("pending", s.pending);
-    object->setProperty ("pendingSince", s.pendingSince);
-    const juce::var value (object);
-
-    const auto file = stateFile();
-    file.getParentDirectory().createDirectory();
-    return file.replaceWithText (juce::JSON::toString (value));
+    // Only 2.0's six keys; the others (2.1's and later ones) stay as they are in the file.
+    auto o = readObject (stateFile());
+    auto* d = o.getDynamicObject();
+    d->setProperty ("selected", s.selected);
+    d->setProperty ("chosenWithInstalled", s.chosenWithInstalled);
+    d->setProperty ("installedPath", s.installedPath);
+    d->setProperty ("installedVersion", s.installedVersion);
+    d->setProperty ("pending", s.pending);
+    d->setProperty ("pendingSince", s.pendingSince);
+    return writeObject (stateFile(), o);
 }
 
 //==============================================================================
@@ -220,82 +585,236 @@ Startup onStartup (const juce::StringArray& commandLine)
 {
     Startup result;
 
-    if (! supported() || runningDownloadedCopy())
-        return result; // nothing to hand over to, or we are a downloaded version: just run
+    if (! supported())
+        return result;   // nothing to hand over to
 
-    // We are the app the user started. Note where it lives, then see whether
-    // a different version is meant to run.
-    State state = readState();
-    const State before = state;
-    const auto me = runningVersion();
+    removeVersionLeftovers();
 
-    state.installedPath = runningBundle().getFullPathName();
-    state.installedVersion = me;
+    const auto before = readFullState();
+    updpolicy::Facts facts;
+    facts.state = before;
+    facts.history = readHistory();
+    facts.me = runningVersion().toStdString();
+    facts.myIdentity = bundleIdentity (runningBundle()).toStdString();
+    facts.now = nowSeconds();
 
-    // The installed app was replaced by hand since the choice was made: it wins.
-    if (state.selected.isNotEmpty() && state.chosenWithInstalled != me)
-        state.selected.clear();
-
-    if (state.selected.isNotEmpty() && (state.selected == me || ! isDownloaded (state.selected)))
-        state.selected.clear();
-
-    if (state.selected.isNotEmpty() && state.pending == state.selected)
+    if (runningDownloadedCopy())
     {
-        if (nowSeconds() - state.pendingSince < kPendingGraceSeconds)
+        // A copy from the versions folder: handed over, or started from the Dock or the Finder.
+        const auto installed = fileAt (text (before.installedPath));
+        facts.installedExists = installed != juce::File() && executableIn (installed).existsAsFile();
+        facts.installedIdentityOnDisk = bundleIdentity (installed).toStdString();
+        facts.installedVersionOnDisk = versionOf (installed).toStdString();
+
+        auto d = updpolicy::onDownloadedStart (facts);
+        if (d.action == updpolicy::Decision::Action::handOver)
         {
-            result.quitNow = true; // that version is being started right now
-            return result;
+            if (launchAfterExit (installed, commandLine))
+            {
+                result.quitNow = true;
+                return result;
+            }
+
+            facts.installedExists = false;   // it cannot be started: better this copy than nothing
+            d = updpolicy::onDownloadedStart (facts);
         }
 
-        // It was started before and never came up. Fall back to this app.
-        result.notice = "Version " + state.selected + text (" lie\xc3\x9f sich nicht starten. Es l\xc3\xa4uft wieder Version ") + me + ".";
-        state.selected.clear();
+        if (! sameState (d.state, before))
+            writeFullState (d.state);
+        result.notice = text (d.notice);
+        return result;
     }
 
-    if (state.selected.isEmpty())
+    // The app the user started. Note where it lives, then see whether another version is meant to run.
+    facts.state.installedPath = runningBundle().getFullPathName().toStdString();
+    if (! before.selected.empty())
+        facts.downloaded[before.selected] = isDownloaded (text (before.selected));
+    for (const auto& entry : facts.history.good)
+        facts.downloaded[entry.first] = isDownloaded (text (entry.first));
+    if (! before.selected.empty() && before.pending == before.selected)
+        facts.selectedRunning = processRunsFrom (bundleFor (text (before.selected)));
+
+    auto d = updpolicy::onInstalledStart (facts);
+
+    if (d.action == updpolicy::Decision::Action::quitNow)
     {
-        state.pending.clear();
-        state.pendingSince = 0;
+        result.quitNow = true;   // that version is being started right now
+        return result;
     }
-    else
+
+    if (! sameState (d.state, before) && ! writeFullState (d.state) && d.action == updpolicy::Decision::Action::handOver)
+        return result;   // can not keep track of the hand-over, so stay with this app
+
+    if (d.history.good != facts.history.good || d.history.failed != facts.history.failed)
+        writeHistory (d.history);
+
+    if (d.action == updpolicy::Decision::Action::runSelf)
     {
-        state.pending = state.selected;
-        state.pendingSince = nowSeconds();
+        result.notice = text (d.notice);
+        return result;
     }
 
-    const bool changed = state.selected != before.selected || state.pending != before.pending
-                      || state.pendingSince != before.pendingSince
-                      || state.installedPath != before.installedPath || state.installedVersion != before.installedVersion;
-    if (changed && ! writeState (state) && state.selected.isNotEmpty())
-        return result; // can not keep track of the hand-over, so stay with this app
-
-    if (state.selected.isNotEmpty())
+    if (launchAfterExit (bundleFor (text (d.target)), commandLine))
     {
-        if (launchAfterExit (bundleFor (state.selected), commandLine))
-        {
-            result.quitNow = true;
-        }
-        else
-        {
-            state.selected.clear();
-            state.pending.clear();
-            state.pendingSince = 0;
-            writeState (state);
-        }
+        result.quitNow = true;
+        return result;
     }
 
+    // It could not even be launched: stay with this app, and keep the notice for here.
+    result.notice = text (d.state.notice);
+    d.state.selected.clear();
+    d.state.pending.clear();
+    d.state.pendingSince = 0;
+    d.state.notice.clear();
+    writeFullState (d.state);
     return result;
 }
 
 void startedSuccessfully()
 {
-    State state = readState();
-    if (state.pending.isNotEmpty())
+    if (! supported())
+        return;
+
+    auto history = readHistory();
+    history.good[runningVersion().toStdString()] = nowSeconds();
+    writeHistory (history);
+
+    auto s = readFullState();
+    if (! s.pending.empty() || s.failedStarts != 0)
     {
-        state.pending.clear();
-        state.pendingSince = 0;
-        writeState (state);
+        s.pending.clear();
+        s.pendingSince = 0;
+        s.failedStarts = 0;
+        writeFullState (s);
     }
+}
+
+void startEndedEarly()
+{
+    if (! supported())
+        return;
+
+    // Only this version's own pending start: when quitting to switch, the pending start is the other one's.
+    auto s = readFullState();
+    if (s.pending.empty() || text (s.pending) != runningVersion())
+        return;
+
+    s.pending.clear();
+    s.pendingSince = 0;
+    s.failedStarts = 0;
+    writeFullState (s);
+}
+
+juce::String bundleIdentity (const juce::File& bundle)
+{
+    const auto executable = executableIn (bundle);
+    if (bundle == juce::File() || ! executable.existsAsFile())
+        return {};
+
+    return bundle.getFullPathName() + "|" + versionOf (bundle) + "|" + plistValue (infoPlist (bundle), "CFBundleVersion")
+         + "|" + juce::String (executable.getLastModificationTime().toMilliseconds()) + "|" + juce::String (executable.getSize());
+}
+
+bool processRunsFrom (const juce::File& bundle)
+{
+   #if JUCE_MAC
+    char root[PATH_MAX];
+    if (bundle == juce::File() || ::realpath (bundle.getFullPathName().toRawUTF8(), root) == nullptr)
+        return false;
+    const auto inside = juce::String::fromUTF8 (root) + "/";
+
+    const int count = proc_listallpids (nullptr, 0);
+    if (count <= 0)
+        return false;
+    std::vector<pid_t> pids (static_cast<size_t> (count) + 64);
+    const int found = proc_listallpids (pids.data(), static_cast<int> (pids.size() * sizeof (pid_t)));
+    const pid_t self = getpid();
+
+    for (int i = 0; i < found && i < static_cast<int> (pids.size()); ++i)
+    {
+        const pid_t pid = pids[static_cast<size_t> (i)];
+        char path[PROC_PIDPATHINFO_MAXSIZE];
+        if (pid <= 0 || pid == self || proc_pidpath (pid, path, static_cast<uint32_t> (sizeof (path))) <= 0)
+            continue;   // another user's process, or already gone
+
+        char real[PATH_MAX];
+        if (juce::String::fromUTF8 (::realpath (path, real) != nullptr ? real : path).startsWith (inside))
+            return true;
+    }
+    return false;
+   #else
+    juce::ignoreUnused (bundle);
+    return false;
+   #endif
+}
+
+PromotionResult promoteIfDue (const std::function<bool()>& shouldStop)
+{
+    PromotionResult result;
+    if (! supported() || ! runningDownloadedCopy())
+        return result;
+
+    const auto me = runningVersion();
+    const auto state = readFullState();
+    const auto history = readHistory();
+    const auto installed = fileAt (text (state.installedPath));
+
+    const auto at = [] (const std::map<std::string, long long>& times, const std::string& v)
+    {
+        const auto it = times.find (v);
+        return it == times.end() ? 0LL : it->second;
+    };
+
+    updpolicy::PromotionFacts p;
+    p.me = me.toStdString();
+    p.installedVersionOnDisk = versionOf (installed).toStdString();
+    p.runningDownloadedCopy = true;
+    p.startedWell = at (history.good, p.me) > 0 && at (history.good, p.me) > at (history.failed, p.me);
+    p.installedExists = installed != juce::File() && executableIn (installed).existsAsFile();
+    p.installedInsideVersions = installed.isAChildOf (versionsFolder()) || installed == runningBundle();
+    p.translocated = installed.getFullPathName().contains ("/AppTranslocation/");
+
+    // The cheap facts first; the folder and the process list only when it would be due.
+    p.writable = true;
+    if (updpolicy::promotion (p) == updpolicy::Promotion::notDue)
+        return result;
+
+    p.writable = installed.getParentDirectory().hasWriteAccess() && installed.hasWriteAccess() && ownedByThisUser (installed);
+    p.installedRunning = processRunsFrom (installed);
+    result.outcome = updpolicy::promotion (p);
+
+    if (result.outcome == updpolicy::Promotion::notWritable)
+    {
+        // Only an installed app without the safe fallback is a risk worth a word, and only once per version.
+        const auto installedVersion = text (p.installedVersionOnDisk);
+        if (compareVersions (installedVersion, kFirstSafeVersion) < 0 && firstNoticeFor ("promotionNotice", me))
+            result.message = text ("Der Programme-Ordner ist nicht beschreibbar: Version ") + me
+                           + text (" bleibt eine geladene Kopie. Bei einem Absturz w\xc3\xa4hrend des Starts liefe wieder Version ")
+                           + installedVersion + text (". Abhilfe: einmal die Terminal-Zeile aus der Anleitung ausf\xc3\xbchren.");
+        return result;
+    }
+
+    if (result.outcome != updpolicy::Promotion::due)
+        return result;
+
+    bool running = false;
+    const auto failure = replaceInstalledApp (installed, me, shouldStop, running);
+    if (running)
+    {
+        result.outcome = updpolicy::Promotion::installedRunning;   // tried again at the next start
+        return result;
+    }
+
+    if (failure.isEmpty())
+    {
+        result.done = true;
+        result.message = "Version " + me + text (" liegt jetzt im Programme-Ordner und startet ab sofort direkt.");
+    }
+    else if ((shouldStop == nullptr || ! shouldStop()) && firstNoticeFor ("promotionFailed", me))
+    {
+        result.message = "Version " + me + text (" konnte nicht in den Programme-Ordner \xc3\xbc" "bernommen werden (") + failure + ").";
+    }
+    return result;
 }
 
 juce::Result select (const juce::String& version)
@@ -303,44 +822,49 @@ juce::Result select (const juce::String& version)
     if (version.isNotEmpty() && ! isDownloaded (version))
         return juce::Result::fail ("Version " + version + " ist nicht geladen.");
 
-    State state = readState();
-    const auto installed = runningDownloadedCopy() ? state.installedVersion : runningVersion();
+    auto s = readFullState();
+    const bool downloadedCopy = runningDownloadedCopy();
+    const auto installed = downloadedCopy ? text (s.installedVersion) : runningVersion();
+    const auto installedBundle = downloadedCopy ? fileAt (text (s.installedPath)) : runningBundle();
 
-    state.selected = version == installed ? juce::String() : version;
-    state.chosenWithInstalled = installed;
-    state.pending.clear();
-    state.pendingSince = 0;
+    // The choice belongs to this installed app: its version and its identity (2.1).
+    s.selected = version == installed ? std::string() : version.toStdString();
+    s.chosenWithInstalled = installed.toStdString();
+    s.chosenWithInstalledId = bundleIdentity (installedBundle).toStdString();
+    s.failedStarts = 0;
+    s.pending.clear();
+    s.pendingSince = 0;
 
-    return writeState (state) ? juce::Result::ok()
+    return writeFullState (s) ? juce::Result::ok()
                               : juce::Result::fail ("Die Auswahl konnte nicht gespeichert werden.");
 }
 
 juce::Result relaunchInto (const juce::String& version, const juce::StringArray& commandLine)
 {
-    State state = readState();
-    const auto installed = runningDownloadedCopy() ? state.installedVersion : runningVersion();
+    auto s = readFullState();
+    const bool downloadedCopy = runningDownloadedCopy();
+    const auto installed = downloadedCopy ? text (s.installedVersion) : runningVersion();
     juce::File target;
 
     if (version.isEmpty() || version == installed)
     {
-        target = runningDownloadedCopy() ? juce::File (state.installedPath) : runningBundle();
+        target = downloadedCopy ? fileAt (text (s.installedPath)) : runningBundle();
     }
     else
     {
         target = bundleFor (version);
-        state.pending = version;
-        state.pendingSince = nowSeconds();
-        writeState (state);
+        s.pending = version.toStdString();
+        s.pendingSince = nowSeconds();
+        writeFullState (s);
     }
 
-    if (! target.exists())
+    if (target == juce::File() || ! target.exists())
         return juce::Result::fail (text ("Die App wurde nicht gefunden: ") + target.getFullPathName());
 
     return launchAfterExit (target, commandLine)
                ? juce::Result::ok()
                : juce::Result::fail (text ("Der Neustart lie\xc3\x9f sich nicht ausl\xc3\xb6sen."));
 }
-
 //==============================================================================
 namespace
 {
@@ -438,14 +962,26 @@ juce::Result fetchReleases (juce::Array<Release>& releases)
 juce::Result download (const Release& release, const juce::File& destination,
                        const std::function<bool (double)>& progress)
 {
-    const juce::URL url (release.downloadUrl);
-    int status = 0;
-    auto stream = url.createInputStream (juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
-                                             .withConnectionTimeoutMs (15000)
-                                             .withStatusCode (&status)
-                                             .withNumRedirectsToFollow (8)
-                                             .withExtraHeaders ("User-Agent: ViolinMIDI"));
-    if (stream == nullptr || status != 200)
+    std::unique_ptr<juce::InputStream> stream;
+
+    if (release.downloadUrl.startsWith ("file://"))
+    {
+        // Only the update test uses these (--switch-to-zip): parseReleases admits https alone.
+        stream = juce::URL (release.downloadUrl).getLocalFile().createInputStream();
+    }
+    else
+    {
+        int status = 0;
+        stream = juce::URL (release.downloadUrl).createInputStream (juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
+                                                                        .withConnectionTimeoutMs (15000)
+                                                                        .withStatusCode (&status)
+                                                                        .withNumRedirectsToFollow (8)
+                                                                        .withExtraHeaders ("User-Agent: ViolinMIDI"));
+        if (status != 200)
+            stream.reset();
+    }
+
+    if (stream == nullptr)
         return juce::Result::fail ("Version " + release.version + text (" lie\xc3\x9f sich nicht laden."));
 
     destination.getParentDirectory().createDirectory();
@@ -486,83 +1022,51 @@ juce::Result download (const Release& release, const juce::File& destination,
 
 juce::Result installZip (const juce::File& zip, const juce::String& expectedVersion, juce::String& installedVersion)
 {
-    if (! supported())
-        return juce::Result::fail (text ("Versionen lassen sich nur auf dem Mac wechseln."));
+    return unpackVersion (zip, expectedVersion, installedVersion, nullptr);
+}
 
+juce::Result prepareSwitch (const Release& release, const std::function<bool (double)>& progress)
+{
+    // `progress` gets 0..1 while loading, then -1 while unpacking and checking; false stops.
     const auto folder = versionsFolder();
-    folder.createDirectory();
+    const auto present = folder.isDirectory() ? folder.findChildFiles (juce::File::findDirectories, false) : juce::Array<juce::File>();
+    const auto zip = folder.getChildFile ("download-" + (isValidVersion (release.version) ? release.version : juce::String ("switch")) + ".zip");
 
-    // Unpack next to the final place, so the last step is a plain rename.
-    const auto incoming = folder.getChildFile ("incoming-" + juce::String::toHexString (juce::Random::getSystemRandom().nextInt64()));
-    struct Cleanup
+    struct RemoveZip
     {
-        juce::File folderToRemove;
-        ~Cleanup() { folderToRemove.deleteRecursively(); }
-    } cleanup { incoming };
+        juce::File file;
+        ~RemoveZip() { file.deleteFile(); }
+    } removeZip { zip };
 
-    if (! incoming.createDirectory())
-        return juce::Result::fail ("Der Ordner " + folder.getFullPathName() + text (" ist nicht beschreibbar."));
+    auto result = download (release, zip, progress);
+    if (result.failed())
+        return result;
 
-    if (! runTool ("/usr/bin/ditto", { "-x", "-k", zip.getFullPathName(), incoming.getFullPathName() }))
-        return juce::Result::fail (text ("Das Archiv lie\xc3\x9f sich nicht entpacken."));
+    const std::function<bool()> stopping = [&progress] { return progress != nullptr && ! progress (-1.0); };
+    juce::String installed;
+    result = unpackVersion (zip, release.version, installed, stopping);
+    if (result.failed())
+        return result;
 
-    const auto bundle = incoming.getChildFile (kBundleName);
-    if (! executableIn (bundle).existsAsFile())
-        return juce::Result::fail (text ("Das Archiv enth\xc3\xa4lt keine VioLogic-App."));
-
-    if (plistValue (infoPlist (bundle), "CFBundleIdentifier") != kBundleId)
-        return juce::Result::fail (text ("Das Archiv enth\xc3\xa4lt eine andere App."));
-
-    const auto version = plistValue (infoPlist (bundle), "CFBundleShortVersionString");
-    if (! isValidVersion (version) || (expectedVersion.isNotEmpty() && version != expectedVersion))
-        return juce::Result::fail (text ("Das Archiv enth\xc3\xa4lt nicht die erwartete Version."));
-
-    // The copy that is running must stay as it is.
-    if (version == runningVersion() && runningDownloadedCopy())
+    // A version folder that was there before (a copy that runs, or an older download) stays.
+    const auto fresh = folder.getChildFile (installed);
+    const auto removeFresh = [&present, &fresh]
     {
-        installedVersion = version;
-        return juce::Result::ok();
+        if (! present.contains (fresh))
+            fresh.deleteRecursively();
+    };
+
+    // Last chance to stop: only the selection below makes the switch.
+    if (stopping())
+    {
+        removeFresh();
+        return juce::Result::fail ("Abgebrochen.");
     }
 
-    runTool ("/usr/bin/xattr", { "-dr", "com.apple.quarantine", bundle.getFullPathName() });
-
-    if (! runTool ("/usr/bin/codesign", { "--verify", "--deep", "--strict", bundle.getFullPathName() }))
-        return juce::Result::fail (text ("Die geladene App ist besch\xc3\xa4" "digt (Signatur ung\xc3\xbcltig)."));
-
-    const auto destination = folder.getChildFile (version);
-    if (destination.exists() && ! destination.deleteRecursively())
-        return juce::Result::fail ("Die vorhandene Kopie von Version " + version + text (" lie\xc3\x9f sich nicht ersetzen."));
-
-    if (! incoming.moveFileTo (destination))
-        return juce::Result::fail ("Version " + version + text (" lie\xc3\x9f sich nicht ablegen."));
-
-    installedVersion = version;
-    return juce::Result::ok();
-}
-
-//==============================================================================
-// 2.1: no fallback to an old version
-
-void startEndedEarly() {}
-
-juce::String bundleIdentity (const juce::File& bundle)
-{
-    return bundle.getFullPathName();
-}
-
-bool processRunsFrom (const juce::File&)
-{
-    return false;
-}
-
-PromotionResult promoteIfDue (const std::function<bool()>&)
-{
-    return {};
-}
-
-juce::Result prepareSwitch (const Release&, const std::function<bool (double)>&)
-{
-    return juce::Result::fail ("not implemented");
+    result = select (installed);
+    if (result.failed())
+        removeFresh();
+    return result;
 }
 
 } // namespace updater

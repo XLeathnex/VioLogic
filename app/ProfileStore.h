@@ -15,7 +15,9 @@
 
 #include "Profiles.h"
 
+#include <map>
 #include <optional>
+#include <vector>
 
 class ProfileStore
 {
@@ -52,5 +54,12 @@ public:
     static juce::StringArray selfTest();
 
 private:
-    juce::var stored;
+    juce::var stored;                          ///< the document as read: its unknown top-level keys are written back
+    std::map<int, juce::var> storedProfiles;   ///< each profile's object as read (by id, after restore)
+
+    // toJson()'s cache: the text and the list it was made from
+    mutable juce::String cached;
+    mutable bool dirty = true;
+    mutable std::vector<vm::InstrumentProfile> cachedList;
+    mutable int cachedActive = 0, cachedNextId = 0;
 };
