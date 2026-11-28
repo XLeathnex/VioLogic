@@ -152,6 +152,8 @@ public:
 
 private:
     Progress state;
+    struct Impl;
+    std::unique_ptr<Impl> impl;
 };
 
 //==============================================================================
@@ -298,3 +300,7 @@ std::string verdictName (Verdict);                    ///< "ok", "values", "setu
 
 } // namespace calib
 } // namespace vm
+
+// The pieces the calibration's own files share (statistics, the worker pool, the detailed
+// evaluation, levelForVoices for "Auf alle Presets anwenden"): namespace vm::calib::detail.
+#include "CalibrationInternal.h"
