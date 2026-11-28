@@ -19,12 +19,16 @@ namespace
         { "Treiber:", "Die Audio-Schnittstelle des Systems. Auf dem Mac ist das CoreAudio." },
         { "Ger\xc3\xa4t:", "Das Audio-Interface, an dem die Geige h\xc3\xa4ngt." },
         { "Eingang:", "Das Interface, an dem die Geige h\xc3\xa4ngt." },
-        { "Ausgang:", "Wohin der Audio-Harmonizer spielt. Ohne Harmonizer gibt VioLogic hier nichts aus." },
         { "Abtastrate:", "Gilt f\xc3\xbcr alle Programme am Interface. Hier nicht ver\xc3\xa4ndern, sondern im Audio-MIDI-Setup des Mac." },
         { "Puffergr\xc3\xb6\xc3\x9f" "e:", "So klein wie m\xc3\xb6glich, 64 oder 128 Samples: Jedes Sample Puffer ist Verz\xc3\xb6gerung. 512 Samples kosten etwa 10 ms." },
         { "Aktive Eing\xc3\xa4nge:", "Der erste eingeschaltete Eingang tr\xc3\xa4gt die Geige." },
-        { "Aktive Ausg\xc3\xa4nge:", "Die ersten beiden eingeschalteten Ausg\xc3\xa4nge spielen den Audio-Harmonizer, links und rechts." },
     };
+
+    // Spec 6, "Abbrechen".
+    const char* kCancelTip = "Bricht den aktuellen Vorgang ab und stellt den zuletzt gespeicherten Zustand der aktuellen "
+                             "Programmversion wieder her \xe2\x80\x93 ohne R\xc3\xbc" "ckfall auf \xc3\xa4ltere Versionen.";
+    const char* kUseTip = "L\xc3\xa4" "dt die gew\xc3\xa4hlte Version, falls n\xc3\xb6tig, und startet die App damit neu. "
+                          "Jede fr\xc3\xbchere Version l\xc3\xa4sst sich so wieder holen.";
 
     /** "2026-11-21" -> "21.11.2026" */
     juce::String germanDate (const juce::String& iso)
@@ -37,7 +41,10 @@ namespace
 
 SettingsPanel::SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateManager& updateManager, MidiRemote& remote, int firstPage)
     : updates (updateManager),
-      selector (deviceManager, 1, 1, 0, 2, false, false, false, false),
+      // No outputs here (2.1): the harmony output is chosen in the harmonizer window. With
+      // separate input and output devices, JUCE then shows no output box and keeps the output
+      // device and its channels when the input changes.
+      selector (deviceManager, 1, 1, 0, 0, false, false, false, false),
       mapping (remote)
 {
     static const char* names[] = { "Audio", "MIDI-Steuerung", "Version" };
@@ -51,13 +58,22 @@ SettingsPanel::SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateMan
         b.onClick = [this, i] { if (pageButtons[i].getToggleState()) showPage (i); };
         pageRow.add (b);
     }
-    pageButtons[0].setTooltip (text ("Audio-Interface, Eingang der Geige, Ausgang f\xc3\xbcr den Audio-Harmonizer und Puffergr\xc3\xb6\xc3\x9f" "e."));
+    pageButtons[0].setTooltip (text ("Audio-Interface, Eingang der Geige und Puffergr\xc3\xb6\xc3\x9f" "e. Den Ausgang f\xc3\xbcr die "
+                                     "Harmoniestimmen w\xc3\xa4hlst du im Fenster \xe2\x80\x9e" "Audio-Harmonizer\xe2\x80\x9c."));
     pageButtons[1].setTooltip (text ("MIDI-Eingang f\xc3\xbcr Fu\xc3\x9f" "pedal oder Controller: Regler zuweisen, Presets per Program Change."));
     pageButtons[2].setTooltip (text ("Updates und fr\xc3\xbchere Versionen."));
     addAndMakeVisible (pageRow);
 
     addChildComponent (selector);
     addChildComponent (mapping);
+
+    outputHint.setText (text ("Den Ausgang f\xc3\xbcr die Harmoniestimmen w\xc3\xa4hlst du im Fenster \xe2\x80\x9e"
+                              "Audio-Harmonizer\xe2\x80\x9c."), juce::dontSendNotification);
+    outputHint.setFont (juce::Font (juce::FontOptions (12.5f)));
+    outputHint.setColour (juce::Label::textColourId, kDim);
+    outputHint.setJustificationType (juce::Justification::centredLeft);
+    outputHint.setMinimumHorizontalScale (0.8f);
+    addChildComponent (outputHint);
 
     runningLabel.setJustificationType (juce::Justification::centredLeft);
     addChildComponent (runningLabel);
@@ -68,10 +84,17 @@ SettingsPanel::SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateMan
     addChildComponent (versionBox);
 
     useButton.setButtonText ("Diese Version verwenden");
-    useButton.setTooltip (text ("L\xc3\xa4" "dt die gew\xc3\xa4hlte Version, falls n\xc3\xb6tig, und startet die App damit neu. "
-                                "Jede fr\xc3\xbchere Version l\xc3\xa4sst sich so wieder holen."));
+    useButton.setTooltip (text (kUseTip));
     useButton.onClick = [this]
     {
+        // While a version is being loaded the button is "Abbrechen" (2.1): nothing changes then.
+        if (updates.isDownloading())
+        {
+            updates.cancel();
+            refreshButtons();
+            return;
+        }
+
         const int index = versionBox.getSelectedItemIndex();
         if (index >= 0 && index < itemVersions.size())
             updates.switchTo (itemVersions[index]);
@@ -123,6 +146,7 @@ void SettingsPanel::showPage (int index)
     page = index;
     explainDeviceControls();
     selector.setVisible (page == 0);
+    outputHint.setVisible (page == 0);
     mapping.setVisible (page == 1);
     for (juce::Component* c : { (juce::Component*) &runningLabel, (juce::Component*) &versionBox, (juce::Component*) &useButton,
                                 (juce::Component*) &notes, (juce::Component*) &checkButton, (juce::Component*) &statusLabel })
@@ -165,7 +189,9 @@ void SettingsPanel::rebuildList()
     const auto installed = downloadedCopy ? state.installedVersion : running;
 
     juce::String runningText = text ("Es l\xc3\xa4uft Version ") + running;
-    if (downloadedCopy && installed.isNotEmpty())
+    if (downloadedCopy && installed == running)
+        runningText << text (" (geladen, liegt jetzt auch im Programme-Ordner)");   // promoted (2.1)
+    else if (downloadedCopy && installed.isNotEmpty())
         runningText << text (" (geladen; im Programme-Ordner liegt ") << installed << ")";
     runningLabel.setText (runningText, juce::dontSendNotification);
 
@@ -219,8 +245,6 @@ void SettingsPanel::selectionChanged()
     const bool valid = index >= 0 && index < itemVersions.size();
 
     notes.setText (valid ? itemNotes[index] : juce::String(), false);
-    useButton.setEnabled (valid && ! updates.isBusy() && itemVersions[index] != updater::runningVersion());
-    checkButton.setEnabled (! updates.isBusy());
     refreshStatus();
 }
 
@@ -238,9 +262,23 @@ void SettingsPanel::refreshStatus()
     if (statusLabel.getText() != status)
         statusLabel.setText (status, juce::dontSendNotification);
 
+    refreshButtons();
+}
+
+void SettingsPanel::refreshButtons()
+{
+    // While a download runs (started here or by the update button), this button stops it.
+    const bool downloading = updates.isDownloading();
+    const auto label = downloading ? juce::String ("Abbrechen") : juce::String ("Diese Version verwenden");
+    if (useButton.getButtonText() != label)
+    {
+        useButton.setButtonText (label);
+        useButton.setTooltip (text (downloading ? kCancelTip : kUseTip));
+    }
+
     const int index = versionBox.getSelectedItemIndex();
     const bool valid = index >= 0 && index < itemVersions.size();
-    useButton.setEnabled (valid && ! updates.isBusy() && itemVersions[index] != updater::runningVersion());
+    useButton.setEnabled (downloading || (valid && ! updates.isBusy() && itemVersions[index] != updater::runningVersion()));
     checkButton.setEnabled (! updates.isBusy());
 }
 
@@ -259,7 +297,8 @@ void SettingsPanel::resized()
     pageRow.setBounds (area.removeFromTop (kMargin + kPageBarHeight).withTrimmedTop (kMargin).withSizeKeepingCentre (330, kPageBarHeight));
     area.removeFromTop (kMargin);
 
-    selector.setBounds (area.withTrimmedTop (8));
+    selector.setBounds (area.withTrimmedTop (8));   // it takes the height of its rows itself
+    placeOutputHint();
     mapping.setBounds (area.withTrimmedTop (kMargin));
 
     area = area.reduced (kMargin, 0);
@@ -281,4 +320,17 @@ void SettingsPanel::resized()
 
     area.removeFromBottom (8);
     notes.setBounds (area);
+}
+
+/** The hint line sits right below the rows of the audio settings, which change with the device. */
+void SettingsPanel::placeOutputHint()
+{
+    const int top = juce::jmin (selector.getBottom() + 2, getHeight() - kMargin - 18);
+    outputHint.setBounds (kMargin, top, getWidth() - 2 * kMargin, 18);
+}
+
+void SettingsPanel::childBoundsChanged (juce::Component* child)
+{
+    if (child == &selector)
+        placeOutputHint();
 }

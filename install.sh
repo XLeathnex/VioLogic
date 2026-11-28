@@ -32,8 +32,16 @@ if pgrep -x ViolinMIDI >/dev/null 2>&1; then
     fail "VioLogic (oder eine frühere Version) läuft gerade. Bitte die App beenden und die Zeile noch einmal ausführen."
 fi
 
+# Leftovers of an earlier replacement that was cut short (by this script or by the app itself).
+rm -rf "$TARGET_DIR"/.VioLogic-incoming-*.app "$TARGET_DIR"/.VioLogic-old-*.app 2>/dev/null || true
+
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+STAGE="$TARGET_DIR/.VioLogic-incoming-$$.app"
+cleanup() {
+    rm -rf "$WORK"
+    rm -rf "$STAGE" 2>/dev/null || true
+}
+trap cleanup EXIT
 
 echo "VioLogic wird geladen ..."
 curl -fL --progress-bar -o "$WORK/download.zip" "$URL" \
@@ -47,15 +55,33 @@ codesign --verify --deep --strict "$NEW" 2>/dev/null || fail "Die geladene App i
 xattr -dr com.apple.quarantine "$NEW" 2>/dev/null || true
 VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$NEW/Contents/Info.plist" 2>/dev/null || echo "?")"
 
+OLD_COPY=""
+
+# The new app is copied beside the old one first, so the Programs folder never holds a half
+# copy and never no app at all: the old one goes only once the new one is complete.
+ditto "$NEW" "$STAGE" || fail "Die App ließ sich nicht nach $TARGET_DIR kopieren."
+
 if [ -e "$APP" ]; then
     echo "Die vorhandene App wird ersetzt ..."
-    rm -rf "$APP" 2>/dev/null || true
-    if [ -e "$APP" ]; then
+    OLD="$TARGET_DIR/.VioLogic-old-$$.app"
+    if ! mv "$APP" "$OLD" 2>/dev/null; then
         fail "macOS lässt das Ersetzen vom Terminal aus nicht zu. Bitte die alte VioLogic-App im Ordner Programme in den Papierkorb legen und die Zeile noch einmal ausführen."
     fi
+    if ! mv "$STAGE" "$APP" 2>/dev/null; then
+        mv "$OLD" "$APP" 2>/dev/null || true
+        fail "Die App ließ sich nicht nach $TARGET_DIR kopieren."
+    fi
+    # An app owned by another user cannot be deleted from here: then it goes to the Trash.
+    rm -rf "$OLD" 2>/dev/null || mv "$OLD" "$HOME/.Trash/VioLogic (alt $$).app" 2>/dev/null || true
+    [ -e "$OLD" ] && OLD_COPY="$OLD"
+else
+    mv "$STAGE" "$APP" || fail "Die App ließ sich nicht nach $TARGET_DIR kopieren."
 fi
 
-ditto "$NEW" "$APP" || fail "Die App ließ sich nicht nach $TARGET_DIR kopieren."
+# The terminal line means "the newest": a version chosen earlier under the update button no
+# longer runs in its place. (Reinstalling the same release keeps the files' times, so the app
+# could not tell by itself.)
+"$APP/Contents/MacOS/ViolinMIDI" --select-version none >/dev/null 2>&1 || true
 
 # The app under its earlier names is no longer needed; settings and presets stay.
 OLD_HINT=""
@@ -71,6 +97,9 @@ done
 echo
 echo "Fertig. VioLogic $VERSION liegt in $TARGET_DIR."
 echo "Beim ersten Start fragt macOS nach dem Mikrofon – bitte erlauben."
+if [ -n "$OLD_COPY" ]; then
+    echo "Die alte App ließ sich nicht löschen; sie liegt versteckt als $OLD_COPY und kann weg."
+fi
 if [ -n "$OLD_HINT" ]; then
     echo "Die alte App unter dem früheren Namen kann in den Papierkorb:$OLD_HINT"
 fi

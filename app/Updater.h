@@ -1,16 +1,27 @@
 // Updates and version switching.
 //
-// The app that sits in the Programs folder is never modified. Every other
-// version is downloaded from the project's releases page and unpacked next to
-// the app's settings:
+// Every version other than the installed one is downloaded from the project's
+// releases page and unpacked next to the app's settings:
 //
 //     ~/Library/Application Support/ViolinMIDI/Versions/1.2.0/ViolinMIDI.app
 //
-// A small state file says which version should run. When the installed app
-// starts and another version is selected, it starts that copy and quits.
-// Nothing is replaced or deleted in place, so an update can not leave a
-// half-written app behind, and going back to any version is the same step as
-// going forward.
+// A small state file (Versions/state.json) says which version should run. When
+// the installed app starts and another version is selected, it starts that copy
+// and quits. Which version does what at start-up is decided by the plain rules
+// in UpdatePolicy.h; this file gathers the facts and carries the decisions out.
+//
+// 2.1, no fallback to an old version (spec 1.1):
+//  * The selection holds only under the installed app it was made with (version
+//    and identity), so a newly installed app drops an older choice.
+//  * A start that ended uncleanly is retried once; a second one in a row, or a
+//    copy that never came up, falls back to the version that worked last
+//    (Versions/started.json), never to an older one.
+//  * A newer downloaded version that has started well replaces the installed
+//    app: copied beside it, verified, swapped in one step (promoteIfDue). Never
+//    an older version, never one that has not started well, never while a
+//    process runs from the installed app.
+//  * A download or switch changes the selection only as its very last step; a
+//    cancel or a failure leaves state.json as it was.
 #pragma once
 
 #include <juce_audio_utils/juce_audio_utils.h>
