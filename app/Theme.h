@@ -29,6 +29,11 @@ public:
     juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override;
     void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour& backgroundColour,
                                bool highlighted, bool down) override;
+    void drawButtonText (juce::Graphics&, juce::TextButton&, bool highlighted, bool down) override;
+
+    /** The room between a segment's text and its edges (a ButtonRow draws one plate with thin
+        dividers, so the text may come closer to them than on a button of its own). */
+    static constexpr int kSegmentTextIndent = 4;
 
     juce::Font getComboBoxFont (juce::ComboBox&) override;
     juce::Font getPopupMenuFont() override;

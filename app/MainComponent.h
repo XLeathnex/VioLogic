@@ -158,6 +158,11 @@ public:
     void setPlan (const layout::Plan&);
     const layout::Plan& currentPlan() const noexcept   { return plan; }
 
+    /** Into or out of fullscreen (the button, Ctrl + Cmd + F, ESC, the start-up restore). */
+    void setFullscreen (bool on);
+    /** Ctrl + Cmd + F. */
+    static bool isFullscreenKey (const juce::KeyPress&);
+
 private:
     struct Item
     {
@@ -218,8 +223,22 @@ private:
     void showAudioPanel();
     AudioPanel::Values audioPanelValues() const;
     void showCamera();
+    CameraPanel& ensureCameraPanel();          // the one instance, with its callbacks (window or dock)
+    void dockCameraPanel();                    // fullscreen: the panel moves from its window into this component
+    void undockCameraPanel (bool toWindow);    // ...and back into a window, or it ends
+    void showDock (bool show);                 // "Kamera" and the panel's x in fullscreen (the camera keeps running)
+    void replan();                             // WindowRoot computes the plan again (the dock was shown or hidden)
+    void showPage (int index);                 // paged fullscreen columns: 0 or 1
     juce::String audioOutputInfo (bool& isProblem) const;
-    void ensureAudioOutput();
+    // --- 2.1: the harmonizer output (device and channel pair, chosen in the harmonizer window)
+    void applyHarmonizerOutput (const juce::String& device, int pair);   // the user's choice: stored, opened now
+    void reconcileAudio();                     // the wanted input and output against what is there and open
+    void reconcileLater();                     // after a change message of the device manager (async, once)
+    AudioPanel::Output harmonizerOutput() const;   // what the harmonizer window shows
+    void refreshAudioPanelOutput();
+    int  outputChannelCount (const juce::String& device) const;   // 0 = unknown
+    void prepareAudioState (juce::XmlElement& state);   // before the first open: a missing output is not opened
+    void askApplySoundToAllPresets();          // "Auf alle Presets anwenden ..." of the harmonizer window
     void useSmallBuffer();
     void applyLowestLatency();
     vm::Settings hostSettings() const;   // what the engine gets: the settings plus what the camera adds
@@ -273,6 +292,11 @@ private:
     std::unique_ptr<CameraPanel> cameraPanel;   // alive while the camera control is shown; the window only shows it
     juce::Component::SafePointer<juce::DialogWindow> cameraDialog;
     bool  movingPanel = false;       // the panel changes place (window <-> main window): closing its window does not end it
+    bool  fullscreenNow = false;     // prepareFullscreen's state
+    bool  dockWanted = false;        // fullscreen: the camera panel is docked at the right
+    bool  cameraBackToWindow = false;   // the camera window was open when fullscreen began: it opens again after
+    juce::Point<int> cameraWindowPos;   // where the camera window was last (this session)
+    bool  hasCameraWindowPos = false;
     float cameraMix = 1.0f;          // 0..1 from an axis of the pad, for the target "Harmonie-Mix"
     int   padSent[AudioHost::kControllerSlots] = { -1, -1 };   // the last value each axis sent, -1 = none yet
     bool  cameraHasPicture = false;  // a frame arrived since the camera was switched on
@@ -283,6 +307,7 @@ private:
     juce::Component::SafePointer<TrackingPanel> trackingPanel;      // the open tracking filter callout, if any
 
     LiveDisplay display;
+    IconButton fullscreenButton;     // header right (2.1)
     PadHud padHud;                   // over the display while the pad moves values
     juce::TextButton masterButton;   // these three sit on the display, under the note
     juce::TextButton freezeSoloButton, freezeHarmonyButton;
@@ -343,6 +368,9 @@ private:
     bool calibrating = false;        // the calibration wizard is open: no profile changes (2.1)
 
     std::vector<Column> columns;
+    ButtonRow pageRow;               // paged fullscreen columns: the switch between the two halves
+    juce::TextButton pageButtons[2];
+    int page = 0;                    // the half shown, for the session
     layout::Plan plan;               // the window, or fullscreen (2.1, WindowRoot)
     juce::Rectangle<int> dockArea;   // where a docked camera panel goes (fullscreen, 2.1); empty in the window
     int displayBottom = 0;           // the hairline under the live display
@@ -350,6 +378,9 @@ private:
     std::unique_ptr<SplashOverlay> splash;   // the start animation, until audio and MIDI are up
 
     Options options;
+    juce::String wantedInput;        // the audio input the user chose (in the settings window), not JUCE's fallback
+    bool reconcileQueued = false, reconciling = false;
+    juce::String lastReconcile;      // the decision applied last and the devices it was made for: not again
     juce::String audioInitError;
     bool midiPortOk = false, loading = false, audioReady = false;
     int silentTicks = 0, clipTicks = 0;

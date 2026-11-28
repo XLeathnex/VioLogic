@@ -9,6 +9,7 @@
 #include "ProfileBar.h"
 #include "SettingsStore.h"
 #include "SplashOverlay.h"
+#include "Theme.h"
 #include "Widgets.h"
 #include "WindowLayout.h"
 #include "WindowRoot.h"
@@ -257,8 +258,9 @@ namespace
                 const auto f = button->getLookAndFeel().getTextButtonFont (*button, button->getHeight());
                 const int corner = juce::jmin (button->getWidth(), button->getHeight()) / 2;
                 const int fontIndent = juce::roundToInt (f.getHeight() * 0.6f);
-                const int left = juce::jmin (fontIndent, 2 + corner / (button->isConnectedOnLeft() ? 4 : 2));
-                const int right = juce::jmin (fontIndent, 2 + corner / (button->isConnectedOnRight() ? 4 : 2));
+                const bool segment = dynamic_cast<const ButtonRow*> (button->getParentComponent()) != nullptr;   // Theme's own indent
+                const int left = segment ? Theme::kSegmentTextIndent : juce::jmin (fontIndent, 2 + corner / (button->isConnectedOnLeft() ? 4 : 2));
+                const int right = segment ? Theme::kSegmentTextIndent : juce::jmin (fontIndent, 2 + corner / (button->isConnectedOnRight() ? 4 : 2));
                 float room = (float) (button->getWidth() - left - right);
 
                 // a status dot sits at the left (Theme): the centred text keeps clear of it

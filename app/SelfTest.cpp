@@ -2,6 +2,7 @@
 
 #include "Brand.h"
 #include "Engine.h"
+#include "LayoutCheck.h"
 #include "PresetStore.h"
 #include "CameraSettings.h"
 #include "MidiRemote.h"
@@ -312,6 +313,27 @@ namespace
     }
 }
 
+namespace
+{
+    /** 2.1: the main window in every configuration that matters (window, fullscreen on the common
+        screens, with the camera docked, paged). Everything outside its parent, every overlap and
+        every cut text fails; a text JUCE squeezes a little (to no less than 70 % of its width) is
+        reported only, since the system font decides it. */
+    bool layoutCheck()
+    {
+        int failures = 0, squeezed = 0;
+        for (const auto& p : layoutcheck::run())
+        {
+            const bool soft = p.problem.contains (" is squeezed");
+            say ((soft ? "layout: note - " : "layout: FAILED - ") + p.configuration + ": " + p.problem);
+            (soft ? squeezed : failures)++;
+        }
+        say (failures == 0 ? "layout: every configuration fits" + (squeezed > 0 ? " (" + juce::String (squeezed) + " squeezed texts)" : juce::String())
+                           : "layout: FAILED (" + juce::String (failures) + " problems)");
+        return failures == 0;
+    }
+}
+
 /** Listens to the port from the outside, the way MainStage would. */
 struct SelfTest::Collector final : public juce::MidiInputCallback
 {
@@ -344,7 +366,8 @@ void SelfTest::start()
 {
     say (juce::String ("VioLogic (ViolinMIDI) self-test, version ") + JUCE_APPLICATION_VERSION_STRING);
     say ("fonts: " + brand::fontDescription());
-    engineOk = engineCheck();
+    engineOk = layoutCheck();
+    engineOk = engineCheck() && engineOk;
     engineOk = storageCheck() && engineOk;
 
     // The virtual port, created exactly as the app creates it.

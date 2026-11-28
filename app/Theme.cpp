@@ -94,6 +94,25 @@ juce::Font Theme::getTextButtonFont (juce::TextButton&, int buttonHeight)
     return font (juce::jmin (13.0f, (float) buttonHeight * 0.54f));
 }
 
+void Theme::drawButtonText (juce::Graphics& g, juce::TextButton& button, bool highlighted, bool down)
+{
+    if (dynamic_cast<ButtonRow*> (button.getParentComponent()) == nullptr)
+    {
+        LookAndFeel_V4::drawButtonText (g, button, highlighted, down);
+        return;
+    }
+
+    // a segment: as JUCE draws it, with the smaller indent at both sides
+    g.setFont (getTextButtonFont (button, button.getHeight()));
+    g.setColour (button.findColour (button.getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId)
+                     .withMultipliedAlpha (button.isEnabled() ? 1.0f : 0.5f));
+    const int yIndent = juce::jmin (4, button.proportionOfHeight (0.3f));
+    const int width = button.getWidth() - 2 * kSegmentTextIndent;
+    if (width > 0)
+        g.drawFittedText (button.getButtonText(), kSegmentTextIndent, yIndent, width, button.getHeight() - 2 * yIndent,
+                          juce::Justification::centred, 2);
+}
+
 void Theme::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour& background,
                                   bool highlighted, bool down)
 {

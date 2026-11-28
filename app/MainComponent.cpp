@@ -10,8 +10,10 @@
 #include "SettingsPanel.h"
 #include "Theme.h"
 #include "TrackingPanel.h"
+#include "OutputRouting.h"
 #include "Updater.h"
 #include "VoicingPanel.h"
+#include "WindowRoot.h"
 
 #include <cmath>
 
@@ -19,15 +21,20 @@ using namespace brand;
 
 namespace
 {
-    constexpr int kWidth = 1260, kHeight = 724;
-    constexpr int kHeaderHeight = 44;
-    constexpr int kDisplayHeight = 300;
-    constexpr int kStatusHeight = 40;
+    constexpr int kWidth = layout::kWidth, kHeight = layout::kHeight;
+    constexpr int kHeaderHeight = layout::kHeaderHeight;
+    constexpr int kStatusHeight = layout::kStatusHeight;
     constexpr int kMargin = 24, kColumnGap = 28;
     constexpr int kTitleHeight = 18, kTitleGap = 12, kNameHeight = 16, kNameGap = 6, kControlHeight = 24, kItemGap = 12;
     constexpr int kItemsPerColumn = 5;
     constexpr int kColumnsBand = 20 + kTitleHeight + kTitleGap + kItemsPerColumn * (kNameHeight + kNameGap + kControlHeight + kItemGap);
-    static_assert (kHeaderHeight + kDisplayHeight + kColumnsBand + kStatusHeight == kHeight, "the window is header, display, columns and status line");
+    static_assert (kColumnsBand == layout::kColumnsBand, "the columns band of the window plan");
+    static_assert (kHeaderHeight + layout::kDisplayHeight + kColumnsBand + kStatusHeight == kHeight, "the window is header, display, columns and status line");
+    constexpr int kPageSwitchTop = 8, kPageSwitchWidth = 360, kPageSwitchHeight = 24;   // paged columns (fullscreen with the dock)
+    constexpr int kPagedTitleTop = 40;
+    static_assert (kPagedTitleTop + kTitleHeight + kTitleGap + kItemsPerColumn * (kNameHeight + kNameGap + kControlHeight + kItemGap) == layout::kPagedColumnsBand,
+                   "the paged band is the page switch and five items");
+    constexpr int kFullscreenButtonSize = 30;
     constexpr int kTimerHz = 30;
     constexpr int kMpeItem = 17;   // the entry after the sixteen channels
     constexpr int kEmblemSize = 30, kBrandGap = 8, kBrandWidth = 132;   // the emblem and word mark at the left of the header
@@ -201,6 +208,11 @@ MainComponent::MainComponent (const Options& o) : options (o)
     cameraButton.onClick = [this] { showCamera(); };
     addAndMakeVisible (cameraButton);
 
+    // 2.1: fullscreen. The icon and the tooltip follow the state (setPlan).
+    fullscreenButton.setWantsKeyboardFocus (false);
+    fullscreenButton.onClick = [this] { setFullscreen (! plan.fullscreen); };
+    addAndMakeVisible (fullscreenButton);
+
     cameraSettings = CameraSettings::fromJson (settings.cameraJson);
 
     // --- instrument profiles (2.1): the active one's values replace the plain keys; a first start
@@ -235,6 +247,13 @@ MainComponent::MainComponent (const Options& o) : options (o)
     padHud.setAxisNames (padTargetName (cameraSettings.xTarget), padTargetName (cameraSettings.yTarget));
 
     addAndMakeVisible (display);
+    display.setZoom (settings.displayZoomX, settings.displayZoomY);
+    display.onZoom = [this] (int x, int y)
+    {
+        settings.displayZoomX = x;
+        settings.displayZoomY = y;
+        saveSettings();
+    };
     padHud.setInterceptsMouseClicks (false, false);
     addAndMakeVisible (padHud);
 
@@ -377,7 +396,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
                                  "MIDI-Kanal klingt der alte Ton in voller St\xc3\xa4rke nach. Doppelklick: 0 ms."));
     addItem (overlapName, overlapSlider, &overlapValue);
 
-    setupName (releaseName, "Ausklingen (Spielende)");
+    setupName (releaseName, "Ausklingen");
     setupValue (releaseValue);
     setupSlider (releaseSlider, 0.0, 3000.0, 10.0);
     releaseSlider.setDoubleClickReturnValue (true, 0.0);
@@ -506,7 +525,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
     dynSmoothingSlider.setTooltip (dynamicsTip + U (" Doppelklick: 0 ms."));
     addItem (dynSmoothingName, dynSmoothingSlider, &dynSmoothingValue);
 
-    setupName (velocityName, U ("Feste Anschlagst\xc3\xa4rke"));
+    setupName (velocityName, U ("Anschlagst\xc3\xa4rke"));
     setupValue (velocityValue);
     setupSlider (velocitySlider, 1.0, 127.0, 1.0);
     velocitySlider.setTooltip (U ("Die Anschlagst\xc3\xa4rke (Velocity) jeder Note bei \xe2\x80\x9e" "Dynamik: Feste St\xc3\xa4rke\xe2\x80\x9c, 1 bis 127."));
@@ -543,6 +562,24 @@ MainComponent::MainComponent (const Options& o) : options (o)
     panicButton.setWantsKeyboardFocus (false);
     panicButton.onClick = [this] { allNotesOff(); };
     addAndMakeVisible (panicButton);
+
+    // --- 2.1: the page switch of the paged columns (fullscreen with the camera docked on a narrow screen)
+    const juce::String pageNames[2] = { U ("Eingang \xc2\xb7 Erkennung \xc2\xb7 Tonh\xc3\xb6he"), U ("Tonart \xc2\xb7 Harmonie \xc2\xb7 MIDI") };
+    for (int i = 0; i < 2; ++i)
+    {
+        auto& b = pageButtons[i];
+        b.setButtonText (pageNames[i]);
+        b.setTooltip (U ("Neben der Kamera ist nur Platz f\xc3\xbcr drei Spalten: Hier wird zwischen den beiden H\xc3\xa4lften umgeschaltet."));
+        b.setClickingTogglesState (true);
+        b.setRadioGroupId (30);
+        b.setConnectedEdges (i == 0 ? juce::Button::ConnectedOnRight : juce::Button::ConnectedOnLeft);
+        b.setWantsKeyboardFocus (false);
+        b.onClick = [this, i] { if (pageButtons[i].getToggleState()) showPage (i); };
+        pageRow.add (b);
+    }
+    page = juce::jlimit (0, 1, options.page);
+    pageButtons[page].setToggleState (true, juce::dontSendNotification);
+    addChildComponent (pageRow);
 
     applySettingsToControls();
     setSize (kWidth, kHeight);
@@ -607,6 +644,13 @@ MainComponent::MainComponent (const Options& o) : options (o)
         splashDone = true;
         if (noticeText.isNotEmpty() && noticeUntil == 0)   // a notice asked for meanwhile starts now
             noticeUntil = juce::Time::getMillisecondCounter() + (juce::uint32) noticeSeconds * 1000u;
+
+        // A restart (after a crash on stage, too) comes back as it was: in fullscreen (2.1).
+        if (settings.fullscreen && options.settingsFolder == juce::File())
+        {
+            juce::Component::SafePointer<MainComponent> safeThis (this);
+            juce::MessageManager::callAsync ([safeThis] { if (safeThis != nullptr) safeThis->setFullscreen (true); });
+        }
     };
     if (options.openAudio)
         splash->onShown = [this] { initialiseAudio(); };
@@ -623,8 +667,17 @@ void MainComponent::initialiseAudio()
     midiPortOk = host.openMidiPort (settings.midiPortName);
     remote.setInput (settings.midiInputName);
 
+    // 2.1: a saved output device that is not connected is not asked for. JUCE would refuse the
+    // whole setup and fall back to the default input: the violin would be lost because BlackHole
+    // or a second interface is missing. The output comes back by itself when it is plugged in.
     auto savedState = store->audioState();
+    if (savedState != nullptr)
+        prepareAudioState (*savedState);
     audioInitError = deviceManager.initialise (1, 0, savedState.get(), true);
+
+    wantedInput = savedState != nullptr ? savedState->getStringAttribute ("audioInputDeviceName") : juce::String();
+    if (wantedInput.isEmpty())
+        wantedInput = deviceManager.getAudioDeviceSetup().inputDeviceName;
 
     // A small buffer keeps the delay short. Not only at the very first start:
     // if the saved device could not be opened, the system's default device comes
@@ -633,8 +686,9 @@ void MainComponent::initialiseAudio()
     if (! settings.bufferChosen)
         useSmallBuffer();
 
-    if (settings.engine.audioHarmony)
-        ensureAudioOutput();
+    // The harmonizer's output: the chosen device and pair (opened even while the harmonizer is
+    // off, so a preset change on stage never restarts the device), or 2.0's default output.
+    reconcileAudio();
 
     lastBufferSize = deviceManager.getAudioDeviceSetup().bufferSize;
     deviceManager.addAudioCallback (&host);
@@ -900,7 +954,7 @@ void MainComponent::pushSettings()
     e.gateOffDb = (float) gateOffSlider.getValue();
 
     if (e.audioHarmony)
-        ensureAudioOutput();
+        reconcileAudio();   // switched on: the harmonizer needs somewhere to play
     host.setSettings (hostSettings());
 
     // controls that do nothing right now are dimmed, not hidden
@@ -930,7 +984,7 @@ void MainComponent::pushSettings()
     freezeHarmonyButton.setEnabled (e.enabled && e.triad);
 
     masterButton.setButtonText (e.enabled ? "Erkennung an" : "Erkennung aus");
-    octaveButton.setButtonText (juce::String (e.jumpGuard ? "Sprungschutz an" : "Sprungschutz aus") + U ("  \xc2\xb7  ")
+    octaveButton.setButtonText (juce::String (e.jumpGuard ? "Sprungschutz an" : "Sprungschutz aus") + U (" \xc2\xb7 ")
                                 + milliseconds (e.bridgeMs) + U (" \xe2\x80\xa6"));
     setStatusDot (audioButton, e.audioHarmony);
     setStatusDot (cameraButton, cameraSettings.enabled);
@@ -1027,6 +1081,28 @@ void MainComponent::remoteControl (int paramIndex, bool isNote, int value)
 
 bool MainComponent::keyPressed (const juce::KeyPress& key)
 {
+    if (isFullscreenKey (key))
+    {
+        setFullscreen (! plan.fullscreen);
+        return true;
+    }
+
+    // ESC: first ends the pipette of the docked camera panel, then fullscreen (critique 2.14)
+    if (key.isKeyCode (juce::KeyPress::escapeKey))
+    {
+        if (cameraPanel != nullptr && cameraPanel->isDocked() && cameraPanel->isPicking())
+        {
+            cameraPanel->cancelPipette();
+            return true;
+        }
+        if (plan.fullscreen)
+        {
+            setFullscreen (false);
+            return true;
+        }
+        return false;
+    }
+
     if (key.isKeyCode (juce::KeyPress::spaceKey))
     {
         masterButton.setToggleState (! masterButton.getToggleState(), juce::dontSendNotification);
@@ -1080,6 +1156,7 @@ void MainComponent::showSettings()
     options.settingsPage = 0;
     launch.dialogTitle = "Einstellungen";
     launch.dialogBackgroundColour = colour::window;
+    launch.componentToCentreAround = this;   // over the main window, and scaled with it in fullscreen
     launch.escapeKeyTriggersCloseButton = true;
     launch.useNativeTitleBar = true;
     launch.resizable = false;
@@ -1156,6 +1233,7 @@ void MainComponent::showTrackingPanel()
 
 juce::String MainComponent::audioOutputInfo (bool& isProblem) const
 {
+    // Shown only until the window has the routing (with audio it gets it at once).
     isProblem = false;
     if (! options.openAudio)
         return U ("Vorschau ohne Audio.");
@@ -1164,7 +1242,7 @@ juce::String MainComponent::audioOutputInfo (bool& isProblem) const
         return U ("Ausgang: ") + deviceManager.getAudioDeviceSetup().outputDeviceName;
 
     isProblem = settings.engine.audioHarmony;
-    return U ("Kein Audio-Ausgang. Unter \xe2\x80\x9e" "Einstellungen\xe2\x80\x9c einen Ausgang w\xc3\xa4hlen.");
+    return U ("Kein Audio-Ausgang. Oben ein Ausgabeger\xc3\xa4t w\xc3\xa4hlen.");
 }
 
 AudioPanel::Values MainComponent::audioPanelValues() const
@@ -1197,6 +1275,8 @@ void MainComponent::showAudioPanel()
     const auto info = audioOutputInfo (problem);
     auto* panel = new AudioPanel (values, info);
     panel->setOutputInfo (info, problem);
+    if (options.openAudio)
+        panel->setOutput (harmonizerOutput());   // from now on the info line says where the voices go
 
     juce::Component::SafePointer<MainComponent> safeThis (this);
     juce::Component::SafePointer<AudioPanel> safePanel (panel);
@@ -1222,46 +1302,299 @@ void MainComponent::showAudioPanel()
             const auto text = safeThis->audioOutputInfo (isProblem);
             safePanel->setOutputInfo (text, isProblem);
         }
+        safeThis->refreshAudioPanelOutput();
+    };
+    panel->onOutputChange = [safeThis] (const juce::String& device, int pair)
+    {
+        if (safeThis != nullptr)
+            safeThis->applyHarmonizerOutput (device, pair);
+    };
+    panel->onApplyToAllPresets = [safeThis]
+    {
+        if (safeThis != nullptr)
+            safeThis->askApplySoundToAllPresets();
     };
 
     juce::DialogWindow::LaunchOptions launch;
     launch.content.setOwned (panel);
     launch.dialogTitle = "Audio-Harmonizer";
     launch.dialogBackgroundColour = colour::window;
+    launch.componentToCentreAround = this;   // over the main window, and scaled with it in fullscreen
     launch.escapeKeyTriggersCloseButton = true;
     launch.useNativeTitleBar = true;
     launch.resizable = false;
     audioDialog = launch.launchAsync();
 }
 
-/** The harmonizer needs somewhere to play. Until now the app only listened. */
-void MainComponent::ensureAudioOutput()
+//==============================================================================
+// The harmonizer output (2.1): device and channel pair, chosen in the harmonizer window
+
+int MainComponent::outputChannelCount (const juce::String& name) const
 {
-    if (! options.openAudio)
+    if (name.isEmpty())
+        return 0;
+
+    if (auto* device = deviceManager.getCurrentAudioDevice(); device != nullptr && deviceManager.getAudioDeviceSetup().outputDeviceName == name)
+        return device->getOutputChannelNames().size();
+
+    // Not open: asked without opening it.
+    if (auto* type = deviceManager.getCurrentDeviceTypeObject())
+        if (std::unique_ptr<juce::AudioIODevice> probe { type->createDevice (name, {}) })
+            return probe->getOutputChannelNames().size();
+    return 0;
+}
+
+void MainComponent::prepareAudioState (juce::XmlElement& state)
+{
+    juce::AudioIODeviceType* type = nullptr;
+    for (auto* candidate : deviceManager.getAvailableDeviceTypes())
+        if (type == nullptr || candidate->getTypeName() == state.getStringAttribute ("deviceType"))
+            type = candidate;
+    if (type == nullptr)
         return;
 
-    if (auto* device = deviceManager.getCurrentAudioDevice(); device != nullptr && device->getActiveOutputChannels().countNumberOfSetBits() > 0)
-        return;
+    type->scanForDevices();
+    const auto outputs = type->getDeviceNames (false);
+    const auto savedOutput = state.getStringAttribute ("audioOutputDeviceName");
 
-    auto setup = deviceManager.getAudioDeviceSetup();
-    if (setup.outputDeviceName.isEmpty())
+    // The first start of 2.1: an output chosen in 2.0's settings window (not just the macOS
+    // default) becomes the harmonizer's output, on the channels it had.
+    if (! settings.harmonizerOutputStored)
     {
-        if (auto* type = deviceManager.getCurrentDeviceTypeObject())
+        const auto defaultOutput = outputs[type->getDefaultDeviceIndex (false)];
+        if (savedOutput.isNotEmpty() && savedOutput != defaultOutput)
         {
-            const auto names = type->getDeviceNames (false);
-            const int index = type->getDefaultDeviceIndex (false);
-            if (juce::isPositiveAndBelow (index, names.size()))
-                setup.outputDeviceName = names[index];
+            juce::BigInteger channels;
+            channels.parseString (state.getStringAttribute ("audioDeviceOutChans"), 2);
+            settings.harmonizerOutputDevice = savedOutput;
+            settings.harmonizerOutputPair = juce::jlimit (0, 31, juce::jmax (0, channels.findNextSetBit (0)) / 2);
+        }
+        settings.harmonizerOutputStored = true;
+        saveSettings();
+    }
+
+    std::vector<std::string> names;
+    for (const auto& name : outputs)
+        names.push_back (name.toStdString());
+    if (! routing::keepSavedOutput (savedOutput.toStdString(), names))
+    {
+        state.removeAttribute ("audioOutputDeviceName");
+        state.removeAttribute ("audioDeviceOutChans");
+    }
+}
+
+void MainComponent::reconcileAudio()
+{
+    auto* type = deviceManager.getCurrentDeviceTypeObject();
+    if (! options.openAudio || type == nullptr || reconciling)
+        return;
+
+    const auto setup = deviceManager.getAudioDeviceSetup();
+    auto* device = deviceManager.getCurrentAudioDevice();
+    const auto inputs = type->getDeviceNames (true);
+    const auto outputs = type->getDeviceNames (false);
+    const auto toStd = [] (const juce::StringArray& list)
+    {
+        std::vector<std::string> out;
+        for (const auto& name : list)
+            out.push_back (name.toStdString());
+        return out;
+    };
+
+    routing::Wish wish;
+    wish.input = wantedInput.toStdString();
+    wish.output = settings.harmonizerOutputDevice.toStdString();
+    wish.pair = settings.harmonizerOutputPair;
+    wish.harmonizerOn = settings.engine.audioHarmony;
+
+    routing::InUse inUse;
+    if (device != nullptr)
+    {
+        inUse.input = setup.inputDeviceName.toStdString();
+        const auto active = device->getActiveOutputChannels();
+        if (active.countNumberOfSetBits() > 0)
+        {
+            inUse.output = setup.outputDeviceName.toStdString();
+            inUse.outputChannels.first = active.findNextSetBit (0);
+            inUse.outputChannels.count = juce::jmin (2, active.countNumberOfSetBits());
         }
     }
 
-    if (setup.outputDeviceName.isEmpty())
-        return;
+    routing::Present present;
+    present.inputs = toStd (inputs);
+    present.outputs = toStd (outputs);
+    present.defaultOutput = outputs[type->getDefaultDeviceIndex (false)].toStdString();
+    present.wantedOutputChannels = outputChannelCount (settings.harmonizerOutputDevice.isNotEmpty() ? settings.harmonizerOutputDevice
+                                                                                                    : juce::String (present.defaultOutput));
 
-    setup.useDefaultOutputChannels = false;
-    setup.outputChannels.clear();
-    setup.outputChannels.setRange (0, 2, true);
-    deviceManager.setAudioDeviceSetup (setup, true);
+    const auto d = routing::reconcile (wish, inUse, present);
+    if (d.action == routing::Decision::Action::none)
+    {
+        lastReconcile = {};
+        return;
+    }
+
+    // A setup that did not take is not tried again and again, only after the devices changed.
+    const auto signature = juce::String ((int) d.action) + "|" + d.input + "|" + d.output + "|" + juce::String (d.outputChannels.first)
+                         + "|" + juce::String (d.outputChannels.count) + "|" + inputs.joinIntoString ("/") + "|" + outputs.joinIntoString ("/");
+    if (signature == lastReconcile)
+        return;
+    lastReconcile = signature;
+
+    auto next = setup;
+    next.inputDeviceName = d.input;
+    next.outputDeviceName = d.output;
+    next.useDefaultOutputChannels = false;
+    next.outputChannels.clear();
+    if (d.outputChannels.count > 0)
+        next.outputChannels.setRange (d.outputChannels.first, d.outputChannels.count, true);
+
+    const juce::ScopedValueSetter<bool> busy (reconciling, true);
+    deviceManager.setAudioDeviceSetup (next, true);
+}
+
+void MainComponent::reconcileLater()
+{
+    if (reconcileQueued || reconciling || ! options.openAudio)
+        return;
+    reconcileQueued = true;
+    juce::Component::SafePointer<MainComponent> safeThis (this);
+    juce::MessageManager::callAsync ([safeThis]
+    {
+        if (safeThis == nullptr)
+            return;
+        safeThis->reconcileQueued = false;
+        safeThis->reconcileAudio();
+        safeThis->refreshAudioPanelOutput();
+    });
+}
+
+void MainComponent::applyHarmonizerOutput (const juce::String& device, int pair)
+{
+    auto* type = deviceManager.getCurrentDeviceTypeObject();
+    const auto defaultOutput = type != nullptr ? type->getDeviceNames (false)[type->getDefaultDeviceIndex (false)] : juce::String();
+    const int channels = outputChannelCount (device.isNotEmpty() ? device : defaultOutput);
+
+    settings.harmonizerOutputDevice = device;
+    settings.harmonizerOutputPair = channels > 0 ? routing::clampPair (pair, channels) : juce::jlimit (0, 31, pair);
+    settings.harmonizerOutputStored = true;
+    saveSettings();
+    lastReconcile = {};
+
+    // "Automatisch" chosen while the harmonizer plays: the macOS default on the pair, also in
+    // place of a device chosen before. Everything else is what reconcile decides.
+    if (device.isEmpty() && settings.engine.audioHarmony && options.openAudio && defaultOutput.isNotEmpty() && channels > 0)
+    {
+        const auto wanted = routing::channelsFor (settings.harmonizerOutputPair, channels);
+        auto setup = deviceManager.getAudioDeviceSetup();
+        setup.outputDeviceName = defaultOutput;
+        setup.useDefaultOutputChannels = false;
+        setup.outputChannels.clear();
+        setup.outputChannels.setRange (wanted.first, wanted.count, true);
+        const juce::ScopedValueSetter<bool> busy (reconciling, true);
+        deviceManager.setAudioDeviceSetup (setup, true);
+    }
+    else
+    {
+        reconcileAudio();
+    }
+    refreshAudioPanelOutput();
+}
+
+AudioPanel::Output MainComponent::harmonizerOutput() const
+{
+    AudioPanel::Output o;
+    if (auto* type = deviceManager.getCurrentDeviceTypeObject())
+    {
+        o.devices = type->getDeviceNames (false);
+        o.systemDefault = o.devices[type->getDefaultDeviceIndex (false)];
+    }
+    o.chosen = settings.harmonizerOutputDevice;
+    o.chosenMissing = o.chosen.isNotEmpty() && ! o.devices.contains (o.chosen);
+    o.pair = settings.harmonizerOutputPair;
+
+    const auto setup = deviceManager.getAudioDeviceSetup();
+    o.inputDevice = setup.inputDeviceName;
+    if (auto* device = deviceManager.getCurrentAudioDevice();
+        device != nullptr && device->getActiveOutputChannels().countNumberOfSetBits() > 0 && setup.outputDeviceName.isNotEmpty()
+        && (o.chosen.isEmpty() || o.chosen == setup.outputDeviceName))
+    {
+        o.outputDevice = setup.outputDeviceName;
+        const auto names = device->getOutputChannelNames();
+        const int n = names.size();
+        for (int i = 0; i < routing::pairCount (n); ++i)
+        {
+            o.pairs.add (juce::String (routing::pairLabel (i, n)));
+            const auto ch = routing::channelsFor (i, n);
+            juce::StringArray parts;
+            for (int c = ch.first; c < ch.first + ch.count; ++c)
+                parts.add (names[c]);
+            o.pairDetails.add (parts.joinIntoString (U (" \xc2\xb7 ")));
+        }
+    }
+    o.clocksDiffer = routing::clocksDiffer (o.inputDevice.toStdString(), o.outputDevice.toStdString());
+    return o;
+}
+
+void MainComponent::refreshAudioPanelOutput()
+{
+    if (! options.openAudio || audioDialog == nullptr)
+        return;
+    if (auto* panel = dynamic_cast<AudioPanel*> (audioDialog->getContentComponent()))
+        panel->setOutput (harmonizerOutput());
+}
+
+void MainComponent::askApplySoundToAllPresets()
+{
+    presets->refresh();
+    const int count = (int) presets->entries().size();
+    if (count == 0)
+    {
+        showNotice (U ("Es sind keine Presets gespeichert, in die die Kurven \xc3\xbc" "bernommen werden k\xc3\xb6nnten."), 5);
+        return;
+    }
+
+    const auto& e = settings.engine;
+    const auto level = e.harmonyGainDb <= -59.95f ? U ("\xe2\x88\x92\xe2\x88\x9e dB") : signedDb (e.harmonyGainDb);
+    const auto where = count == 1 ? U ("in das gespeicherte Preset") : U ("in alle ") + juce::String (count) + U (" Presets");
+    juce::Component* associated = audioDialog != nullptr ? audioDialog->getContentComponent() : static_cast<juce::Component*> (this);
+
+    juce::Component::SafePointer<MainComponent> safeThis (this);
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                      .withIconType (juce::MessageBoxIconType::NoIcon)
+                                      .withTitle (U ("Auf alle Presets anwenden?"))
+                                      .withMessage (U ("Formant- und High-Cut-Kurve und der Harmonie-Pegel (") + level + U (") werden ") + where
+                                                    + U (" \xc3\xbc" "bernommen. Alles andere in den Presets bleibt."))
+                                      .withButton (U ("\xc3\x9c" "bernehmen"), 1)
+                                      .withButton ("Abbrechen", 0)
+                                      .withAssociatedComponent (associated),
+                                  [safeThis] (int result)
+    {
+        if (safeThis == nullptr || result != 1)
+            return;
+
+        // copied as they are (no voice-count adjustment: that is the calibration's)
+        const auto keys = fields::subset (safeThis->settings.engine, { "formantCurve", "hiCutCurve", "harmonyGainDb" });
+        int written = 0, failed = 0;
+        for (const auto& entry : safeThis->presets->entries())
+            (safeThis->presets->patch (entry.slot, keys) ? written : failed)++;
+
+        // the current preset holds these values now
+        if (const int slot = safeThis->presetBar->currentSlot(); slot > 0)
+        {
+            vm::Settings fromFile = safeThis->settings.engine;
+            if (safeThis->presets->load (slot, fromFile))
+            {
+                safeThis->presetImage = image (fromFile);
+                safeThis->presetBar->setModified (image (safeThis->settings.engine) != safeThis->presetImage);
+            }
+        }
+
+        if (failed > 0)
+            safeThis->showNotice (juce::String (failed) + (failed == 1 ? U (" Preset lie\xc3\x9f sich nicht schreiben.") : U (" Presets lie\xc3\x9f" "en sich nicht schreiben.")), 8);
+        else
+            safeThis->showNotice (written == 1 ? U ("In das Preset \xc3\xbc" "bernommen.") : U ("In ") + juce::String (written) + U (" Presets \xc3\xbc" "bernommen."), 5);
+    });
 }
 
 /** The smallest buffer the interface offers from 64 samples up: every sample of it is delay. */
@@ -1586,6 +1919,14 @@ void MainComponent::cameraAction (int action)
 
 void MainComponent::showCamera()
 {
+    // In fullscreen the camera control sits at the right of the window: "Kamera" shows and hides
+    // it there (hiding does not switch the camera off).
+    if (plan.fullscreen)
+    {
+        showDock (! dockWanted);
+        return;
+    }
+
     if (cameraDialog != nullptr)
     {
         cameraDialog->toFront (true);
@@ -1593,39 +1934,55 @@ void MainComponent::showCamera()
     }
 
     // The panel is ours; the window only shows it, so the same panel can move (fullscreen, 2.1).
+    auto& panel = ensureCameraPanel();
     juce::Component::SafePointer<MainComponent> safeThis (this);
-    if (cameraPanel == nullptr)
-    {
-        cameraPanel = std::make_unique<CameraPanel> (cameraSettings, CameraTracker::availableCameras());
-        cameraPanel->onChange = [safeThis] (const CameraSettings& next)
-        {
-            if (safeThis != nullptr)
-                safeThis->applyCameraSettings (next);
-        };
-        cameraPanel->onRecalibrate = [safeThis]
-        {
-            if (safeThis != nullptr)
-                safeThis->pad.recalibrate();
-        };
-    }
-    auto* panel = cameraPanel.get();
 
     juce::DialogWindow::LaunchOptions launch;
-    launch.content.setNonOwned (panel);
+    launch.content.setNonOwned (&panel);
     launch.dialogTitle = "Kamera";
     launch.dialogBackgroundColour = colour::window;
+    launch.componentToCentreAround = this;
     launch.escapeKeyTriggersCloseButton = true;
     launch.useNativeTitleBar = true;
     launch.resizable = false;
     cameraDialog = launch.launchAsync();
+    if (hasCameraWindowPos && cameraDialog != nullptr)
+        cameraDialog->setTopLeftPosition (cameraWindowPos);   // where it was before fullscreen
 
     // Closing the window ends the panel, as before - unless it is just moving.
     const juce::Component::SafePointer<juce::DialogWindow> closing (cameraDialog.getComponent());
     juce::ModalComponentManager::getInstance()->attachCallback (cameraDialog.getComponent(), juce::ModalCallbackFunction::create ([safeThis, closing] (int)
     {
-        if (safeThis != nullptr && ! safeThis->movingPanel && safeThis->cameraDialog.getComponent() == closing.getComponent())
+        if (safeThis != nullptr && ! safeThis->movingPanel && closing != nullptr && safeThis->cameraDialog.getComponent() == closing.getComponent()
+            && ! safeThis->plan.fullscreen)
             safeThis->cameraPanel = nullptr;
     }));
+    updateCameraStatus();
+}
+
+CameraPanel& MainComponent::ensureCameraPanel()
+{
+    if (cameraPanel != nullptr)
+        return *cameraPanel;
+
+    juce::Component::SafePointer<MainComponent> safeThis (this);
+    cameraPanel = std::make_unique<CameraPanel> (cameraSettings, CameraTracker::availableCameras());
+    cameraPanel->onChange = [safeThis] (const CameraSettings& next)
+    {
+        if (safeThis != nullptr)
+            safeThis->applyCameraSettings (next);
+    };
+    cameraPanel->onRecalibrate = [safeThis]
+    {
+        if (safeThis != nullptr)
+            safeThis->pad.recalibrate();
+    };
+    cameraPanel->onCloseDock = [safeThis]
+    {
+        if (safeThis != nullptr)
+            safeThis->showDock (false);
+    };
+    auto* panel = cameraPanel.get();
     updateCameraStatus();
 
     // Layout check without a camera: a made-up picture of a player, the hand moved up and to the right.
@@ -1666,6 +2023,79 @@ void MainComponent::showCamera()
         padHud.setAxisNames (padTargetName (cameraSettings.xTarget), padTargetName (cameraSettings.yTarget));
         padHud.setState (demoPad.x(), demoPad.y(), true);
     }
+    return *panel;
+}
+
+void MainComponent::dockCameraPanel()
+{
+    auto& panel = ensureCameraPanel();
+    if (auto* dialog = cameraDialog.getComponent())
+    {
+        cameraWindowPos = dialog->getPosition();
+        hasCameraWindowPos = true;
+        const juce::ScopedValueSetter<bool> moving (movingPanel, true);
+        cameraDialog = nullptr;   // its closing callback must not end the panel
+        dialog->setContentNonOwned (nullptr, false);
+        dialog->exitModalState (0);   // the window deletes itself
+        dialog->setVisible (false);
+    }
+    panel.setDocked (true);
+    addAndMakeVisible (panel);
+    dockWanted = true;
+}
+
+void MainComponent::undockCameraPanel (bool toWindow)
+{
+    if (cameraPanel != nullptr)
+    {
+        removeChildComponent (cameraPanel.get());
+        cameraPanel->setTransform ({});
+        cameraPanel->setDocked (false);
+    }
+
+    if (toWindow)
+    {
+        // in its window again, where it was (its state kept)
+        juce::Component::SafePointer<MainComponent> safeThis (this);
+        juce::MessageManager::callAsync ([safeThis]
+        {
+            if (safeThis != nullptr && ! safeThis->plan.fullscreen)
+                safeThis->showCamera();
+        });
+    }
+    else
+    {
+        cameraPanel = nullptr;
+    }
+}
+
+void MainComponent::showDock (bool show)
+{
+    if (! plan.fullscreen || show == dockWanted)
+        return;
+
+    if (show)
+    {
+        dockCameraPanel();
+    }
+    else
+    {
+        dockWanted = false;
+        if (cameraPanel != nullptr)
+        {
+            removeChildComponent (cameraPanel.get());
+            cameraPanel = nullptr;
+        }
+    }
+    replan();
+}
+
+void MainComponent::replan()
+{
+    if (auto* root = getParentComponent())
+        root->resized();   // WindowRoot: the plan with or without the dock
+    else
+        resized();
 }
 
 void MainComponent::refreshUpdateButton()
@@ -1708,8 +2138,16 @@ void MainComponent::changeListenerCallback (juce::ChangeBroadcaster* source)
         }
         lastBufferSize = bufferSize;
 
+        // the input the user chose in the settings window is the one to come back to (2.1);
+        // a fallback of JUCE's is not
+        if (settingsDialog != nullptr && deviceManager.getCurrentAudioDevice() != nullptr)
+            wantedInput = deviceManager.getAudioDeviceSetup().inputDeviceName;
+
         if (auto state = deviceManager.createStateXml())
             store->saveAudioState (*state);
+
+        refreshAudioPanelOutput();
+        reconcileLater();   // devices come and go: the chosen ones again where they are back
     }
     else if (source == &remote)
     {
@@ -1779,6 +2217,10 @@ AudioHost::Meters MainComponent::demoMeters()
 
 void MainComponent::timerCallback()
 {
+    // fullscreen entered or left from elsewhere (the green button, Mission Control)
+    if (auto* root = dynamic_cast<WindowRoot*> (getParentComponent()); root != nullptr && root->isFullScreenNow() != plan.fullscreen)
+        root->resized();
+
     const auto m = options.demo ? demoMeters() : host.takeMeters();
     const auto& e = settings.engine;
 
@@ -1833,6 +2275,19 @@ void MainComponent::updateStatus (const AudioHost::Meters& m)
     const auto update = updates.statusText();
     const auto& e = settings.engine;
 
+    // 2.1: the harmonizer plays, but nowhere
+    juce::String outputProblem;
+    if (options.openAudio && audioReady && e.audioHarmony)
+    {
+        auto* type = deviceManager.getCurrentDeviceTypeObject();
+        auto* device = deviceManager.getCurrentAudioDevice();
+        const auto& chosen = settings.harmonizerOutputDevice;
+        if (chosen.isNotEmpty() && type != nullptr && ! type->getDeviceNames (false).contains (chosen))
+            outputProblem = U ("Harmonizer-Ausgang ") + quoted (chosen) + U (" nicht verbunden \xe2\x80\x93 die Harmoniestimmen sind stumm.");
+        else if (device == nullptr || device->getActiveOutputChannels().countNumberOfSetBits() == 0)
+            outputProblem = U ("Kein Audio-Ausgang f\xc3\xbcr den Harmonizer. Im Fenster \xe2\x80\x9e" "Audio-Harmonizer\xe2\x80\x9c einen Ausgang w\xc3\xa4hlen.");
+    }
+
     if (options.openAudio && ! audioReady)
         text = U ("Audio und MIDI werden gestartet \xe2\x80\xa6");
     else if (error.isNotEmpty())
@@ -1845,6 +2300,8 @@ void MainComponent::updateStatus (const AudioHost::Meters& m)
         text = U ("Kein Signal. Stimmt der Eingang, und ist der Mikrofon-Zugriff in den Systemeinstellungen erlaubt?");
     else if (clipTicks > 0)
         text = U ("Eingang \xc3\xbc" "bersteuert. Pegel am Interface oder die Verst\xc3\xa4rkung senken.");
+    else if (outputProblem.isNotEmpty())
+        text = outputProblem;
     else if (options.openAudio && ! midiPortOk)
         text = U ("Der MIDI-Ausgang lie\xc3\x9f sich nicht anlegen.");
     else
@@ -1910,9 +2367,12 @@ void MainComponent::paint (juce::Graphics& g)
     g.fillAll (colour::window);
     paintHeader (g);
 
-    // the hairline under the display (beside a docked camera panel it ends at the panel)
+    // the hairline under the display (beside a docked camera panel it ends at the panel), and the
+    // dock's own at its left
     g.setColour (colour::hairline);
-    g.fillRect (0, displayBottom, dockArea.isEmpty() ? getWidth() : dockArea.getX(), 1);
+    g.fillRect (0, displayBottom, dockArea.isEmpty() ? getWidth() : dockArea.getX() - layout::kDockRule, 1);
+    if (! dockArea.isEmpty())
+        g.fillRect (dockArea.getX() - layout::kDockRule, kHeaderHeight, layout::kDockRule, getHeight() - kHeaderHeight - kStatusHeight);
 
     paintColumns (g);
     paintStatus (g);
@@ -1944,7 +2404,8 @@ void MainComponent::paintColumns (juce::Graphics& g)
     g.setFont (font (13.0f, true));
     g.setColour (colour::text);
     for (const auto& column : columns)
-        g.drawText (column.title, column.bounds.withHeight (kTitleHeight), juce::Justification::centredLeft);
+        if (! column.bounds.isEmpty())   // the hidden page's columns have none
+            g.drawText (column.title, column.bounds.withHeight (kTitleHeight), juce::Justification::centredLeft);
 }
 
 void MainComponent::paintStatus (juce::Graphics& g)
@@ -1963,9 +2424,15 @@ void MainComponent::resized()
     auto area = getLocalBounds();
     layoutHeader (area.removeFromTop (kHeaderHeight));
     layoutStatus (area.removeFromBottom (kStatusHeight));
-    layoutDock();   // dockArea stays empty in the window
+    dockArea = {};
+    if (plan.dock)
+    {
+        dockArea = area.removeFromRight (layout::kDockWidth);
+        area.removeFromRight (layout::kDockRule);   // the hairline at its left, painted
+    }
+    layoutDock();
 
-    auto band = area.removeFromBottom (kColumnsBand);
+    auto band = area.removeFromBottom (plan.paged ? layout::kPagedColumnsBand : kColumnsBand);
     displayBottom = area.getBottom();
     layoutDisplay (area);
     layoutColumns (band);
@@ -1978,6 +2445,8 @@ void MainComponent::layoutHeader (juce::Rectangle<int> header)
 {
     auto headerRow = header.withSizeKeepingCentre (header.getWidth() - 2 * kMargin, PresetBar::kHeight);
     headerRow.removeFromLeft (kBrandWidth + 16);   // the emblem and the word mark, painted
+    fullscreenButton.setBounds (headerRow.removeFromRight (kFullscreenButtonSize));
+    headerRow.removeFromRight (8);
     cameraButton.setBounds (headerRow.removeFromRight (108));
     headerRow.removeFromRight (8);
     audioButton.setBounds (headerRow.removeFromRight (176));
@@ -2003,7 +2472,13 @@ void MainComponent::layoutDock()
         return;
 
     cameraPanel->setVisible (! dockArea.isEmpty());
-    cameraPanel->setBounds (dockArea.withSize (CameraPanel::kWidth, CameraPanel::kHeight));
+    if (dockArea.isEmpty())
+        return;
+
+    // At the top of the dock, scaled down where it is taller than the dock (never cut off).
+    const float scale = plan.panelScrolls ? (float) dockArea.getHeight() / (float) CameraPanel::kHeight : plan.panelScale;
+    cameraPanel->setTransform (juce::AffineTransform::scale (scale).translated ((float) dockArea.getX(), (float) dockArea.getY()));
+    cameraPanel->setBounds (0, 0, CameraPanel::kWidth, CameraPanel::kHeight);
 }
 
 void MainComponent::layoutDisplay (juce::Rectangle<int> displayArea)
@@ -2011,22 +2486,47 @@ void MainComponent::layoutDisplay (juce::Rectangle<int> displayArea)
     display.setBounds (displayArea);
     padHud.setBounds (display.overlayArea().translated (displayArea.getX(), displayArea.getY()));
 
-    // under the note: the master switch, below it the two freeze buttons side by side
+    // under the note: the master switch, below it the two freeze buttons side by side, each as wide
+    // as its text needs and the rest shared ("Harmonie halten" is the longer one)
     const int buttonsWidth = LiveDisplay::kNoteWidth - 2 * kMargin;
     auto freezeRow = juce::Rectangle<int> (displayArea.getX() + kMargin, displayArea.getBottom() - kMargin - 26, buttonsWidth, 26);
     masterButton.setBounds (freezeRow.translated (0, -32).withHeight (26));
-    freezeSoloButton.setBounds (freezeRow.removeFromLeft ((buttonsWidth - 6) / 2));
+    {
+        const auto f = getLookAndFeel().getTextButtonFont (freezeSoloButton, 26);
+        const float solo = juce::GlyphArrangement::getStringWidth (f, freezeSoloButton.getButtonText());
+        const float harmony = juce::GlyphArrangement::getStringWidth (f, freezeHarmonyButton.getButtonText());
+        const int spare = buttonsWidth - 6 - juce::roundToInt (solo + harmony);
+        freezeSoloButton.setBounds (freezeRow.removeFromLeft (juce::roundToInt (solo) + spare / 2));
+    }
     freezeRow.removeFromLeft (6);
     freezeHarmonyButton.setBounds (freezeRow);
 }
 
 void MainComponent::layoutColumns (juce::Rectangle<int> band)
 {
-    auto body = band.reduced (kMargin, 0).withTrimmedTop (20);
-    const int n = (int) columns.size();
+    // Paged (fullscreen with the dock on a narrow screen): three columns at a time and the switch above them.
+    pageRow.setVisible (plan.paged);
+    if (plan.paged)
+        pageRow.setBounds (band.getX() + kMargin, band.getY() + kPageSwitchTop, kPageSwitchWidth, kPageSwitchHeight);
+
+    const int total = (int) columns.size();
+    const int first = plan.paged ? 3 * page : 0;
+    const int n = plan.paged ? juce::jmin (3, total - first) : total;
+    for (int c = 0; c < total; ++c)
+    {
+        const bool shown = c >= first && c < first + n;
+        for (const auto& item : columns[(size_t) c].items)
+            for (auto* part : { static_cast<juce::Component*> (item.name), static_cast<juce::Component*> (item.value), item.control })
+                if (part != nullptr)
+                    part->setVisible (shown);
+        if (! shown)
+            columns[(size_t) c].bounds = {};
+    }
+
+    auto body = band.reduced (kMargin, 0).withTrimmedTop (plan.paged ? kPagedTitleTop : 20);
     const int width = (body.getWidth() - (n - 1) * kColumnGap) / juce::jmax (1, n);
 
-    for (int c = 0; c < n; ++c)
+    for (int c = first; c < first + n; ++c)
     {
         auto& column = columns[(size_t) c];
         column.bounds = body.removeFromLeft (width);
@@ -2047,22 +2547,90 @@ void MainComponent::layoutColumns (juce::Rectangle<int> band)
 }
 
 //==============================================================================
-void MainComponent::prepareFullscreen (bool) {}
+void MainComponent::prepareFullscreen (bool full)
+{
+    // Only on a confirmed change of state: a request that does not happen loses nothing.
+    if (full == fullscreenNow)
+        return;
+    fullscreenNow = full;
+
+    if (full)
+    {
+        // The camera control docks at the right if its window was open or the camera runs.
+        cameraBackToWindow = cameraDialog != nullptr;
+        if (cameraDialog != nullptr || options.dock || cameraSettings.enabled)
+            dockCameraPanel();
+        page = juce::jlimit (0, 1, page);
+    }
+    else
+    {
+        const bool back = cameraBackToWindow;
+        dockWanted = false;
+        cameraBackToWindow = false;
+        undockCameraPanel (back);   // the window again only if it was open when fullscreen began
+    }
+
+    settings.fullscreen = full;
+    saveSettings();
+}
 
 bool MainComponent::wantsDock() const noexcept
 {
-    return false;
+    return dockWanted;
 }
 
 void MainComponent::setPlan (const layout::Plan& p)
 {
     plan = p;
+
+    fullscreenButton.setIcon (plan.fullscreen ? IconButton::Icon::exitFullscreen : IconButton::Icon::enterFullscreen);
+    fullscreenButton.setTooltip (plan.fullscreen
+        ? U ("Beendet den Vollbildmodus (ESC oder Ctrl + Cmd + F).")
+        : U ("Schaltet die Tracking- und Analyse-Ansicht f\xc3\xbcr maximale \xc3\x9c" "bersicht auf der B\xc3\xbchne in den Vollbildmodus "
+             "(Shortcut: Ctrl + Cmd + F, Beenden mit ESC)."));
+}
+
+void MainComponent::setFullscreen (bool on)
+{
+    if (on == plan.fullscreen)
+        return;
+
+    auto* window = findParentComponentOfClass<juce::ResizableWindow>();
+    auto* root = dynamic_cast<WindowRoot*> (getParentComponent());
+
+    // A fullscreen that is only pretended (--fullscreen-size, Linux screenshots) ends at the window's size.
+    if (! on && root != nullptr && (window == nullptr || ! window->isFullScreen()))
+    {
+        root->setForcedFullscreen (false);
+        if (auto* document = dynamic_cast<juce::DocumentWindow*> (window))
+            document->setContentComponentSize (kWidth, kHeight);
+        return;
+    }
+
+    if (window != nullptr && window->isFullScreen() != on)
+        window->setFullScreen (on);   // WindowRoot::resized() follows the real change
+}
+
+bool MainComponent::isFullscreenKey (const juce::KeyPress& key)
+{
+    return key == juce::KeyPress ('f', juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::commandModifier, 0);
+}
+
+void MainComponent::showPage (int index)
+{
+    page = juce::jlimit (0, 1, index);
+    pageButtons[page].setToggleState (true, juce::dontSendNotification);
+    resized();
+    repaint();
 }
 
 void MainComponent::launchCallout (std::unique_ptr<juce::Component> content, juce::Component& anchor)
 {
     // In fullscreen (2.1) a callout opens inside this component instead, so it is scaled with it.
-    juce::CallOutBox::launchAsynchronously (std::move (content), anchor.getScreenBounds(), nullptr);
+    if (plan.fullscreen)
+        juce::CallOutBox::launchAsynchronously (std::move (content), getLocalArea (&anchor, anchor.getLocalBounds()), this);
+    else
+        juce::CallOutBox::launchAsynchronously (std::move (content), anchor.getScreenBounds(), nullptr);
 }
 
 void MainComponent::saveSettings()

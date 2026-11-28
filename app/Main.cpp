@@ -5,10 +5,12 @@
 
 #include "AboutPanel.h"
 #include "Brand.h"
+#include "LayoutCheck.h"
 #include "MainComponent.h"
 #include "SelfTest.h"
 #include "Theme.h"
 #include "Updater.h"
+#include "WindowRoot.h"
 
 #include <cstdio>
 #include <cstdlib>   // std::_Exit
@@ -236,6 +238,18 @@ public:
         juce::LookAndFeel::setDefaultLookAndFeel (&theme);
         installTranslations();
 
+        // "--layout-check" (2.1): lays out the main window in every configuration that matters and
+        // reports what lies outside its parent, overlaps or does not fit (also part of --selftest).
+        if (arguments.contains ("--layout-check"))
+        {
+            const auto problems = layoutcheck::run();
+            for (const auto& p : problems)
+                say (p.configuration + ": " + p.problem);
+            say (problems.isEmpty() ? juce::String ("LAYOUT CHECK OK") : "LAYOUT CHECK: " + juce::String (problems.size()) + " problem(s)");
+            quitWith (problems.isEmpty() ? 0 : 1);
+            return;
+        }
+
         if (arguments.contains ("--selftest"))
         {
             selfTest = std::make_unique<SelfTest> ([this] (int code) { quitWith (code); });
@@ -296,7 +310,22 @@ public:
                                  : (arguments.contains ("--show-audio") ? 2 : (arguments.contains ("--show-camera") ? 3 : 0));
         options.showMenuAtStart = arguments.contains ("--show-scales") ? 1 : (arguments.contains ("--show-voicings") ? 2 : 0);
         options.notice = startup.notice;
+        // 2.1, for looking at the layout: "--dock" docks the camera control in fullscreen, "--page 2"
+        // shows the second half of paged columns, "--camera-tab n" opens the camera window on that tab.
+        options.dock = arguments.contains ("--dock");
+        options.page = arguments.contains ("--page") ? juce::jlimit (0, 1, valueAfter (arguments, "--page").getIntValue() - 1) : 0;
+        if (arguments.contains ("--camera-tab"))
+            options.cameraTab = valueAfter (arguments, "--camera-tab").getIntValue();
         mainWindow = std::make_unique<MainWindow> (getApplicationName(), options);
+
+        // "--fullscreen-size WxH": fullscreen as on a screen of that size (pretended, also off the Mac)
+        if (arguments.contains ("--fullscreen-size"))
+        {
+            const auto size = juce::StringArray::fromTokens (valueAfter (arguments, "--fullscreen-size"), "x", {});
+            const int w = size[0].getIntValue(), h = size[1].getIntValue();
+            if (w >= 640 && h >= 480)
+                mainWindow->showForcedFullscreen (w, h);
+        }
        #if JUCE_MAC
         appMenu = std::make_unique<AppMenu> ([this] { AboutPanel::show (getApplicationVersion(), mainWindow.get()); });
        #endif
@@ -353,24 +382,39 @@ private:
                               juce::DocumentWindow::closeButton | juce::DocumentWindow::minimiseButton)
         {
             setUsingNativeTitleBar (true);
-            auto* content = new MainComponent (options);
-            setContentOwned (content, true);
+            root = new WindowRoot (options);   // the MainComponent, scaled in fullscreen (2.1)
+            setContentOwned (root, true);
             setResizable (false, false);
 
             juce::Point<int> topLeft;
-            if (content->savedWindowPosition (topLeft))
+            if (root->main().savedWindowPosition (topLeft))
                 setTopLeftPosition (topLeft);
             else
                 centreWithSize (getWidth(), getHeight());
+            windowedPosition = getPosition();
 
             setVisible (true);
         }
 
         ~MainWindow() override
         {
-            // The content is still alive here; it saves the position with the other settings.
-            if (auto* content = dynamic_cast<MainComponent*> (getContentComponent()))
-                content->rememberWindowPosition (getPosition());
+            // The content is still alive here; it saves the position with the other settings
+            // (the window's own, not the fullscreen one).
+            root->main().rememberWindowPosition (isFullScreen() ? windowedPosition : getPosition());
+        }
+
+        /** --fullscreen-size: the content that size, laid out as fullscreen. */
+        void showForcedFullscreen (int width, int height)
+        {
+            setContentComponentSize (width, height);
+            root->setForcedFullscreen (true);
+        }
+
+        void moved() override
+        {
+            DocumentWindow::moved();
+            if (! isFullScreen() && root != nullptr && ! root->isFullScreenNow())
+                windowedPosition = getPosition();
         }
 
         void closeButtonPressed() override
@@ -379,6 +423,9 @@ private:
         }
 
     private:
+        WindowRoot* root = nullptr;           // owned as the content
+        juce::Point<int> windowedPosition;    // the window's position outside fullscreen
+
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
     };
 
