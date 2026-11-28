@@ -2,6 +2,20 @@
 
 Der Abschnitt einer Version erscheint in der App unter Einstellungen, wenn man die Version auswählt.
 
+## 2.1.0
+
+- Externe Chords: Die Harmonie kann den Akkorden eines Keyboards folgen, die über MIDI ankommen, etwa per Network MIDI vom Mac des Keyboarders (über Ethernet). Gehaltene Tasten und Sustain-Pedal zählen zusammen; ausgewertet werden die Tasten unterhalb der Trenn-Note (ab Werk C4, einstellbar mit „Lernen“) oder das ganze Keyboard, und „Akkord halten“ lässt den letzten Akkord stehen, bis ein neuer kommt. Jeder Akkord bekommt sofort seine Skala, passend zu den Akkorden davor. Vier Harmonie-Modi: Pentatonik, Diatonisch, Hybrid A (entschieden beim Tonanfang) und Hybrid B (ein gehaltener Ton rastet auf Akkordtöne ein). Einrichtung und Anzeige unter „…“ neben „Harmonie-Quelle“.
+- Neuer Schalter „Nur Pentatonik-Töne“. „Ton halten“ (vorher „Pentatonik-Ton halten“) gilt jetzt für jeden Filter, auch für „Nur Töne der Tonart“. Beide folgen bei externen Chords der Skala des aktuellen Akkords.
+- Automatisches Einmessen („Einmessen …“ oben im Fenster): 7 Spielschritte, danach jeder Wert vorher und nachher, live zum Vergleichen, mit Speichern, Zurücksetzen und Abbrechen. Es stellt Verstärkung, Schwellen, Tracking-Filter, tiefsten Ton und Kamera-Totzone ein (ins Instrumenten-Profil) und die Kurven und den Pegel des Audio-Harmonizers (ins Preset, auf Wunsch in alle). Der Profimodus legt zusätzlich einen Diagnose-Ordner mit den Aufnahmen auf den Schreibtisch, für Claude.
+- Instrumenten-Profile (Spalte „Eingang“, ganz oben): Verstärkung, Schwellen, Tracking-Filter, tiefster Ton und Kamera-Totzone gehören zur Geige und bleiben beim Preset-Wechsel, auch bei „Lowest Latenz“. Beliebig viele Profile, umschaltbar auch per Fußschalter. Beim ersten Start wird aus den bisherigen Werten das Profil „Meine Geige“.
+- Audio-Harmonizer: Ausgabegerät und Kanalpaar werden jetzt im Harmonizer-Fenster gewählt, „Nur Harmoniestimmen (Wet)“ (vorher Dry-Kill) gilt für alle Presets. Fehlt ein gewähltes Gerät, bleibt der Eingang der Geige trotzdem offen, und die Statuszeile sagt es; kommt es zurück, wird es wieder benutzt. Sind Ein- und Ausgang verschiedene Geräte, empfiehlt das Fenster ein Aggregate Device. „Auf alle Presets anwenden …“ übernimmt Kurven und Pegel in jedes Preset.
+- Kamera: Farb-Marker mit Pipette für wechselndes Bühnenlicht. Schnecken-Geste: schnell hoch schaltet Chord Freeze an, schnell runter aus, mit deutlicher Anzeige über der Grafik. Die Bogenhand kündigt Bogenwechsel an; derselbe Ton wird dann schon bei einem leichten Einbruch neu angeschlagen. „Totzone mittig setzen“ neben „Nullpunkt setzen“ (Tasten N und M, auch per MIDI), Kamera-Totzone bis 25 %. Das Fenster hat vier Seiten.
+- Grafik: oben die Tonhöhe auf drei Vierteln, unten die Lautstärke auf einem Viertel. Zeit und Höhe lassen sich getrennt zoomen, der Zoom bleibt gespeichert. Die Harmoniestimmen und bei externen Chords der Akkord sind zu sehen.
+- Vollbild (Knopf oben rechts, Ctrl + Cmd + F, ESC beendet): Alles wird größer, die Kamera-Steuerung sitzt rechts im Fenster.
+- Kein Rückfall auf eine alte Version: Eine neue Version, die einmal sauber gestartet ist, ersetzt die App in „Programme“. Nach einem Absturz oder einem abgebrochenen Vorgang läuft die zuletzt funktionierende Version mit dem zuletzt gespeicherten Zustand. Ein Update lässt sich während des Ladens abbrechen.
+- Umbenannt: „Ausklingen (Spielende)“ heißt jetzt „Ausklingen“, „Feste Anschlagstärke“ heißt „Anschlagstärke“, „Pentatonik-Ton halten“ heißt „Ton halten“.
+- Einstellungen und Presets von 2.0 werden übernommen und bleiben für 2.0 lesbar. Ein Preset aus 2.0 lädt mit „Feste Tonart“. Ändert 2.0 nach einem Zurückwechseln die Erkennungswerte, gilt in 2.1 weiter das Profil; „Werte aus Version … übernehmen“ im Menü des Profils holt sie.
+
 ## 2.0.0
 
 - Neuer Name: VioLogic (vorher Archet). Neues Logo als App-Icon, im Fenster oben, als Start-Animation, im Fenster „Über VioLogic“ (Menü VioLogic) und als Wasserzeichen in der Tonhöhen-Grafik. Der MIDI-Ausgang heißt jetzt auch bei bestehenden Installationen „VioLogic“: in MainStage einmal neu zuordnen.

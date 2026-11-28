@@ -18,6 +18,25 @@ Von Version 1.2 bis 1.5 hieß die App Archet, bis 1.1 ViolinMIDI.
 Sie ist einstimmig, auf gestrichene Saiten abgestimmt und für eine 7-saitige Geige mit
 Tonabnehmer ausgelegt (B♭1 bis A7).
 
+## Neu in 2.1
+
+- **[Externe Chords](#externe-chords):** Die Harmonie folgt den Akkorden, die ein Keyboard über MIDI
+  schickt, etwa per Network MIDI vom Mac des Keyboarders. Gehaltene Tasten und Sustain-Pedal
+  zählen; jeder Akkord bekommt sofort seine Skala.
+- **[Automatisches Einmessen](#automatisches-einmessen):** „Einmessen …“ führt durch 7 Spielschritte und
+  stellt Verstärkung, Schwellen, Tracking-Filter, tiefsten Ton, Kamera-Totzone und die Kurven des
+  Audio-Harmonizers ein, mit Vorher/Nachher zum Vergleichen.
+- **Instrumenten-Profile:** Die Erkennungswerte gehören jetzt zur Geige, nicht mehr zum Preset.
+  Beliebig viele Profile, umschaltbar auch per Fußschalter.
+- **Harmonizer-Ausgang:** Ausgabegerät und Kanalpaar direkt im Fenster des Audio-Harmonizers, dazu
+  „Nur Harmoniestimmen (Wet)“.
+- **Kamera:** Farb-Marker mit Pipette, Schnecken-Geste für Chord Freeze, die Bogenhand kündigt
+  Bogenwechsel an, Totzone bis 25 %, „Totzone mittig setzen“.
+- **Anzeige und [Vollbild](#vollbild):** Tonhöhe und Lautstärke im Verhältnis 75 zu 25, Zoom für Zeit
+  und Höhe getrennt; im Vollbild sitzt die Kamera-Steuerung rechts im Fenster.
+- **Kein Rückfall auf alte Versionen:** Nach einem Abbruch oder Absturz läuft immer die aktuelle
+  Version mit dem zuletzt gespeicherten Zustand.
+
 ## Installation auf dem Mac
 
 Das ist nur einmal nötig. Spätere Versionen holt die App selbst, siehe „Updates“.
@@ -71,6 +90,10 @@ Voraussetzung: macOS 11 oder neuer, Intel oder Apple Silicon.
    Grundrauschen legen.
 4. Einen Ton spielen: Die große Anzeige zeigt die Note in Rot, darunter steht „MIDI-Note …“.
 
+Die Schritte 2 und 3 und noch einiges mehr erledigt auch **Einmessen …** oben im Fenster, siehe
+[Automatisches Einmessen](#automatisches-einmessen). Die Werte landen im Instrumenten-Profil der
+Geige (Spalte „Eingang“, ganz oben).
+
 ### In MainStage
 
 1. VioLogic zuerst starten, dann MainStage. Der MIDI-Ausgang „VioLogic“ erscheint dort als
@@ -109,24 +132,27 @@ Expression-Pedale, deshalb können sich Regler anderer Geräte mitbewegen.
 | **Pitch-Bend-Bereich** | Muss zum Instrument passen, ±0,2 bis ±48 Halbtöne. Der Bend (14 Bit, Mitte 8192) wird genau auf den Bereich skaliert und bleibt darüber bei 0 bzw. 16383 stehen. Erreicht ein Glissando den nächsten Halbton außerhalb des Bereichs, wird neu angeschlagen. |
 | **Vibrato-Glättung** | Wie stark „Geglättet“ das Vibrato herausfiltert, 0 bis 100 %. |
 | **Erkennung an/aus** (Leertaste) | Grün an, rot aus. Aus beendet sofort alle Noten und sendet nichts mehr. |
-| **Tonart / Skala** | Grundton und Skala: Dur, natürliches, harmonisches und melodisches Moll, Dorisch, Mixolydisch, Phrygisch, Phrygisch Dominant, Lydisch, Lokrisch, Dur- und Moll-Pentatonik, Blues-Skala. In der Liste steht unter jedem Namen, wofür die Skala typisch ist. |
-| **Nur Töne der Tonart** | Fremde Töne werden nicht angeschlagen und beenden die laufende Note. Rutscht der Finger in einen Ton der Skala, beginnt dieser. |
-| **Pentatonik-Ton halten** | Bei Pentatonik- und Blues-Skala: Der letzte gültige Ton klingt bei fremden Tönen weiter, bis ein neuer gültiger Ton kommt oder der Pegel unter die Out-Schwelle fällt. |
+| **Instrument** | Das Instrumenten-Profil der Geige: Verstärkung, In- und Out-Schwelle, Tracking-Filter, tiefster Ton und Kamera-Totzone. Presets ändern diese Werte nicht. Über „…“: neues Profil, umbenennen, löschen, automatisch einmessen. Beliebig viele Profile, etwa eins pro Geige oder Tonabnehmer. |
+| **Harmonie-Quelle** | „Feste Tonart“ (wie bisher) oder „Externe Chords“: Die Harmonie folgt den Akkorden eines Keyboards, siehe [Externe Chords](#externe-chords). Rechts daneben steht der Akkord, der gerade gilt. Die Quelle wird mit dem Preset gespeichert; ein Preset aus 2.0 lädt mit „Feste Tonart“. |
+| **Tonart / Skala** | Grundton und Skala: Dur, natürliches, harmonisches und melodisches Moll, Dorisch, Mixolydisch, Phrygisch, Phrygisch Dominant, Lydisch, Lokrisch, Dur- und Moll-Pentatonik, Blues-Skala. In der Liste steht unter jedem Namen, wofür die Skala typisch ist. Bei externen Chords die Tonart, mit der die Erkennung beginnt. |
+| **Nur Töne der Tonart** | Fremde Töne werden nicht angeschlagen und beenden die laufende Note. Rutscht der Finger in einen Ton der Skala, beginnt dieser. Bei externen Chords gilt die Skala des aktuellen Akkords. |
+| **Nur Pentatonik-Töne** | Lässt nur die fünf Töne der Pentatonik durch: bei fester Tonart die der Skala, bei externen Chords die zum Akkord passende. |
+| **Ton halten** | Gilt für jeden Ton-Filter: Der letzte gültige Ton klingt bei fremden Tönen weiter, bis ein passender Ton kommt oder der Pegel unter die Out-Schwelle fällt. (Hieß bis 2.0 „Pentatonik-Ton halten“ und wirkte nur bei Skalen mit weniger als sieben Tönen; Einstellungen von dort bleiben so, wie sie klangen.) |
 | **Harmonie** | Zu jedem Ton erklingen die Stimmen des Voicings auf dem Harmonie-Kanal, immer vollständig, also mit dem gespielten Ton. Der Akkord richtet sich nach der Tonhöhe, die wirklich klingt: Gleitet ein Ton von C nach D, wird aus C-Dur nach 30 ms D-Moll, statt dass C-Dur mitgebogen wird. |
 | **Voicing** | Ganz oben „Total Free Voicing“: bis zu 10 eigene Stimmen zwischen −24 und +24 Halbtönen. Dann Enger Dreiklang (1-3-5), Septakkord (1-3-5-7), Open (1-5-10), Power (1-5-8), Quart (1-4-7), Terz-Duett, Sexten-Duett und fünf Oktav-Voicings (bei diesen klingen nur die genannten Oktaven). Nach der Wahl öffnet sich die Intervall-Matrix mit den Stimmen der Harmonieart (wieder über „…“). Dort lassen sich Töne hinzufügen und abwählen; die veränderte Harmonieart heißt dann zum Beispiel „Enger Dreiklang FV“, „Zurücksetzen“ holt die reine zurück. Mit dem Preset gespeichert. |
-| **Harmonie-Modus** | Diatonisch: Jeder Abstand der Matrix wird als Tonstufe gelesen (kleine oder große Terz = die Terz, Quinte = die Quinte) und in der Tonart abgezählt, so entstehen je nach Stufe Dur-, Moll- oder verminderte Akkorde. Das gilt für alle Harmoniearten, auch das Total Free Voicing. Chromatisch: genau die Halbtonabstände der Matrix. Ein Ton außerhalb der Tonart bekommt auch diatonisch die Abstände, wie sie sind. |
+| **Harmonie-Modus** | Diatonisch: Jeder Abstand der Matrix wird als Tonstufe gelesen (kleine oder große Terz = die Terz, Quinte = die Quinte) und in der Tonart abgezählt, so entstehen je nach Stufe Dur-, Moll- oder verminderte Akkorde. Das gilt für alle Harmoniearten, auch das Total Free Voicing. Chromatisch: genau die Halbtonabstände der Matrix. Ein Ton außerhalb der Tonart bekommt auch diatonisch die Abstände, wie sie sind. Bei externen Chords stehen hier vier Modi, siehe [Externe Chords](#externe-chords). |
 | **Solo halten / Harmonie halten** | Freeze: Was auf der Spur gerade klingt, bleibt stehen, bis der Taster wieder gelöst wird; auf der anderen Spur wird weitergespielt. Klingt nichts, wird der nächste Ton eingefroren. „Alle Noten aus“ und „Erkennung aus“ lösen beide. |
 | **In-Schwelle / Out-Schwelle** | Über der In-Schwelle kann ein Ton beginnen, erst unter der Out-Schwelle endet er. Die Out-Schwelle liegt nie über der In-Schwelle. |
 | **Tracking-Filter** | Vier Schutzfunktionen in einem Feld. Anstreich-Schutz (wartet am Tonbeginn bis zu 60 ms, wenn auch die Oktave darunter möglich ist) und Oktavsprung-Sperre (ein Oktavsprung im Ton muss bis zu 100 ms anhalten). Sprungschutz: Kurz nach einem Tonbeginn wird ein Sprung ab dem gewählten Intervall erst nach der Sperrzeit gespielt; ein kurz angerissener Nachbarton fällt so weg, ein gewollter Sprung kommt um die Sperrzeit später. Überbrückung: So lange hält der Ton, wenn die Tonhöhe kurz nicht zu erkennen ist (Bogenwechsel), solange der Pegel über der Out-Schwelle bleibt; auf den tiefen Saiten wirkt sie erst ab etwa 45 ms. |
 | **Spiel-Überlappung** | 0 bis 1500 ms. Beim Tonwechsel klingt der vorherige Ton so lange weiter. Im MPE-Modus und im Audio-Harmonizer wird er dabei ausgeblendet; auf einem gemeinsamen MIDI-Kanal klingt er in voller Stärke nach, das passt zu Klängen mit eigenem Ausklang. |
-| **Ausklingen (Spielende)** | 0 bis 3000 ms. Fällt der Pegel unter die Out-Schwelle, bleibt der Ton stehen und wird über diese Zeit mit Expression (CC11) ausgeblendet; erst dann kommt Note-Off. Ein neuer Ton beendet das Ausklingen. |
+| **Ausklingen** | 0 bis 3000 ms. Fällt der Pegel unter die Out-Schwelle, bleibt der Ton stehen und wird über diese Zeit mit Expression (CC11) ausgeblendet; erst dann kommt Note-Off. Ein neuer Ton beendet das Ausklingen. |
 | **Harmonie-Offset** | −50 % bis 0 %. Die Harmoniestimmen werden um diesen Anteil leiser gesendet (Anschlagstärke und Dynamik-Controller). |
 | **Artikulation** | Aus, Sanft oder Stark: Ein steiler Tonanfang (gezupft) bekommt eine hohe, ein weicher (gestrichen) eine niedrige Anschlagstärke. Verzögert nichts. Auf den tiefsten Saiten ist der Unterschied kleiner. |
-| **Werks-Preset „Lowest Latenz“** | Im Preset-Menü ganz oben. Stellt Ansprache auf „Schnell“, Bewegung auf „Stufenlos“, alle Glättungen auf null, den Sprungschutz und das Nachklingen aus und den Audio-Puffer auf die kleinste Größe ab 64 Samples. Tonart, Harmonie, Audio-Harmonizer und MIDI-Einstellungen bleiben. |
-| **Presets** | Oben im Fenster: alle Einstellungen unter einem Namen speichern, laden, umbenennen, löschen. Jedes Preset hat einen Platz von 001 bis 128 und liegt als lesbare JSON-Datei im Preset-Ordner („…“ → „Preset-Ordner zeigen“). |
+| **Werks-Preset „Lowest Latenz“** | Im Preset-Menü ganz oben. Stellt Ansprache auf „Schnell“, Bewegung auf „Stufenlos“, alle Glättungen auf null, das Nachklingen aus und den Audio-Puffer auf die kleinste Größe ab 64 Samples. Das Instrumenten-Profil (Verstärkung, Schwellen, Tracking-Filter, tiefster Ton, Totzone) bleibt; ist dort der Sprungschutz an, sagt die Statuszeile das. Tonart, Harmonie, Audio-Harmonizer und MIDI-Einstellungen bleiben ebenfalls. |
+| **Presets** | Oben im Fenster: alle Einstellungen unter einem Namen speichern, laden, umbenennen, löschen, außer dem Instrumenten-Profil und „Nur Harmoniestimmen (Wet)“, die beim Laden bleiben, wie sie sind. Jedes Preset hat einen Platz von 001 bis 128 und liegt als lesbare JSON-Datei im Preset-Ordner („…“ → „Preset-Ordner zeigen“). |
 | **Dynamik: Anschlag und Verlauf** | Anschlagstärke plus laufender Controller: An- und Abschwellen des Bogens steuert das Instrument. |
 | **Dynamik: Nur Anschlag** | Velocity aus dem Pegel beim Tonbeginn, danach keine Dynamikdaten. |
-| **Dynamik: Feste Stärke** | Jede Note mit derselben Velocity. |
+| **Dynamik: Feste Stärke** | Jede Note mit derselben Velocity, eingestellt unter „Anschlagstärke“. |
 | **Dynamik-Ziel** | Welcher Controller den Verlauf trägt: CC11 (Expression), CC1 (Modwheel), CC2 (Breath) oder CC1 und CC11 zusammen. |
 | **Dynamik-Glättung** | 0 bis 150 ms. Glättet schnelle Pegelschwankungen des Bogens im Controller. |
 | **Ansprache** | Schnell, Normal oder Sicher, siehe Tabelle unten. |
@@ -134,6 +160,8 @@ Expression-Pedale, deshalb können sich Regler anderer Geräte mitbewegen.
 | **Kammerton A** | Bezugston für die Notenzuordnung, 430 bis 450 Hz. |
 | **MIDI-Kanal** | Kanal 1 bis 16, oder MPE: jede Note auf einem eigenen Kanal (2 bis 16) mit ±48 Halbtönen Pitch Bend, Dynamik zusätzlich als Channel Pressure. Der Harmonie-Kanal bleibt dabei ein gewöhnlicher Kanal. |
 | **Alle Noten aus** | Beendet alle Noten, auch eingefrorene, und stellt Pitch Bend und Controller zurück. |
+| **Einmessen …** | Oben im Fenster: das automatische Einmessen, siehe unten. |
+| **Vollbild** | Der Knopf ganz rechts oben oder Ctrl + Cmd + F; ESC beendet es. Siehe [Vollbild](#vollbild). |
 
 Die Einstellungen werden gespeichert, aber nicht pro MainStage-Patch. Der Modus lässt sich
 mit den Tasten 1, 2 und 3 umschalten, solange das VioLogic-Fenster vorne ist. Jedes
@@ -141,12 +169,27 @@ Bedienelement erklärt sich, wenn die Maus kurz darauf stehen bleibt.
 
 ### Die Echtzeit-Grafik
 
-Oben läuft die gespielte Melodie als silberne Linie über dem Notenraster, die gesendeten
-MIDI-Noten als rote Balken darunter. Direkt darunter, im selben Zeitraster, die Lautstärkekurve
-des Bogens mit den Linien der In- und der Out-Schwelle: Steigt die Kurve über In, kann ein Ton
-beginnen, fällt sie unter Out, endet er. In der Ecke stellt „+“, „−“ und „Standard“ den
-Ausschnitt ein, von 1,5 Sekunden und 5 Halbtönen (Vibrato, schnelle Läufe) bis 24 Sekunden und
-3 Oktaven (lange Phrasen).
+Oben, auf drei Vierteln der Höhe, läuft die gespielte Melodie als silberne Linie über dem
+Notenraster, die gesendeten MIDI-Noten als rote Balken darunter, die Harmoniestimmen als dünne
+Balken dazu. Im unteren Viertel, im selben Zeitraster, die Lautstärkekurve des Bogens mit den Linien
+der In- und der Out-Schwelle: Steigt die Kurve über In, kann ein Ton beginnen, fällt sie unter
+Out, endet er. Ein schmales Band um die Kurve zeigt, wie weit der Pegel zwischen zwei Bildern
+schwankt. In der Ecke stellen „Zeit −/+“ und „Höhe −/+“ den Ausschnitt getrennt ein: die Zeit
+von 1,5 bis 24 Sekunden, die Höhe von 5 bis 36 Halbtönen (der Pegel zoomt mit); „Standard“
+holt beides zurück. Der Zoom wird gespeichert. Bei externen Chords steht der Akkord links bei
+der Note („Harmonie Am7: …“).
+
+### Vollbild
+
+Der Knopf ganz rechts oben, Ctrl + Cmd + F oder das grüne Fenster-Symbol schalten den Vollbildmodus
+ein, ESC beendet ihn. Alles wird größer, die Grafik bekommt den zusätzlichen Platz. Läuft die
+Kamera oder ist ihr Fenster offen, sitzt die Kamera-Steuerung rechts im Fenster statt in einem
+eigenen; „Kamera …“ zeigt und verbirgt sie dort, ohne die Kamera auszuschalten. Ist der
+Bildschirm dafür zu schmal, stehen die Regler in zwei Hälften mit einem Umschalter darüber.
+Nach dem Vollbild kommt das Kamera-Fenster nur wieder, wenn es vorher offen war. Ein Neustart
+(auch nach einem Absturz auf der Bühne) kommt im Vollbild zurück, wenn es zuletzt an war. Das
+Vollbild ist ein eigener Space von macOS: MainStage erreicht man mit Ctrl + Pfeiltaste oder
+Cmd + Tab.
 
 ### Steuerung per MIDI
 
@@ -159,7 +202,14 @@ springt zur nächsten Möglichkeit. Die Zuweisungen werden gespeichert.
 Presets: Ein Program Change lädt das Preset mit dieser Nummer (Program 0 lädt Preset 001); auf
 welchem Kanal, steht auf derselben Seite. „Nächstes Preset“ und „Vorheriges Preset“ stehen in
 der Liste und lassen sich wie jeder Regler einem Fußschalter zuweisen, ebenso „Freeze Solo“
-und „Freeze Harmonie“.
+und „Freeze Harmonie“. Neu in 2.1: „Nächstes“ und „Vorheriges Instrumenten-Profil“, „Kamera:
+Nullpunkt setzen“, „Kamera: Totzone mittig setzen“, „Akkord zurücksetzen“, „Externe Chords“
+(die Harmonie-Quelle), „Harmonie-Modus (Externe Chords)“, „Nur Pentatonik-Töne“ und „Akkord
+halten (Auto-Latch)“.
+
+Während des Einmessens sind Program Change, Preset- und Profilwechsel und die Regler, die das
+Einmessen stellt (Verstärkung, Schwellen, Tracking-Filter, tiefster Ton, Harmonie-Pegel),
+gesperrt. Freeze, „Erkennung an/aus“ und alles andere funktionieren weiter.
 
 ### Audio-Harmonizer
 
@@ -167,8 +217,16 @@ Knopf „Audio-Harmonizer …“ oben rechts öffnet ein eigenes Fenster; der Pu
 er an ist (grün) oder aus (rot). Eingeschaltet spielt VioLogic die Harmoniestimmen zusätzlich
 mit dem eigenen Klang der Geige: Das Eingangssignal wird in der Tonhöhe verschoben und über den
 Audio-Ausgang ausgegeben, die Geige selbst unverändert in der Mitte. Es gelten Tonart, Voicing
-und Harmonie-Modus der Harmonie; die Harmonie muss eingeschaltet sein. Den Ausgang wählt man
-unter „Einstellungen“.
+und Harmonie-Modus der Harmonie (auch mit externen Chords); die Harmonie muss eingeschaltet sein.
+
+Oben im Fenster wählt man, wohin die Stimmen gehen: das **Ausgabegerät** (Audio-Interface,
+Aggregate Device, BlackHole 2ch …, oder „Automatisch“ für den Standard-Ausgang von macOS) und das
+**Kanalpaar** (Out 1/2, 3/4 …). **Nur Harmoniestimmen (Wet)** lässt die Geige selbst aus dem
+Ausgang weg; das gilt für alle Presets, weil es zur Verkabelung gehört. Ist ein gewähltes Gerät
+nicht angeschlossen, bleibt der Eingang trotzdem offen, die Stimmen sind stumm, und die
+Statuszeile sagt es; kommt das Gerät zurück, wird es wieder benutzt. Sind Eingang und Ausgang
+verschiedene Geräte, laufen deren Taktgeber auseinander: Dann empfiehlt das Fenster ein
+Aggregate Device mit Drift-Korrektur (Audio-MIDI-Setup).
 
 Zwei Kurven über den Tonumfang der Geige (G3 bis E6) folgen der gespielten Tonhöhe. Ein Klick
 setzt einen Stützpunkt, Ziehen verschiebt ihn, ein Doppelklick löscht ihn; „Standard“ stellt die
@@ -182,7 +240,8 @@ Kurve zurück. Eine rote Linie zeigt, wo der gespielte Ton gerade auf der Kurve 
 | **Ensemble-Entkopplung** | Bei 100 % kommt jede Stimme etwas später (Stimme 1 um 8 bis 12 ms, Stimme 2 um 16 bis 22 ms usw.) und ist langsam um ±4 bis 6 Cent verstimmt (0,2 bis 0,5 Hz). Das bricht den Kammfilter-Klang zwischen Geige und Stimmen auf. Bei 0 % kommen die Stimmen so früh wie möglich. |
 | **Vibrato-Kopplung** | Wie stark die Stimmen dem eigenen Vibrato folgen. |
 | **Stereo-Panorama** | Verteilt die Stimmen links und rechts, Standard ±35 %; die Geige bleibt in der Mitte. |
-| **Harmonie-Pegel, Dry-Kill** | Lautstärke der Stimmen; Dry-Kill lässt die Geige selbst aus dem Ausgang weg. |
+| **Harmonie-Pegel** | Lautstärke der Stimmen. |
+| **Auf alle Presets anwenden …** | Übernimmt beide Kurven und den Harmonie-Pegel in jedes gespeicherte Preset, nach einer Rückfrage. Alles andere in den Presets bleibt. |
 
 Ohne Ensemble-Entkopplung kommen die Stimmen etwa eine halbe Schwingung des gespielten Tons
 später als die Geige: unter 2 ms in hohen Lagen, 7 bis 12 ms auf der tiefsten Saite. Doppelgriffe
@@ -191,29 +250,128 @@ hier; „Harmonie halten“ friert den Akkord als stehenden Klang ein.
 
 ### Kamera-Steuerung
 
-Knopf „Kamera …“ oben rechts öffnet ein eigenes Fenster. Die Kamera sucht im Bild die Schultern,
-Arme und den Kopf; das Bild wird nur auf dem Mac ausgewertet und nicht gespeichert. macOS fragt
-beim ersten Einschalten nach dem Zugriff auf die Kamera.
+Knopf „Kamera …“ oben rechts öffnet ein eigenes Fenster (im Vollbild sitzt es rechts im
+Hauptfenster). Die Kamera sucht im Bild die Schultern, Arme und den Kopf; das Bild wird nur auf
+dem Mac ausgewertet und nicht gespeichert. macOS fragt beim ersten Einschalten nach dem Zugriff
+auf die Kamera. Die Einstellungen stehen auf vier Seiten: Schnecken-Pad, Farb-Marker, Gesten und
+Bogenhand.
 
 - **Schnecken-Pad (zwei Achsen):** Die Geigenschnecke steuert zwei frei wählbare Controller wie
   ein XY-Pad: seitlich (X) und auf und ab (Y), jeweils ein beliebiger Controller (CC 0 bis 127)
   oder der Harmonie-Mix. Die Hand am Geigenhals steht dabei für die Schnecke. Beim Einschalten
-  und mit „Nullpunkt setzen“ wird die Ruheposition zum Nullpunkt. Um ihn liegt ein silbernes
-  Totzonen-Oval (3 bis 15 % des Bildes): Darin bleiben die Werte stehen. Verlässt die Schnecke
+  und mit „Nullpunkt setzen“ (Taste N) wird die Ruheposition zum Nullpunkt; „Totzone mittig
+  setzen“ (Taste M) legt ihn genau in die Mitte des Kamerabilds. Beide gehen auch per MIDI. Um
+  den Nullpunkt liegt ein silbernes Totzonen-Oval, die Kamera-Totzone (3 bis 25 % des Bildes,
+  gehört zum Instrumenten-Profil): Darin bleiben die Werte stehen. Verlässt die Schnecke
   das Oval, wandern die Werte, je weiter draußen, desto schneller; zurück im Oval bleiben sie, wo
   sie gerade sind. Die Regelkurve je Achse bestimmt das Ansprechen: Linear, Fein (exponentiell,
   feine Fahrten nahe der Totzone) oder Schnell (logarithmisch, kräftige Sweeps). „Tempo“ legt
   fest, wie schnell ein voll ausgelenkter Wert durch seinen Bereich läuft. Solange die Werte
   wandern, zeigt ein Fadenkreuz mit rotem Punkt die beiden Prozentwerte, auch über der Grafik
   im Hauptfenster, und blendet danach wieder aus.
+- **Farb-Marker:** Ein kleiner Sticker in kräftiger Farbe (Neongrün, Cyan, Pink) an der Schnecke
+  macht die Erkennung bei wechselndem Bühnenlicht stabiler. Mit der Pipette ins Kamerabild auf
+  den Sticker klicken; seine Farbe wird gemerkt, und der Marker liefert dann die Position der
+  Schnecke. Ist er länger als 0,4 s nicht zu sehen, gilt wieder die Hand am Geigenhals.
+- **Schnecken-Geste (Chord Freeze):** Die Schnecke schnell nach oben: Chord Freeze an
+  („Harmonie halten“); schnell nach unten: aus. Ein deutliches Schild über der Grafik zeigt den
+  Freeze. Solche Rucke werden aus dem XY-Pad herausgerechnet, langsame Bewegungen steuern weiter.
+- **Bogenhand:** Die Kamera verfolgt die Bogenhand und erkennt den Richtungswechsel. Den
+  Zeitpunkt bestimmt weiter der Ton: Die Kamera sieht einen Bogenwechsel etwa 0,1 s zu spät, um
+  ihn selbst auszulösen; sie kündigt ihn an, und dann genügt ein leiser Einbruch im Ton (3 bis
+  8 dB, „Neuanschlag ab“) statt der üblichen 9 dB, damit derselbe Ton neu angeschlagen wird. Ein
+  Bogenwechsel ganz ohne Einbruch im Ton bleibt eine Note, und sehr kurze Striche (unter etwa
+  0,3 s) werden selten rechtzeitig angekündigt. Gutes Licht und 30 Bilder pro Sekunde helfen.
 - **Kopf-Gesten:** Nicken und Kopfschütteln können Harmonie, Halten, Presets oder die Erkennung
   schalten. Empfindlichkeit und Sperrzeit einstellen, bis es beim Spielen nicht versehentlich
   auslöst. Eine Kopfbewegung, die zur Musik gehört, sieht für die Kamera wie ein Nicken aus:
   Was auf der Bühne nicht versehentlich passieren darf (etwa „Erkennung an/aus“), besser auf
   einen Fußschalter legen.
 
-Die Bogenbewegung wird nicht ausgewertet: Bei 15 bis 30 Bildern pro Sekunde käme sie 50 bis
-100 ms zu spät, um die Artikulation zu steuern.
+
+### Externe Chords
+
+Mit „Harmonie-Quelle: Externe Chords“ (Spalte „Tonart“) folgt die Harmonie den Akkorden, die ein
+Keyboard über MIDI schickt, statt der eingestellten Tonart. Der Keyboarder braucht dafür kein
+VioLogic.
+
+**Verbinden.** Auf beiden Macs im Programm „Audio-MIDI-Setup“ das MIDI-Studio öffnen
+(Fenster → MIDI-Studio einblenden), dort „Netzwerk“ doppelklicken, eine Session anlegen und
+aktivieren und den anderen Mac verbinden. Auf der Bühne ein Netzwerkkabel nehmen, WLAN oder
+Bluetooth nur zum Ausprobieren. Auf dem Mac des Keyboarders schickt MainStage die Keyboard-Spur
+an diese Session. In VioLogic öffnet „…“ neben der Harmonie-Quelle das Fenster mit:
+
+- **MIDI-Eingang:** die Session (oder ein anderes MIDI-Gerät). Alle Kanäle werden ausgewertet.
+  Den eigenen Ausgang „VioLogic“ bietet die Liste nicht an.
+- **Akkordbereich:** Nur Tasten unterhalb der Trenn-Note zählen, ab Werk C4 (das mittlere C;
+  MainStage und Logic nennen dieselbe Taste C3), damit Melodien der rechten Hand die Harmonie
+  nicht verändern. „Lernen“ übernimmt die nächste gedrückte Taste als Trenn-Note. Oder
+  „Ganzes Keyboard“.
+- **Akkord halten (Auto-Latch):** Nach dem Loslassen von Tasten und Pedal bleibt der letzte
+  Akkord, bis ein neuer kommt.
+- **Einrasten nach (Hybrid B):** wie lange ein Nicht-Akkordton klingen muss, bis die Stimmen
+  einrasten (Standard 330 ms).
+- Darunter, was gerade ankommt: die gehaltenen Tasten, der erkannte Akkord und seine Skala.
+  „Akkord zurücksetzen“ vergisst alles, etwa nach einer abgerissenen Verbindung.
+
+Ein Akkord besteht aus den gedrückten Tasten und den Noten, die das Sustain-Pedal (CC 64) hält.
+Jeder Akkord bekommt sofort seine Skala, gewählt im Zusammenhang der letzten Akkorde: Am nach
+C–F–G ist Moll in C-Dur, D7 als Zwischendominante bekommt seine eigene Skala. Bis der erste Akkord
+kommt, gilt die eingestellte Tonart. Der Akkord steht neben „Harmonie-Quelle“ und in der Grafik;
+fehlt der MIDI-Eingang, steht dort „kein MIDI“ oder „getrennt“, und die Statuszeile sagt es.
+
+Statt „Diatonisch | Chromatisch“ hat der Harmonie-Modus dann vier Möglichkeiten:
+
+| Modus | Die Stimmen … |
+| --- | --- |
+| **Pentatonik** | … liegen nur auf der zum Akkord passenden Pentatonik: offen, ohne Reibungstöne. |
+| **Diatonisch** | … bleiben in der Skala des aktuellen Akkords. |
+| **Hybrid A – beim Tonanfang** | … nehmen Akkordtöne, wenn der gespielte Ton ein Akkordton ist, sonst laufen sie in der Skala mit. Entschieden wird beim Tonanfang, ohne Verzögerung und ohne Umspringen im Ton. |
+| **Hybrid B – Halteton rastet ein** | … wie bei A; ein länger gehaltener Nicht-Akkordton lässt sie nach etwa einer Drittelsekunde auf Akkordtöne springen. Schnelle Durchgangstöne bleiben in der Skala. |
+
+Die Voicings und die Intervall-Matrix gelten weiter; ihre Stimmen rasten auf den nächsten
+passenden Ton ein, Oktav-Voicings bleiben, wie sie sind. „Nur Töne der Tonart“, „Nur
+Pentatonik-Töne“ und „Ton halten“ folgen der Skala des aktuellen Akkords. Harmonie-Quelle und
+-Modus gehören zum Preset; MIDI-Eingang, Trenn-Note und „Akkord halten“ sind die Einrichtung des
+Keyboards und gelten für alle Presets.
+
+### Automatisches Einmessen
+
+„Einmessen …“ oben im Fenster (oder „Automatisch einmessen …“ im Menü des Instrumenten-Profils)
+führt in etwa 10 Minuten durch 7 Spielschritte. Am besten am Spielort, mit laufender Anlage.
+
+| Schritt | Spielen | Gemessen wird |
+| --- | --- | --- |
+| Ruhe | 3 Sekunden nichts, Saiten abdämpfen | das Grundrauschen |
+| 1 | Leersaiten lang | Pegel pro Saite, Einschwingen, Oktavschutz, Formant-Referenz |
+| 2 | Leersaiten kurz, deutlich getrennt | In-/Out-Schwelle, sauberes Ausklingen |
+| 3 | Leersaiten staccato | Anschläge, Knackser beim Bogenwechsel |
+| 4 | Lauf auf jeder Saite, legato | Übergänge ohne Fehlauslöser |
+| 5 | Lauf auf jeder Saite, detaché | das Spielgefühl im Alltag, Saiten-Balance |
+| 6 | Lauf auf jeder Saite, staccato | schnelle Notenfolgen, Oktavsprünge, Neuanschlag |
+| 7 | E-Saite, 3. Lage | die Kurven des Harmonizers im oberen Register |
+
+Jede Saite wird einzeln aufgenommen; sobald genug erkannt ist, geht es von selbst zur nächsten.
+Eine Saite lässt sich wiederholen oder überspringen. Danach zeigt das Ergebnis jeden Wert vorher
+und nachher; „Vorher | Nachher“ schaltet hörbar hin und her. **Speichern** übernimmt die Werte,
+**Zurücksetzen** holt die alten zurück (auch nach dem Speichern), **Abbrechen** (oder ESC)
+verwirft vor dem Speichern alles. Erst „Speichern“ schreibt etwas; ein Absturz oder Cmd-Q
+mittendrin lässt den gespeicherten Stand, wie er war.
+
+- **Erkennung** (Verstärkung, In- und Out-Schwelle, Tracking-Filter, tiefster Ton) und die
+  **Kamera-Totzone** gehen ins aktive Instrumenten-Profil.
+- **Audio-Harmonizer** (Formant- und High-Cut-Kurve, Harmonie-Pegel) geht ins aktuelle Preset;
+  mit „Auf alle Presets anwenden“ in jedes, der Pegel dabei angepasst an die Zahl der Stimmen
+  des Presets.
+- **Normalmodus** stellt nur die vorhandenen Regler ein. **Profimodus** nimmt zusätzlich das
+  Roh-Audio und die Messwerte auf und legt einen Diagnose-Ordner „VioLogic Einmessen …“ auf den
+  Schreibtisch (macOS fragt einmal nach dem Zugriff), um ihn an Claude zu schicken. Der
+  Bericht sagt auch, ob neue Werte genügen oder ein neuer Regler oder eine Programmänderung
+  nötig wäre. Nach „Abbrechen“ wandert der Ordner in den Papierkorb,
+  außer „Diagnose-Ordner behalten“ ist an.
+
+Solange das Fenster offen ist, sind Presets und Profile gesperrt; die Statuszeile sagt
+„Einmessen läuft – Presets sind gesperrt.“
 
 ### Was die App aus dem Spiel macht
 
@@ -221,7 +379,8 @@ Die Bogenbewegung wird nicht ausgewertet: Bei 15 bis 30 Bildern pro Sekunde käm
   endet, sodass einstimmige Synthesizer im Legato-Modus binden.
 - **Rutschen auf der Saite** wird Pitch Bend auf derselben Note.
 - **Neuer Bogenstrich auf demselben Ton** wird eine neue Note, wenn der Pegel dabei deutlich
-  einbricht (etwa 9 dB). Ein weicher Bogenwechsel bleibt eine Note.
+  einbricht (etwa 9 dB). Ein weicher Bogenwechsel bleibt eine Note, außer die Kamera hat ihn
+  angekündigt (Bogenhand, siehe oben).
 - **Einschwingen**: Ein gestrichener Ton beginnt oft zu tief. Solange der Bogenansatz noch
   anschwillt, wird die Note nachgezogen statt neu angeschlagen.
 - **Ausklingen**: Obertöne oder leere Saiten, die nach dem Ton weiterklingen, lösen keine
@@ -233,15 +392,20 @@ Beim Start schaut die App nach, ob es eine neuere Version gibt. Installiert wird
 Klick.
 
 - **Update:** Gibt es eine neuere Version, erscheint unten im Fenster der Knopf
-  „Update auf … installieren“. Ein Klick lädt sie und startet die App neu.
+  „Update auf …“. Ein Klick lädt sie und startet die App neu. Während des Ladens heißt der Knopf
+  „Abbrechen“: Dann läuft die aktuelle Version mit ihrem Zustand weiter.
 - **Frühere Version:** Unter „Einstellungen…“ steht die Liste aller Versionen mit ihren
   Änderungen. Eine Version auswählen und „Diese Version verwenden“ klicken. Das geht in beide
   Richtungen und beliebig oft.
 
-So funktioniert es: Die App im Ordner „Programme“ bleibt unverändert. Jede geladene Version
-liegt als eigene Kopie unter `~/Library/Application Support/ViolinMIDI/Versions`. Beim Start
-übergibt die App aus „Programme“ an die gewählte Version. Startet eine gewählte Version nicht,
-läuft beim nächsten Start wieder die App aus „Programme“.
+So funktioniert es: Jede geladene Version liegt als eigene Kopie unter
+`~/Library/Application Support/ViolinMIDI/Versions`. Beim Start übergibt die App aus „Programme“
+an die gewählte Version. Seit 2.1 ersetzt eine neuere Version, die einmal sauber gestartet ist
+(mit Audio und MIDI), die App in „Programme“, sofern macOS das zulässt. Startet eine gewählte
+Version nicht, wird ein einzelner abgebrochener Start noch einmal versucht; danach läuft die
+zuletzt funktionierende Version, nie eine ältere. Die Wahl einer Version gilt nur für die App,
+unter der sie getroffen wurde: Wird eine neuere App installiert (Terminal-Zeile, von Hand), ist
+eine ältere Wahl damit vergessen.
 
 Zu wissen:
 
@@ -301,6 +465,10 @@ verlängert die Zeit, weil die Saite später eine klare Tonhöhe hat.
 | Instrument bleibt leise | „Dynamik“ auf „Nur Anschlag“ stellen oder „Alle Noten aus“ drücken, das setzt Expression zurück. |
 | MainStage sieht den MIDI-Ausgang nicht | VioLogic vor MainStage starten. Nach dem Update auf 2.0 heißt der Ausgang „VioLogic“: in MainStage neu zuordnen. |
 | Eine neue Version macht Ärger | Unter „Einstellungen…“ die vorige Version wählen. |
+| Externe Chords: die Harmonie folgt der Start-Tonart | Unter „…“ neben der Harmonie-Quelle den MIDI-Eingang wählen. „getrennt“: die Network-MIDI-Session im Audio-MIDI-Setup wieder verbinden. Kommen Tasten an (Anzeige im Fenster), aber kein Akkord: Trenn-Note prüfen oder „Ganzes Keyboard“. |
+| Audio-Harmonizer stumm | Die Statuszeile nennt den Grund. Im Harmonizer-Fenster Ausgabegerät und Kanalpaar prüfen; ein nicht angeschlossenes Gerät wird benutzt, sobald es wieder da ist. |
+| Die Erkennungswerte ändern sich beim Preset-Wechsel nicht | So gewollt: Sie gehören seit 2.1 zum Instrumenten-Profil (Spalte „Eingang“). |
+| Nach einem Besuch in 2.0 meldet 2.1 „Erkennungswerte aus Version 2.0.0 nicht übernommen …“ | Es gilt das Profil. Wer die Werte aus 2.0 will: „…“ neben dem Profil → „Werte aus Version 2.0.0 übernehmen“. |
 
 ## Aufnahmen prüfen
 
@@ -312,6 +480,9 @@ violinmidi_wav aufnahme.wav --mode continuous --range 2 --trace verlauf.csv
 ```
 
 Damit lässt sich die Erkennung an einer Aufnahme der eigenen Geige nachstellen und abstimmen.
+`--settings datei.txt` liest die Einstellungen als `schlüssel=wert`-Text, etwa
+`settings-after.txt` aus einem Diagnose-Ordner des Einmessens. `violinmidi_calibrate <Ordner>`
+lässt die Auswertung des Einmessens noch einmal über einen Diagnose-Ordner laufen (Profimodus).
 
 ## Selbst bauen
 
@@ -325,7 +496,9 @@ cmake --build build --parallel
 ```
 
 Die App liegt danach unter `build/app/ViolinMIDI_artefacts/Release/ViolinMIDI.app`.
-`ViolinMIDI --selftest` prüft Erkennung und virtuellen MIDI-Port ohne Fenster.
+`ViolinMIDI --selftest` prüft ohne Fenster die Erkennung, Presets und Einstellungsdatei mit den
+Instrumenten-Profilen, das Speichern des Einmessens, das Layout aller Fenster-Varianten
+(`--layout-check` allein) und den virtuellen MIDI-Port.
 
 Jeder Push auf `main` baut die App bei GitHub (`.github/workflows/build.yml`) und lässt alle
 Tests laufen. Eine neue Version entsteht so:
@@ -342,7 +515,7 @@ und der Update-Knopf findet sie. Eine schon veröffentlichte Nummer wird nie üb
 | `core/` | Tonhöhenerkennung und Notenlogik, reines C++ ohne Abhängigkeiten |
 | `app/` | Fenster, Audio-Eingang, MIDI-Ausgang und Updater (JUCE) |
 | `tests/` | Automatische Tests mit künstlichen Geigensignalen |
-| `tools/` | `violinmidi_wav` zum Prüfen von Aufnahmen |
+| `tools/` | `violinmidi_wav` zum Prüfen von Aufnahmen, `violinmidi_harmonize` für den Audio-Harmonizer, `violinmidi_calibrate` für Diagnose-Ordner des Einmessens |
 | `assets/` | Das Emblem (`Emblem.png`, freigestellt aus dem Logo) und das App-Icon, erzeugt mit `ViolinMIDI --render-icon assets/AppIcon.png` |
 
 ## Erweitern
@@ -354,15 +527,18 @@ Die App ist so aufgebaut, dass Neues an genau einer Stelle dazukommt:
 | Name, Farben, Logo ändern | `app/Brand.h`, `app/Brand.cpp`, `assets/Emblem.png` (Anzeigename für macOS zusätzlich `VIOLINMIDI_DISPLAY_NAME` in `app/CMakeLists.txt`) |
 | Aussehen aller Standard-Bedienelemente | `app/Theme.cpp`; Schalter mit grün/rot: `setSwitchStyle()` in `app/Theme.h` |
 | Start-Animation, „Über VioLogic“ | `app/SplashOverlay.cpp`, `app/AboutPanel.cpp` |
-| Neue Einstellung, die gespeichert wird | eine Zeile in der Tabelle in `app/SettingsFields.cpp`; sie landet damit in der Einstellungsdatei und in den Presets |
+| Neue Einstellung, die gespeichert wird | eine Zeile in der Tabelle in `core/SettingsText.cpp`; sie landet damit in der Einstellungsdatei, in den Presets und im Text der Diagnose-Ordner. Ihr Geltungsbereich (`Scope`) sagt, ob ein Preset sie mitbringt (`preset`), ob sie zum Instrumenten-Profil gehört (`profile`, dazu `core/Profiles.h`) oder zur Verkabelung (`wiring`, wie „Nur Harmoniestimmen“) |
 | Kamera: was die Körperpunkte bedeuten | `app/CameraLogic.cpp` (Schnecken-Pad und Gesten, ohne JUCE, getestet in `tests/test_camera.h`); das Bild und die Punkte kommen aus `app/CameraTracker_mac.mm`, das Fadenkreuz ist `app/PadHud.cpp` |
 | Klang der Audio-Harmonie | `core/Harmonizer.cpp`, die Kurven `core/Curve.h` und ihr Editor `app/CurveEditor.cpp`; ausprobieren ohne App mit `violinmidi_harmonize` |
 | Harmoniearten, Diatonisch/Chromatisch | `core/Scale.h` (Voicings als Abstände, getestet in `tests/test_v2.h`) |
-| Neues Bedienelement im Fenster | im Konstruktor von `app/MainComponent.cpp` anlegen und mit `addItem()` in eine Spalte setzen; das Layout ergibt sich |
+| Neues Bedienelement im Fenster | im Konstruktor von `app/MainComponent.cpp` anlegen und mit `addItem()` in eine Spalte setzen; das Layout ergibt sich, auch im Vollbild (`app/WindowLayout.cpp`). Alle sechs Spalten haben schon fünf Einträge: Neues kommt in ein Fenster oder einen „…“-Aufruf. `ViolinMIDI --layout-check` prüft jede Variante |
 | Regler per MIDI steuerbar machen | ein Eintrag in `app/Params.cpp`; er erscheint von selbst in der Mapping-Tabelle |
 | Neue Live-Anzeige | `app/Widgets.cpp`, gefüttert aus `MainComponent::timerCallback()` |
 | Andere Erkennung | `core/PitchDetector.cpp`, `core/NoteTracker.cpp` (ohne JUCE, Tests in `tests/`) |
 | Was aus den erkannten Noten gesendet wird (Tonart, Harmonie, Freeze, MPE) | `core/OutputStage.cpp`; die Regeln stehen oben in `core/OutputStage.h` |
+| Externe Chords: Akkorderkennung, Skalen, Modi | `core/Chord.cpp` und `core/ChordTracker.cpp` (Tests `tests/test_chord.h`, `tests/test_chordstage.h`); der MIDI-Eingang `app/ChordInput.cpp`, das Fenster `app/ChordPanel.cpp` |
+| Einmessen: Schritte, Auswertung, Bericht | `core/Calibration*.cpp` (Tests `tests/test_calibration.h`); der Ablauf `app/CalibrationSession.cpp`, das Fenster `app/CalibrationWizard.cpp` |
+| Statuszeile | `MainComponent::updateStatus()`; Reihenfolge: Audio-Eingang, Harmonizer-Ausgang, MIDI-Ausgang, Akkord-Eingang, „Einmessen läuft“, Hinweise, Update |
 
 Regeln, damit es schnell und sicher bleibt:
 
@@ -370,8 +546,14 @@ Regeln, damit es schnell und sicher bleibt:
   anlegen, nichts sperren, nicht warten. Die Erkennung braucht derzeit etwa 3 % eines
   Prozessorkerns.
 - Anzeigen zeichnen sich nur neu, wenn sich etwas geändert hat (30 Bilder pro Sekunde).
-- Bestehende Einstellungs-Schlüssel nie umbenennen: Alle Versionen lesen dieselbe Datei. Ändert
-  sich die Bedeutung eines Werts, `kSchema` erhöhen und in `migrate()` umrechnen.
+- Bestehende Einstellungs-Schlüssel nie umbenennen: Alle Versionen lesen dieselbe Datei.
+- `kSchema` (in `app/SettingsStore.h`) bleibt bei 3. Ältere Versionen schreiben beim Speichern
+  wieder ihr Schema zurück; ein höheres würde deshalb nach jedem Besuch in 2.0 noch einmal
+  umgerechnet. Ändert sich die Bedeutung eines Werts, erkennt man alte Daten stattdessen daran,
+  dass ein Schlüssel fehlt, den erst die neue Version schreibt, und rechnet in `core/SettingsText.cpp`
+  um, mit Test (Beispiel: `migrateHold()` an `harmonySource` für „Ton halten“).
+- `harmonySource` wird mit dem Preset gespeichert: Ein Preset aus 2.0 lädt deshalb mit „Feste
+  Tonart“. Das ist gewollt; wer mit externen Chords spielt, speichert seine Presets einmal neu.
 - Das Repository hieß bis 2.0 `ViolinMIDI` und heißt jetzt `VioLogic`. Ältere Versionen fragen noch
   unter dem alten Namen nach Updates, GitHub leitet sie weiter. Deshalb unter diesem Konto nie wieder
   ein Repository `ViolinMIDI` anlegen, sonst finden sie keine Updates mehr.
