@@ -161,7 +161,7 @@ Expression-Pedale, deshalb können sich Regler anderer Geräte mitbewegen.
 | **MIDI-Kanal** | Kanal 1 bis 16, oder MPE: jede Note auf einem eigenen Kanal (2 bis 16) mit ±48 Halbtönen Pitch Bend, Dynamik zusätzlich als Channel Pressure. Der Harmonie-Kanal bleibt dabei ein gewöhnlicher Kanal. |
 | **Alle Noten aus** | Beendet alle Noten, auch eingefrorene, und stellt Pitch Bend und Controller zurück. |
 | **Einmessen …** | Oben im Fenster: das automatische Einmessen, siehe unten. |
-| **Vollbild** | Das grüne Fenster-Symbol oben links oder Ctrl + Cmd + F; ESC beendet es. Siehe [Vollbild](#vollbild). |
+| **Vollbild** | Der Knopf ganz rechts oben oder Ctrl + Cmd + F; ESC beendet es. Siehe [Vollbild](#vollbild). |
 
 Die Einstellungen werden gespeichert, aber nicht pro MainStage-Patch. Der Modus lässt sich
 mit den Tasten 1, 2 und 3 umschalten, solange das VioLogic-Fenster vorne ist. Jedes
@@ -181,14 +181,14 @@ der Note („Harmonie Am7: …“).
 
 ### Vollbild
 
-Das grüne Fenster-Symbol oben links (das Vollbild von macOS) oder Ctrl + Cmd + F schalten den
-Vollbildmodus ein, ESC beendet ihn. Alles wird größer, die Grafik bekommt den zusätzlichen Platz. Läuft die
+Der Knopf ganz rechts oben oder Ctrl + Cmd + F schalten den Vollbildmodus ein, ESC beendet ihn.
+Das Fenster füllt dann den Bildschirm zwischen Menüleiste und Dock, alles wird größer, die Grafik bekommt den zusätzlichen Platz. Läuft die
 Kamera oder ist ihr Fenster offen, sitzt die Kamera-Steuerung rechts im Fenster statt in einem
 eigenen; „Kamera …“ zeigt und verbirgt sie dort, ohne die Kamera auszuschalten. Ist der
 Bildschirm dafür zu schmal, stehen die Regler in zwei Hälften mit einem Umschalter darüber.
 Nach dem Vollbild kommt das Kamera-Fenster nur wieder, wenn es vorher offen war. Die App startet
-immer im Fenster. Das Vollbild ist ein eigener Space von macOS: MainStage erreicht man mit Ctrl + Pfeiltaste oder
-Cmd + Tab.
+immer im Fenster. Das Vollbild ist kein eigener Space von macOS (dessen Vollbildmodus nimmt VioLogic
+nicht): MainStage erreicht man wie gewohnt mit Cmd + Tab.
 
 ### Steuerung per MIDI
 

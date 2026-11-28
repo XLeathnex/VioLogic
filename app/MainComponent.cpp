@@ -34,6 +34,7 @@ namespace
     constexpr int kColumnsBand = 20 + kTitleHeight + kTitleGap + kItemsPerColumn * (kNameHeight + kNameGap + kControlHeight + kItemGap);
     static_assert (kColumnsBand == layout::kColumnsBand, "the columns band of the window plan");
     static_assert (kHeaderHeight + layout::kDisplayHeight + kColumnsBand + kStatusHeight == kHeight, "the window is header, display, columns and status line");
+    constexpr int kFullscreenButtonSize = 30;
     constexpr int kPageSwitchTop = 8, kPageSwitchWidth = 360, kPageSwitchHeight = 24;   // paged columns (fullscreen with the dock)
     constexpr int kPagedTitleTop = 40;
     static_assert (kPagedTitleTop + kTitleHeight + kTitleGap + kItemsPerColumn * (kNameHeight + kNameGap + kControlHeight + kItemGap) == layout::kPagedColumnsBand,
@@ -217,6 +218,11 @@ MainComponent::MainComponent (const Options& o) : options (o)
     cameraButton.setWantsKeyboardFocus (false);
     cameraButton.onClick = [this] { showCamera(); };
     addAndMakeVisible (cameraButton);
+
+    // 2.1: fullscreen. The icon and the tooltip follow the state (setPlan).
+    fullscreenButton.setWantsKeyboardFocus (false);
+    fullscreenButton.onClick = [this] { setFullscreen (! plan.fullscreen); };
+    addAndMakeVisible (fullscreenButton);
 
     cameraSettings = CameraSettings::fromJson (settings.cameraJson);
 
@@ -3260,6 +3266,8 @@ void MainComponent::layoutHeader (juce::Rectangle<int> header)
 {
     auto headerRow = header.withSizeKeepingCentre (header.getWidth() - 2 * kMargin, PresetBar::kHeight);
     headerRow.removeFromLeft (kBrandWidth + 16);   // the emblem and the word mark, painted
+    fullscreenButton.setBounds (headerRow.removeFromRight (kFullscreenButtonSize));
+    headerRow.removeFromRight (8);
     cameraButton.setBounds (headerRow.removeFromRight (108));
     headerRow.removeFromRight (8);
     audioButton.setBounds (headerRow.removeFromRight (176));
@@ -3414,6 +3422,12 @@ void MainComponent::setPlan (const layout::Plan& p)
                                 "Der Punkt zeigt, ob sie an (gr\xc3\xbcn) oder aus (rot) ist. ")
                              + (plan.fullscreen ? U ("Ein Klick zeigt oder verbirgt sie rechts im Fenster.")
                                                 : U ("Ein Klick \xc3\xb6" "ffnet das Kamera-Fenster.")));
+
+    fullscreenButton.setIcon (plan.fullscreen ? IconButton::Icon::exitFullscreen : IconButton::Icon::enterFullscreen);
+    fullscreenButton.setTooltip (plan.fullscreen
+        ? U ("Beendet den Vollbildmodus (ESC oder Ctrl + Cmd + F).")
+        : U ("Schaltet die Tracking- und Analyse-Ansicht f\xc3\xbcr maximale \xc3\x9c" "bersicht auf der B\xc3\xbchne in den Vollbildmodus "
+             "(Shortcut: Ctrl + Cmd + F, Beenden mit ESC)."));
 }
 
 void MainComponent::setFullscreen (bool on)
@@ -3421,20 +3435,34 @@ void MainComponent::setFullscreen (bool on)
     if (on == plan.fullscreen)
         return;
 
-    auto* window = findParentComponentOfClass<juce::ResizableWindow>();
+    // 2.1.1: the window itself covers the screen (title bar kept, no fullscreen space of macOS).
+    // macOS's own fullscreen left the window at its size on a black screen, taking no clicks.
     auto* root = dynamic_cast<WindowRoot*> (getParentComponent());
+    auto* window = findParentComponentOfClass<juce::DocumentWindow>();
+    if (root == nullptr || window == nullptr)
+        return;
 
-    // A fullscreen that is only pretended (--fullscreen-size, Linux screenshots) ends at the window's size.
-    if (! on && root != nullptr && (window == nullptr || ! window->isFullScreen()))
+    if (on)
+    {
+        const auto* screen = juce::Desktop::getInstance().getDisplays().getDisplayForRect (window->getScreenBounds());
+        if (screen == nullptr)
+            return;
+        auto area = screen->userBounds.getSmallestIntegerContainer();   // below the menu bar, beside the Dock
+        if (auto* peer = window->getPeer())
+            if (const auto frame = peer->getFrameSizeIfPresent())
+                area = (*frame).subtractedFrom (area);   // the native title bar stays visible
+        windowPosBeforeFullscreen = window->getPosition();
+        hasWindowPosBeforeFullscreen = true;
+        root->setForcedFullscreen (true);   // first, so the window does not take this as its own place
+        window->setBounds (area);
+    }
+    else
     {
         root->setForcedFullscreen (false);
-        if (auto* document = dynamic_cast<juce::DocumentWindow*> (window))
-            document->setContentComponentSize (kWidth, kHeight);
-        return;
+        window->setContentComponentSize (kWidth, kHeight);
+        if (hasWindowPosBeforeFullscreen)
+            window->setTopLeftPosition (windowPosBeforeFullscreen);
     }
-
-    if (window != nullptr && window->isFullScreen() != on)
-        window->setFullScreen (on);   // WindowRoot::resized() follows the real change
 }
 
 bool MainComponent::isFullscreenKey (const juce::KeyPress& key)

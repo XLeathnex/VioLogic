@@ -353,6 +353,8 @@ private:
     bool  fullscreenNow = false;     // prepareFullscreen's state
     bool  dockWanted = false;        // fullscreen: the camera panel is docked at the right
     bool  cameraBackToWindow = false;   // the camera window was open when fullscreen began: it opens again after
+    juce::Point<int> windowPosBeforeFullscreen;   // the window's place before our fullscreen (2.1.1)
+    bool hasWindowPosBeforeFullscreen = false;
     juce::Point<int> cameraWindowPos;   // where the camera window was last (this session)
     bool  hasCameraWindowPos = false;
     float cameraMix = 1.0f;          // 0..1 from an axis of the pad, for the target "Harmonie-Mix"
@@ -377,6 +379,7 @@ private:
     juce::Component::SafePointer<TrackingPanel> trackingPanel;      // the open tracking filter callout, if any
 
     LiveDisplay display;
+    IconButton fullscreenButton;     // header right (2.1)
     PadHud padHud;                   // over the display while the pad moves values
     FreezeBadge freezeBadge;         // over the display while the harmony is frozen (2.1)
     juce::TextButton masterButton;   // these three sit on the display, under the note
