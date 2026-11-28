@@ -242,6 +242,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
                         12);
         }
     }
+    camera.setBowCueSink (&host.bowCueSlot());   // the bow hand's windows go straight to the audio thread (2.1)
     camera.onFrame = [this] (const juce::Image& preview, const cam::Pose& pose) { cameraFrame (preview, pose); };
     camera.onStateChanged = [this] { cameraStateChanged(); };
     padHud.setAxisNames (padTargetName (cameraSettings.xTarget), padTargetName (cameraSettings.yTarget));
@@ -1751,6 +1752,15 @@ vm::Settings MainComponent::hostSettings() const
 {
     auto e = settings.engine;
 
+    // 2.1: the chord keyboard is the keyboardist's rig (app-wide, not in presets)
+    e.chordSplit = settings.chordSplit;
+    e.chordWholeKeyboard = settings.chordWholeKeyboard;
+    e.chordLatch = settings.chordLatch;
+
+    // 2.1: the bow hand announces changes of bow while the camera runs
+    e.bowAssist = cameraSettings.enabled && cameraSettings.bowOn;
+    e.bowCueDipDb = cameraSettings.bowDipDb;
+
     // "Harmonie-Mix" from the camera: an axis of the pad fades the harmony
     // between half as loud (0 %) and the level that is set (100 %).
     if (cameraSettings.enabled && (cameraSettings.xTarget == CameraSettings::targetHarmonyMix
@@ -2189,7 +2199,7 @@ AudioHost::Meters MainComponent::demoMeters()
     const auto& e = settings.engine;
     if (step.note < 0 || ! e.enabled)
     {
-        m.levelDb = -80.0f;
+        m.levelDb = m.levelMinDb = m.levelMaxDb = -80.0f;
         return m;
     }
 
@@ -2202,6 +2212,8 @@ AudioHost::Meters MainComponent::demoMeters()
     m.voiced = m.active = true;
     m.clarity = 0.97f;
     m.levelDb = (float) (-24.0 + 4.0 * std::sin (demoTime * 1.3));
+    m.levelMinDb = m.levelDb - 1.5f;   // the band of the levels between two frames
+    m.levelMaxDb = m.levelDb + 1.0f;
     m.midiMessages = ++demoMessages;
 
     if (e.triad)
@@ -2221,7 +2233,9 @@ void MainComponent::timerCallback()
     if (auto* root = dynamic_cast<WindowRoot*> (getParentComponent()); root != nullptr && root->isFullScreenNow() != plan.fullscreen)
         root->resized();
 
-    const auto m = options.demo ? demoMeters() : host.takeMeters();
+    // Exactly one snapshot per tick: taking it resets the peak and the level band, so every part
+    // that needs the meters gets them from here (critique 2.6).
+    const AudioHost::Meters m = options.demo ? demoMeters() : host.takeMeters();
     const auto& e = settings.engine;
 
     // digital silence for a while usually means a missing permission or the wrong input
@@ -2233,6 +2247,8 @@ void MainComponent::timerCallback()
     f.pitch = m.pitch;
     f.outputPitch = m.active ? m.outputPitch : m.pitch;
     f.levelDb = m.running ? m.levelDb : -120.0f;
+    f.levelMinDb = m.running ? m.levelMinDb : -120.0f;   // the band: dips and peaks between two frames (2.1)
+    f.levelMaxDb = m.running ? m.levelMaxDb : -120.0f;
     f.note = m.note;
     f.active = m.active && e.enabled;
     f.held = m.held;
