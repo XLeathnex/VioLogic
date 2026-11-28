@@ -19,6 +19,8 @@
 #include "PadHud.h"
 #include "PresetBar.h"
 #include "PresetStore.h"
+#include "ProfileBar.h"
+#include "ProfileStore.h"
 #include "SettingsStore.h"
 #include "SplashOverlay.h"
 #include "TrackingPanel.h"
@@ -28,6 +30,7 @@
 #include "WindowLayout.h"
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 class CameraPanel;
@@ -231,6 +234,19 @@ private:
     AudioHost::Meters demoMeters();
     void updateStatus (const AudioHost::Meters&);
 
+    // --- 2.1: instrument profiles (the detection values of one violin; presets leave them alone)
+    void applyProfileValues (const vm::ProfileValues&);   // engine, camera dead zone, controls, open windows; saves
+    void selectProfile (int id);       // nothing while calibrating or when it is already the active one
+    void stepProfile (int delta);      // MIDI triggers, with a notice
+    void createProfile (const juce::String& name, bool factoryValues);
+    void renameProfile (int id, const juce::String& name);
+    void removeProfile (int id);
+    void adoptOutsideValues();         // the values another version wrote into the plain keys
+    void refreshProfileBar();
+    /** A line in the status line for a while (after the problems, before the update text). Asked
+        for during the start animation, it counts from the animation's end. */
+    void showNotice (const juce::String& text, int seconds = 6);
+
     juce::ApplicationProperties appProperties;
     std::unique_ptr<juce::PropertiesFile> ownSettingsFile;   // Options::settingsFolder (layout checks); else appProperties
     std::unique_ptr<SettingsStore> store;
@@ -272,6 +288,11 @@ private:
     juce::TextButton freezeSoloButton, freezeHarmonyButton;
 
     // input
+    ProfileStore profiles;           // the instrument profiles (2.1), stored in the settings file
+    ProfileBar profileBar;
+    juce::Label profileName;
+    std::optional<vm::ProfileValues> outsideValues;   // what another version left in the plain keys (the profile won)
+    juce::String outsideVersion;
     LevelMeter levelMeter;
     juce::Label meterName, meterValue, gainName, gainValue, gateName, gateValue, gateOffName, gateOffValue;
     juce::Slider gainSlider, gateSlider, gateOffSlider;
@@ -315,6 +336,11 @@ private:
     juce::TextButton settingsButton, updateButton, panicButton;
     juce::String statusText;
     bool statusIsProblem = false;
+    juce::String noticeText;         // showNotice(): shown until noticeUntil (ms counter), 0 = not yet started
+    juce::uint32 noticeUntil = 0;
+    int noticeSeconds = 0;
+    bool splashDone = false;         // the start animation has ended
+    bool calibrating = false;        // the calibration wizard is open: no profile changes (2.1)
 
     std::vector<Column> columns;
     layout::Plan plan;               // the window, or fullscreen (2.1, WindowRoot)

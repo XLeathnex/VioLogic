@@ -74,10 +74,22 @@ namespace
     }
 
     /** The settings a preset holds, as text: two of these compare equal exactly
-        when a preset would not change anything. */
+        when a preset would not change anything (2.1: without the instrument profile and the
+        wiring, which a preset load leaves alone). */
     juce::String image (const vm::Settings& e)
     {
-        return juce::JSON::toString (fields::toVar (e), true);
+        return juce::JSON::toString (fields::toVar (e, fields::Part::presetImage), true);
+    }
+
+    juce::String quoted (const juce::String& text)
+    {
+        return U ("\xe2\x80\x9e") + text + U ("\xe2\x80\x9c");
+    }
+
+    /** " Gehoert zum Instrumenten-Profil." after the tooltip of a profile value. */
+    juce::String profileTip (const juce::String& tip)
+    {
+        return tip + U (" Geh\xc3\xb6rt zum Instrumenten-Profil.");
     }
 
     struct Described { int index; const char* name; const char* description; };
@@ -160,8 +172,10 @@ MainComponent::MainComponent (const Options& o) : options (o)
     presetBar->currentSettings = [this] { return settings.engine; };
     presetBar->onLoad = [this] (const vm::Settings& loaded)
     {
-        settings.engine = loaded;
-        presetImage = image (loaded);
+        auto next = loaded;
+        vm::keepProfile (next, settings.engine);   // presets do not change the instrument profile or the wiring (2.1)
+        settings.engine = next;
+        presetImage = image (next);
         applySettingsToControls();
     };
     presetBar->onSlotChanged = [this] (int slot)
@@ -188,6 +202,34 @@ MainComponent::MainComponent (const Options& o) : options (o)
     addAndMakeVisible (cameraButton);
 
     cameraSettings = CameraSettings::fromJson (settings.cameraJson);
+
+    // --- instrument profiles (2.1): the active one's values replace the plain keys; a first start
+    // makes one from them. Another version that changed the plain keys is told, the profile wins.
+    {
+        float zone = cameraSettings.pad.deadZone;
+        const auto opened = profiles.open (settings.profilesJson, settings.engine, zone,
+                                           settings.lastVersion, JUCE_APPLICATION_VERSION_STRING);
+        cameraSettings.pad.deadZone = zone;
+        settings.cameraJson = cameraSettings.toJson();
+        if (profiles.unreadableText.isNotEmpty())
+            settings.profilesUnreadable = profiles.unreadableText;
+
+        if (opened.outside.has_value())
+        {
+            outsideValues = opened.outside;
+            outsideVersion = opened.outsideVersion;
+            auto labels = opened.outsideLabels;
+            const bool more = labels.size() > 3;
+            labels.removeRange (3, labels.size());
+            const auto* active = profiles.list.activeProfile();
+            showNotice (U ("Erkennungswerte aus Version ") + outsideVersion + U (" nicht \xc3\xbc" "bernommen (")
+                            + labels.joinIntoString (", ") + (more ? U (" \xe2\x80\xa6") : juce::String())
+                            + U ("): Es gilt das Instrumenten-Profil ")
+                            + quoted (active != nullptr ? juce::String::fromUTF8 (active->name.c_str()) : juce::String())
+                            + U (". \xc3\x9c" "bernehmen: \xe2\x80\x9e\xe2\x80\xa6\xe2\x80\x9c neben dem Profil."),
+                        12);
+        }
+    }
     camera.onFrame = [this] (const juce::Image& preview, const cam::Pose& pose) { cameraFrame (preview, pose); };
     camera.onStateChanged = [this] { cameraStateChanged(); };
     padHud.setAxisNames (padTargetName (cameraSettings.xTarget), padTargetName (cameraSettings.yTarget));
@@ -208,6 +250,16 @@ MainComponent::MainComponent (const Options& o) : options (o)
 
     // --- input
     addColumn ("Eingang");
+    setupName (profileName, "Instrument");
+    profileBar.onSelect = [this] (int id) { selectProfile (id); };
+    profileBar.onCreate = [this] (const juce::String& name, bool factory) { createProfile (name, factory); };
+    profileBar.onRename = [this] (int id, const juce::String& name) { renameProfile (id, name); };
+    profileBar.onRemove = [this] (int id) { removeProfile (id); };
+    profileBar.onAdopt = [this] { adoptOutsideValues(); };
+    addAndMakeVisible (profileBar);
+    addItem (profileName, profileBar);
+    refreshProfileBar();
+
     setupName (meterName, "Pegel");
     setupValue (meterValue);
     levelMeter.setTooltip (U ("Der Pegel der Geige: silbern unter der In-Schwelle, rot dar\xc3\xbc" "ber, gelb bei \xc3\x9c" "bersteuerung. "
@@ -219,23 +271,23 @@ MainComponent::MainComponent (const Options& o) : options (o)
     setupValue (gainValue);
     setupSlider (gainSlider, -12.0, 36.0, 0.5);
     gainSlider.setDoubleClickReturnValue (true, 0.0);
-    gainSlider.setTooltip (U ("Bei kr\xc3\xa4" "ftigem Spiel soll der Pegel weit nach rechts gehen, ohne gelb zu werden (gelb hei\xc3\x9f" "t \xc3\xbc" "bersteuert). "
-                              "Rot hei\xc3\x9f" "t: \xc3\xbc" "ber der In-Schwelle, ein Ton kann beginnen. Doppelklick: 0 dB."));
+    gainSlider.setTooltip (profileTip (U ("Bei kr\xc3\xa4" "ftigem Spiel soll der Pegel weit nach rechts gehen, ohne gelb zu werden (gelb hei\xc3\x9f" "t \xc3\xbc" "bersteuert). "
+                                          "Rot hei\xc3\x9f" "t: \xc3\xbc" "ber der In-Schwelle, ein Ton kann beginnen. Doppelklick: 0 dB.")));
     addItem (gainName, gainSlider, &gainValue);
 
     setupName (gateName, "In-Schwelle");
     setupValue (gateValue);
     setupSlider (gateSlider, -70.0, -20.0, 0.5);
     gateSlider.setDoubleClickReturnValue (true, -45.0);
-    gateSlider.setTooltip (U ("Einschalt-Schwelle (In): Ab dieser Lautst\xc3\xa4rke wird ein neuer Ton ausgel\xc3\xb6st. H\xc3\xb6her stellen, um Nebenger\xc3\xa4usche und Saitenrascheln auszublenden."));
+    gateSlider.setTooltip (profileTip (U ("Einschalt-Schwelle (In): Ab dieser Lautst\xc3\xa4rke wird ein neuer Ton ausgel\xc3\xb6st. H\xc3\xb6her stellen, um Nebenger\xc3\xa4usche und Saitenrascheln auszublenden.")));
     addItem (gateName, gateSlider, &gateValue);
 
     setupName (gateOffName, "Out-Schwelle");
     setupValue (gateOffValue);
     setupSlider (gateOffSlider, -80.0, -20.0, 0.5);
     gateOffSlider.setDoubleClickReturnValue (true, -51.0);
-    gateOffSlider.setTooltip (U ("Ausschalt-Schwelle (Out): Erst wenn der Ton unter diesen Wert abf\xc3\xa4llt, wird er beendet. "
-                                 "Ein niedrigerer Wert als die In-Schwelle verhindert abgehackte T\xc3\xb6ne beim leisen Streichen. Sie kann nie \xc3\xbc" "ber der In-Schwelle liegen."));
+    gateOffSlider.setTooltip (profileTip (U ("Ausschalt-Schwelle (Out): Erst wenn der Ton unter diesen Wert abf\xc3\xa4llt, wird er beendet. "
+                                             "Ein niedrigerer Wert als die In-Schwelle verhindert abgehackte T\xc3\xb6ne beim leisen Streichen. Sie kann nie \xc3\xbc" "ber der In-Schwelle liegen.")));
     addItem (gateOffName, gateOffSlider, &gateOffValue);
 
     // --- detection
@@ -257,7 +309,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
         if (n == 55) item << U (" (4 Saiten)");
         lowestBox.addItem (item, n);
     }
-    setupBox (lowestBox, U ("T\xc3\xb6ne darunter werden ignoriert. H\xc3\xb6her gesetzt braucht die Erkennung weniger Rechenzeit."));
+    setupBox (lowestBox, profileTip (U ("T\xc3\xb6ne darunter werden ignoriert. H\xc3\xb6her gesetzt braucht die Erkennung weniger Rechenzeit.")));
     addItem (lowestName, lowestBox);
 
     setupName (tuningName, "Kammerton");
@@ -269,8 +321,8 @@ MainComponent::MainComponent (const Options& o) : options (o)
     addItem (tuningName, tuningSlider, &tuningValue);
 
     setupName (octaveName, "Tracking-Filter");
-    octaveButton.setTooltip (U ("Schutz gegen falsche T\xc3\xb6ne: Anstreich-Schutz und Oktavsprung-Sperre gegen Oktavfehler, der Sprungschutz gegen "
-                                "versehentlich angerissene Nachbarsaiten und die \xc3\x9c" "berbr\xc3\xbc" "ckung f\xc3\xbcr Bogenwechsel. Ein Klick \xc3\xb6" "ffnet die Einstellungen."));
+    octaveButton.setTooltip (profileTip (U ("Schutz gegen falsche T\xc3\xb6ne: Anstreich-Schutz und Oktavsprung-Sperre gegen Oktavfehler, der Sprungschutz gegen "
+                                            "versehentlich angerissene Nachbarsaiten und die \xc3\x9c" "berbr\xc3\xbc" "ckung f\xc3\xbcr Bogenwechsel. Ein Klick \xc3\xb6" "ffnet die Einstellungen.")));
     octaveButton.setWantsKeyboardFocus (false);
     octaveButton.onClick = [this] { showTrackingPanel(); };
     addAndMakeVisible (octaveButton);
@@ -475,6 +527,11 @@ MainComponent::MainComponent (const Options& o) : options (o)
                                 "\xe2\x80\x9e" "Einstellungen\xe2\x80\x9c w\xc3\xa4hlbar."));
     updateButton.onClick = [this]
     {
+        if (updates.isDownloading())
+        {
+            updates.cancel();   // "Abbrechen": the running version and its state stay (2.1)
+            return;
+        }
         const auto version = updates.availableUpdate();
         if (version.isNotEmpty())
             updates.switchTo (version);
@@ -544,7 +601,13 @@ MainComponent::MainComponent (const Options& o) : options (o)
     splash = std::make_unique<SplashOverlay>();
     splash->setFrames (brand::splashFrames(), brand::kSplashFramesPerSecond);
     splash->setStatusText (options.openAudio ? U ("Audio und MIDI werden gestartet \xe2\x80\xa6") : U ("Vorschau ohne Audio"));
-    splash->onFinished = [this] { splash = nullptr; };
+    splash->onFinished = [this]
+    {
+        splash = nullptr;
+        splashDone = true;
+        if (noticeText.isNotEmpty() && noticeUntil == 0)   // a notice asked for meanwhile starts now
+            noticeUntil = juce::Time::getMillisecondCounter() + (juce::uint32) noticeSeconds * 1000u;
+    };
     if (options.openAudio)
         splash->onShown = [this] { initialiseAudio(); };
     addAndMakeVisible (*splash);
@@ -577,19 +640,18 @@ void MainComponent::initialiseAudio()
     deviceManager.addAudioCallback (&host);
     deviceManager.addChangeListener (this);
 
-    // A quiet look for a newer version. Nothing is installed without a click.
-    // Not while the notice of a version that failed to start is shown: the check would
-    // replace it at once and offer that version again (the settings window still checks).
-    if (options.notice.isEmpty())
-        updates.check();
-
     audioReady = true;
     if (splash != nullptr)
         splash->finish();
 
     // Only now has this version shown that it starts: with audio and MIDI open (a
-    // downloaded version that fails here falls back to the installed app).
+    // downloaded version that fails here falls back to the last one that worked).
+    // Then, in the background: a downloaded version that started well replaces the app in
+    // "Programme" (2.1), and a quiet look for a newer version (nothing is installed without a
+    // click; not while the notice of a version that failed to start is shown, the check would
+    // replace it at once and offer that version again).
     updater::startedSuccessfully();
+    updates.startUp (options.notice.isEmpty());
 }
 
 MainComponent::~MainComponent()
@@ -954,9 +1016,13 @@ void MainComponent::remoteControl (int paramIndex, bool isNote, int value)
         presetBar->step (1);
     else if (param.id == "presetPrevious")
         presetBar->step (-1);
+    else if (param.id == "profileNext")
+        stepProfile (1);
+    else if (param.id == "profilePrevious")
+        stepProfile (-1);
     else if (param.id == "panic")
         allNotesOff();
-    // The triggers of 2.1 (chordReset, padZero, padCentre, profileNext, profilePrevious) act once their parts are in.
+    // The triggers of 2.1 still to come (chordReset, padZero, padCentre) act once their parts are in.
 }
 
 bool MainComponent::keyPressed (const juce::KeyPress& key)
@@ -1221,25 +1287,128 @@ void MainComponent::useSmallBuffer()
     Key, harmony and MIDI settings stay as they are. */
 void MainComponent::applyLowestLatency()
 {
-    auto& e = settings.engine;
-    e.response = vm::Response::Fast;
-    e.bendMode = vm::BendMode::Continuous;
-    e.vibratoSmoothing = 0.0f;
-    e.dynamicsSmoothingMs = 0.0f;
-    // The two octave guards stay on: measured, switching them off saves nothing
-    // on a clean start and lets wrong first notes through. The attack guard only
-    // waits when the octave is in doubt, and then for a shorter time here.
-    e.octaveAttackGuard = true;
-    e.octaveAttackMs = 20.0f;
-    e.octaveSustainGuard = true;
-    e.octaveSustainMs = 11.0f;
-    e.jumpGuard = false;
-    e.overlapMs = 0.0f;
-    e.releaseMs = 0.0f;
-
+    // 2.1: the instrument profile (gain, thresholds, tracking filters, lowest note) stays.
+    vm::applyLowestLatency (settings.engine);
     settings.bufferChosen = false;   // the preset decides the buffer again
     useSmallBuffer();
     applySettingsToControls();
+
+    if (settings.engine.jumpGuard)
+        showNotice (U ("Lowest Latenz: Der Sprungschutz im Instrumenten-Profil bleibt an \xe2\x80\x93 weite Spr\xc3\xbcnge kommen bis zu ")
+                        + milliseconds (settings.engine.jumpLockMs) + U (" sp\xc3\xa4ter."),
+                    6);
+}
+
+//==============================================================================
+// Instrument profiles (2.1)
+
+void MainComponent::refreshProfileBar()
+{
+    profileBar.show (profiles.list, outsideValues.has_value(), outsideVersion);
+}
+
+void MainComponent::applyProfileValues (const vm::ProfileValues& values)
+{
+    const auto v = values;   // a copy: `values` may live in the list, which saving updates
+    v.applyTo (settings.engine);
+
+    if (std::abs (v.deadZone - cameraSettings.pad.deadZone) > 1.0e-4f)
+    {
+        auto next = cameraSettings;
+        next.pad.deadZone = v.deadZone;
+        applyCameraSettings (next);
+        if (cameraPanel != nullptr)
+            cameraPanel->setDeadZone (v.deadZone);   // its next change must not write the old one back
+    }
+
+    applySettingsToControls();   // engine, controls, an open tracking callout; saves
+}
+
+void MainComponent::selectProfile (int id)
+{
+    if (calibrating || id == profiles.list.activeId() || ! profiles.list.setActive (id))
+    {
+        refreshProfileBar();   // the box shows the active profile again
+        return;
+    }
+
+    profiles.markChanged();
+    if (const auto* active = profiles.list.activeProfile())
+        applyProfileValues (active->values);
+    refreshProfileBar();
+    store->flush();
+}
+
+void MainComponent::stepProfile (int delta)
+{
+    if (calibrating || profiles.list.all().size() < 2)
+        return;
+
+    selectProfile (profiles.list.step (profiles.list.activeId(), delta));
+    if (const auto* active = profiles.list.activeProfile())
+        showNotice (U ("Instrumenten-Profil: ") + juce::String::fromUTF8 (active->name.c_str()), 3);
+}
+
+void MainComponent::createProfile (const juce::String& name, bool factoryValues)
+{
+    if (calibrating)
+        return;
+
+    const auto values = factoryValues ? vm::ProfileValues() : vm::ProfileValues::of (settings.engine, cameraSettings.pad.deadZone);
+    const int id = profiles.list.add (ProfileStore::cleanName (name).toStdString(), values);
+    profiles.markChanged();
+    selectProfile (id);
+}
+
+void MainComponent::renameProfile (int id, const juce::String& name)
+{
+    if (profiles.list.rename (id, ProfileStore::cleanName (name).toStdString()))
+    {
+        profiles.markChanged();
+        saveSettings();
+        store->flush();
+    }
+    refreshProfileBar();
+}
+
+void MainComponent::removeProfile (int id)
+{
+    if (calibrating)
+        return;
+
+    if (profiles.list.remove (id) != 0)
+    {
+        profiles.markChanged();
+        if (const auto* active = profiles.list.activeProfile())
+            applyProfileValues (active->values);   // the next one, if the active one went
+        store->flush();
+    }
+    refreshProfileBar();
+}
+
+void MainComponent::adoptOutsideValues()
+{
+    if (! outsideValues.has_value() || calibrating)
+        return;
+
+    const auto values = *outsideValues;
+    outsideValues.reset();
+    applyProfileValues (values);
+    refreshProfileBar();
+    store->flush();
+
+    if (const auto* active = profiles.list.activeProfile())
+        showNotice (U ("Werte aus Version ") + outsideVersion + U (" ins Profil ")
+                        + quoted (juce::String::fromUTF8 (active->name.c_str())) + U (" \xc3\xbc" "bernommen."),
+                    6);
+}
+
+void MainComponent::showNotice (const juce::String& text, int seconds)
+{
+    noticeText = text;
+    noticeSeconds = juce::jmax (1, seconds);
+    // before the start animation has ended the time counts from its end (onFinished)
+    noticeUntil = splashDone ? juce::Time::getMillisecondCounter() + (juce::uint32) noticeSeconds * 1000u : 0;
 }
 
 //==============================================================================
@@ -1502,10 +1671,21 @@ void MainComponent::showCamera()
 void MainComponent::refreshUpdateButton()
 {
     const auto version = updates.availableUpdate();
-    const bool show = version.isNotEmpty();
-    updateButton.setEnabled (! updates.isBusy());
-    if (show)
+    const bool downloading = updates.isDownloading();
+    const bool show = downloading || version.isNotEmpty();
+    updateButton.setEnabled (downloading || ! updates.isBusy());
+    if (downloading)
+    {
+        updateButton.setButtonText ("Abbrechen");
+        updateButton.setTooltip (U ("Bricht den aktuellen Vorgang ab und stellt den zuletzt gespeicherten Zustand der aktuellen "
+                                    "Programmversion wieder her \xe2\x80\x93 ohne R\xc3\xbc" "ckfall auf \xc3\xa4ltere Versionen."));
+    }
+    else if (show)
+    {
         updateButton.setButtonText ("Update auf " + version);
+        updateButton.setTooltip (U ("L\xc3\xa4" "dt die neue Version und startet die App damit neu. Die bisherige Version bleibt unter "
+                                    "\xe2\x80\x9e" "Einstellungen\xe2\x80\x9c w\xc3\xa4hlbar."));
+    }
 
     if (updateButton.isVisible() != show)
     {
@@ -1673,9 +1853,17 @@ void MainComponent::updateStatus (const AudioHost::Meters& m)
     if (options.openAudio && ! audioReady)
         problem = false;
 
+    // a notice (2.1) for its time, after the problems and before the update text
+    if (noticeText.isNotEmpty() && noticeUntil != 0 && (juce::int32) (juce::Time::getMillisecondCounter() - noticeUntil) >= 0)
+        noticeText = {};
+
     if (! problem && audioReady == options.openAudio)
     {
-        if (update.isNotEmpty())
+        if (noticeText.isNotEmpty() && splashDone)
+        {
+            text = noticeText;
+        }
+        else if (update.isNotEmpty())
         {
             text = update;
         }
@@ -1879,7 +2067,12 @@ void MainComponent::launchCallout (std::unique_ptr<juce::Component> content, juc
 
 void MainComponent::saveSettings()
 {
-    store->save (forDisk());
+    // The active instrument profile always equals the profile part of what is written (2.1).
+    auto disk = forDisk();
+    if (profiles.list.updateActive (vm::ProfileValues::of (disk.engine, diskDeadZone())))
+        profiles.markChanged();
+    disk.profilesJson = settings.profilesJson = profiles.toJson();
+    store->save (disk);
 }
 
 AppSettings MainComponent::forDisk() const

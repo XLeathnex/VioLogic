@@ -67,12 +67,13 @@ SettingsPanel::SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateMan
     addChildComponent (selector);
     addChildComponent (mapping);
 
-    outputHint.setText (text ("Den Ausgang f\xc3\xbcr die Harmoniestimmen w\xc3\xa4hlst du im Fenster \xe2\x80\x9e"
-                              "Audio-Harmonizer\xe2\x80\x9c."), juce::dontSendNotification);
+    outputHint.setText (text ("Den Ausgang f\xc3\xbcr die Harmoniestimmen w\xc3\xa4hlst du\n"
+                              "im Fenster \xe2\x80\x9e" "Audio-Harmonizer\xe2\x80\x9c."), juce::dontSendNotification);
     outputHint.setFont (juce::Font (juce::FontOptions (12.5f)));
     outputHint.setColour (juce::Label::textColourId, kDim);
-    outputHint.setJustificationType (juce::Justification::centredLeft);
-    outputHint.setMinimumHorizontalScale (0.8f);
+    outputHint.setJustificationType (juce::Justification::topLeft);
+    outputHint.setBorderSize ({ 0, 0, 0, 0 });
+    outputHint.setMinimumHorizontalScale (1.0f);
     addChildComponent (outputHint);
 
     runningLabel.setJustificationType (juce::Justification::centredLeft);
@@ -325,8 +326,10 @@ void SettingsPanel::resized()
 /** The hint line sits right below the rows of the audio settings, which change with the device. */
 void SettingsPanel::placeOutputHint()
 {
-    const int top = juce::jmin (selector.getBottom() + 2, getHeight() - kMargin - 18);
-    outputHint.setBounds (kMargin, top, getWidth() - 2 * kMargin, 18);
+    // under the selector's controls (JUCE puts them at 35 % of its width, 60 % wide), in two lines
+    const int left = selector.getX() + selector.proportionOfWidth (0.35f);
+    const int top = juce::jmin (selector.getBottom() + 4, getHeight() - kMargin - 34);
+    outputHint.setBounds (left, top, selector.proportionOfWidth (0.6f), 34);
 }
 
 void SettingsPanel::childBoundsChanged (juce::Component* child)

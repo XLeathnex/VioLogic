@@ -5,6 +5,7 @@
 #include "PresetStore.h"
 #include "CameraSettings.h"
 #include "MidiRemote.h"
+#include "ProfileStore.h"
 #include "SettingsFields.h"
 #include "SettingsStore.h"
 
@@ -300,7 +301,13 @@ namespace
         }
 
         folder.deleteRecursively();
-        say (ok ? "storage: presets and settings file read back what was written" : "storage: FAILED");
+
+        // 2.1: the instrument profiles in the settings file (first start, round trip, a visit to 2.0 ...);
+        // they write only into a temporary folder of their own.
+        for (const auto& line : ProfileStore::selfTest())
+            expect (false, line.toRawUTF8());
+
+        say (ok ? "storage: presets, settings file and instrument profiles read back what was written" : "storage: FAILED");
         return ok;
     }
 }

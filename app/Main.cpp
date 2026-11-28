@@ -11,6 +11,7 @@
 #include "Updater.h"
 
 #include <cstdio>
+#include <cstdlib>   // std::_Exit
 
 namespace
 {
@@ -25,6 +26,20 @@ namespace
     {
         const int index = arguments.indexOf (option);
         return index >= 0 && index + 1 < arguments.size() ? arguments[index + 1] : juce::String();
+    }
+
+    /** The app this command runs from is the installed one. Written only when state.json says
+        otherwise, so a command that ends up changing nothing leaves the file as it was. */
+    void noteInstalledApp()
+    {
+        auto state = updater::readState();
+        const auto path = updater::runningBundle().getFullPathName();
+        if (state.installedPath != path || state.installedVersion != updater::runningVersion())
+        {
+            state.installedPath = path;
+            state.installedVersion = updater::runningVersion();
+            updater::writeState (state);
+        }
     }
 
     /** Commands for looking after downloaded versions without the window.
@@ -96,14 +111,29 @@ namespace
             auto result = updater::installZip (zip, {}, installed);
             if (result.wasOk() && arguments.contains ("--select"))
             {
-                // the app this command runs from is the installed one
-                auto state = updater::readState();
-                state.installedPath = updater::runningBundle().getFullPathName();
-                state.installedVersion = updater::runningVersion();
-                updater::writeState (state);
+                noteInstalledApp();   // the app this command runs from is the installed one
                 result = updater::select (installed);
             }
             say (result.wasOk() ? "installed " + installed : result.getErrorMessage());
+            return result.wasOk() ? 0 : 1;
+        }
+
+        if (arguments.contains ("--switch-to-zip"))
+        {
+            // "--switch-to-zip <zip> [--cancel-at <percent>]": the update button's job from a local
+            // file (update test). A cancel leaves state.json as it was, byte for byte.
+            const auto zip = juce::File::getCurrentWorkingDirectory().getChildFile (valueAfter (arguments, "--switch-to-zip"));
+            const double cancelAt = valueAfter (arguments, "--cancel-at").getDoubleValue() / 100.0;
+            noteInstalledApp();
+
+            updater::Release release;
+            release.downloadUrl = juce::URL (zip).toString (false);
+            release.size = zip.getSize();
+            const auto result = updater::prepareSwitch (release, [cancelAt] (double fraction)
+            {
+                return cancelAt <= 0.0 || fraction < cancelAt;   // fraction is -1 while unpacking
+            });
+            say (result.wasOk() ? "selected " + updater::readState().selected : result.getErrorMessage());
             return result.wasOk() ? 0 : 1;
         }
 
@@ -227,13 +257,28 @@ public:
             return;
         }
 
-        // "--write-version-to <file>": report which version came up, then leave.
+        // "--test-abort-start" (update test): a crash right after a downloaded copy came up.
+        if (arguments.contains ("--test-abort-start") && updater::runningDownloadedCopy())
+            std::_Exit (3);
+
+        // "--write-version-to <file>": report which version came up, then leave. A good start
+        // promotes a downloaded copy into "Programme" (2.1); here at once, there is no window.
         if (arguments.contains ("--write-version-to"))
         {
             const auto file = juce::File::getCurrentWorkingDirectory().getChildFile (valueAfter (arguments, "--write-version-to"));
-            const bool written = file.replaceWithText (updater::runningVersion() + "\n" + updater::runningBundle().getFullPathName() + "\n",
-                                                       false, false, "\n");
             updater::startedSuccessfully();
+            const auto promoted = updater::promoteIfDue();
+            const char* outcome = "notDue";
+            switch (promoted.outcome)
+            {
+                case updpolicy::Promotion::due:              outcome = promoted.done ? "due" : "failed"; break;
+                case updpolicy::Promotion::notDue:           outcome = "notDue"; break;
+                case updpolicy::Promotion::notWritable:      outcome = "notWritable"; break;
+                case updpolicy::Promotion::installedRunning: outcome = "installedRunning"; break;
+            }
+            const bool written = file.replaceWithText (updater::runningVersion() + "\n" + updater::runningBundle().getFullPathName() + "\n"
+                                                           + "promotion: " + outcome + "\n",
+                                                       false, false, "\n");
             quitWith (written ? 0 : 1);
             return;
         }
@@ -268,11 +313,11 @@ public:
 
     void shutdown() override
     {
-        // Quitting during the start animation is a good start too, not a failed one -
-        // but only for this version's own start: when quitting to switch to another
-        // version, the pending start is that one's and must stay until it reports.
+        // Quitting during the start animation is neither a good start nor a failed one (2.1:
+        // no promotion) - and only this version's own start counts: when quitting to switch to
+        // another version, the pending start is that one's and must stay until it reports.
         if (mainWindow != nullptr && updater::readState().pending == updater::runningVersion())
-            updater::startedSuccessfully();
+            updater::startEndedEarly();
 
        #if JUCE_MAC
         appMenu = nullptr;
