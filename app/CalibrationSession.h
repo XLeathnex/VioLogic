@@ -15,8 +15,14 @@
 
 #include "AudioHost.h"
 #include "Calibration.h"
+#include "CalibrationReport.h"
 
+#include <atomic>
 #include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
 #include <vector>
 
 /** The values "Auf alle Presets anwenden" replaced, per preset, for "Zuruecksetzen". */
@@ -166,12 +172,112 @@ public:
     void showDemo (Demo);
 
 private:
+    friend class CalibrationWizard;   // reads the state below that the public getters do not carry
+
+    class CaptureThread;
+
+    /** What the message thread wants recorded: a protocol index (-1 = nothing) and a serial that
+        changes with every request, so "Wiederholen" of the same take is a new request. */
+    struct Request { int take = -1; int serial = 0; };
+    /** A take the capture thread finished, for the message thread. */
+    struct Finished { int index = -1; int serial = 0; vm::calib::Take take; };
+
+    /** The session's 30 Hz poll; a member, so the session itself stays a plain class. */
+    struct Ticker final : public juce::Timer
+    {
+        std::function<void()> tick;
+        void timerCallback() override   { if (tick) tick(); }
+    };
+
+    // message thread
+    void poll();
+    void requestTake (int index);
+    void collectTakes();
+    void followFlow();
+    void dropCamera (int takeIndex);
+    void startAnalysis();
+    void analysisEnded();
+    void startExport();
+    void writeDecision (const std::string& decision);
+    void showValues (bool after);
+    void stopCapture();
+    void shutdown (bool discard);
+    void closeLater();
+    int  shownStep() const noexcept;   ///< the step on the page: the current take's, else the one reached
+    juce::String lastCalibrationJson (bool allPresets) const;
+    vm::calib::ExportInfo exportInfo() const;
+    void cannedResult();
+
+    // capture thread
+    void captureTick();
+    void handleBlock (const vm::calib::BlockStamp&, const float* samples, size_t count, bool firstOfBlock);
+    void beginTake (int index, int serial, bool afterRestart);
+    void finishTake();
+    float noiseFloorOf (const vm::calib::Take&) const;
+
     CalibrationHost& host;
     State current = State::intro;
     Mode chosenMode = Mode::normal;
     vm::calib::Instrument strings;
     std::vector<vm::calib::TakeId> takes;
     AudioHost::Meters lastMeters;
+
+    // --- message thread
+    Ticker ticker;
+    vm::calib::detail::TakeFlow flow;
+    std::vector<vm::calib::Take> recorded;             ///< per protocol index, once finished or skipped
+    std::vector<vm::calib::CameraSample> camera;
+    vm::Settings before;                               ///< what is saved, taken at start()
+    float deadZoneBefore = 0.06f;
+    bool  cameraAtStart = false;
+    double lastCameraSeen = -1.0;                      ///< ms counter of the last frame with the scroll, -1 never
+    bool  stringsChosen = false, started = false, calibrating = false, draftShown = false, afterShown = true;
+    bool  saved = false, keep = false, appliedToAll = false, demo = false, finished = false;
+    int   requestSerial = 0, serialCounter = 0;
+    PresetUndo undo;
+    juce::String lastCalibrationBefore, saveProblem;
+    vm::calib::Progress demoProgress;
+    std::shared_ptr<int> alive { std::make_shared<int> (0) };   // for closeLater()
+
+    // --- analysis and report
+    std::unique_ptr<vm::calib::Inputs> inputs;
+    std::unique_ptr<vm::calib::Result> analysed, finalResult;
+    vm::calib::Analyzer::Control control;
+    std::thread analysisThread, exportThread;
+    std::atomic<bool> analysisDone { false }, exportDone { false };
+    std::atomic<float> exportProgress { 0.0f };
+    vm::calib::ExportInfo info;
+    std::string exportPath, exportError;               // written by the export job before exportDone
+    bool exportFallback = false, exportStarted = false;
+    std::string decisionWanted = "pending", decisionWritten = "pending";
+
+    // --- capture: set before the thread starts, then the capture thread's own
+    AudioHost* audioHost = nullptr;
+    AudioHost::Capture* rings = nullptr;
+    uint32_t generation = 0;
+    std::atomic<double> liveRate { 0.0 };
+    std::unique_ptr<CaptureThread> captureThread;
+    vm::calib::LiveCounter counter;
+    vm::calib::Take recording;
+    bool   isRecording = false, professionalCapture = false;
+    int    recIndex = -1, recSerial = 0, activeSerial = 0;
+    double doneAt = -1.0;
+    long long expectedNext = -1;
+    uint32_t knownDevice = 0;
+    uint64_t lostAtStart = 0;
+    float  captureNoise = -120.0f;
+    std::vector<float> scratch, history;               // history: the last 200 ms, a ring for the preroll
+    size_t historyPos = 0, historyFill = 0;
+    std::vector<vm::Engine::TraceRow> hopScratch;
+
+    // --- shared between the capture thread and the message thread
+    mutable std::mutex lock;
+    Request request;                                   // guarded
+    std::vector<Finished> finishedTakes;               // guarded
+    vm::calib::Progress shownProgress;                 // guarded
+    int   progressSerial = -1;                         // guarded: the request shownProgress belongs to
+    float noiseFloor = -120.0f;                        // guarded: N0 from the quiet take
+    bool  deviceRestarted = false, gaps = false;       // guarded: hints for the current take
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CalibrationSession)
 };
