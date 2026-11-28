@@ -18,6 +18,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 using namespace brand;
 
@@ -204,8 +205,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
     addAndMakeVisible (audioButton);
 
     cameraButton.setButtonText (U ("Kamera \xe2\x80\xa6"));
-    cameraButton.setTooltip (U ("Kamera-Steuerung: Die Geigenschnecke steuert zwei Controller wie ein XY-Pad, Nicken und Kopfsch\xc3\xbctteln schalten Funktionen. "
-                                "Der Punkt zeigt, ob sie an (gr\xc3\xbcn) oder aus (rot) ist. Ein Klick \xc3\xb6" "ffnet das Kamera-Fenster."));
+    // (its tooltip follows the window or fullscreen: setPlan)
     cameraButton.setWantsKeyboardFocus (false);
     cameraButton.onClick = [this] { showCamera(); };
     addAndMakeVisible (cameraButton);
@@ -259,6 +259,18 @@ MainComponent::MainComponent (const Options& o) : options (o)
     };
     padHud.setInterceptsMouseClicks (false, false);
     addAndMakeVisible (padHud);
+    addChildComponent (freezeBadge);   // shown while the harmony is frozen
+
+    // keys in the camera's own window: N, M and fullscreen
+    cameraKeys.onKey = [this] (const juce::KeyPress& key)
+    {
+        if (isFullscreenKey (key))
+        {
+            setFullscreen (true);   // the panel moves into the dock with it
+            return true;
+        }
+        return cameraShortcut (key);
+    };
 
     setupLatch (masterButton, {}, U ("Hauptschalter der Tonh\xc3\xb6henerkennung: gr\xc3\xbcn an, rot aus. Aus beendet sofort alle Noten "
                                      "und sendet nichts mehr. Leertaste."));
@@ -1139,13 +1151,16 @@ void MainComponent::remoteControl (int paramIndex, bool isNote, int value)
         presetBar->step (-1);
     else if (param.id == "chordReset")
         host.requestChordReset();
+    else if (param.id == "padZero")
+        cameraZero (false);
+    else if (param.id == "padCentre")
+        cameraZero (true);
     else if (param.id == "profileNext")
         stepProfile (1);
     else if (param.id == "profilePrevious")
         stepProfile (-1);
     else if (param.id == "panic")
         allNotesOff();
-    // The triggers of 2.1 still to come (padZero, padCentre) act once their parts are in.
 }
 
 bool MainComponent::keyPressed (const juce::KeyPress& key)
@@ -1155,6 +1170,9 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
         setFullscreen (! plan.fullscreen);
         return true;
     }
+
+    if (cameraShortcut (key))
+        return true;
 
     // ESC: first ends the pipette of the docked camera panel, then fullscreen (critique 2.14)
     if (key.isKeyCode (juce::KeyPress::escapeKey))
@@ -2030,6 +2048,9 @@ void MainComponent::applyCameraSettings (const CameraSettings& next)
         pad.recalibrate();
         gestures.reset();
         cameraHasPicture = false;
+        bowChangesSeen = 0;                    // the bow tab counts from here
+        bowStrokesAtStart = bowStrokesNow;
+        camera.setTracking (trackingFor (cameraSettings));   // before the first frame
         cameraSettings.enabled = camera.start (cameraSettings.deviceName);   // false: see camera.error()
 
         // It did not start: the window's switch goes back to "Aus" next to the reason.
@@ -2045,8 +2066,72 @@ void MainComponent::applyCameraSettings (const CameraSettings& next)
 
     padHud.setAxisNames (padTargetName (cameraSettings.xTarget), padTargetName (cameraSettings.yTarget));
     setStatusDot (cameraButton, cameraSettings.enabled);
+    camera.setTracking (trackingFor (cameraSettings));   // marker and bow hand (2.1)
     host.setSettings (hostSettings());
     updateCameraStatus();
+}
+
+CameraTracker::Tracking MainComponent::trackingFor (const CameraSettings& c) const
+{
+    CameraTracker::Tracking t;
+    t.marker = c.pad.useMarker && c.marker.valid;
+    t.colour = c.marker;
+    t.tolerance = c.markerTolerance;
+    t.bow = c.bowOn;
+    t.bowSettings = c.bow;
+    t.bowSettings.violinRightHand = c.pad.rightHand;   // the bow is in the other hand
+    return t;
+}
+
+void MainComponent::cameraZero (bool centre)
+{
+    // the one place for the panel's two buttons, MIDI and the keys N / M
+    auto next = cameraSettings;
+    next.pad.anchor = centre ? cam::PadTracker::centre : cam::PadTracker::posture;
+    applyCameraSettings (next);   // stored; a camera that is off takes it at the next switch-on
+    pad.recalibrate();
+
+    if (cameraPanel != nullptr)
+    {
+        float x = 0.0f, y = 0.0f;
+        cameraPanel->setAnchor (next.pad.anchor, pad.handPoint (x, y));   // its copy, and the notice
+    }
+}
+
+bool MainComponent::cameraShortcut (const juce::KeyPress& key)
+{
+    // plain N and M only: Cmd-N, Cmd-M belong to macOS, Ctrl + Cmd + F is fullscreen
+    const auto mods = key.getModifiers();
+    if (mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown())
+        return false;
+
+    const auto c = juce::CharacterFunctions::toLowerCase (key.getTextCharacter());
+    if (c != 'n' && c != 'm')
+        return false;
+    cameraZero (c == 'm');
+    return true;
+}
+
+void MainComponent::cameraFlick (cam::PadTracker::Flick flick)
+{
+    if (flick == cam::PadTracker::Flick::none)
+        return;
+
+    auto& e = settings.engine;
+    if (! e.enabled || ! e.triad)
+    {
+        if (cameraPanel != nullptr)
+            cameraPanel->showEvent (e.enabled ? U ("Chord Freeze: die Harmonie ist aus") : U ("Chord Freeze: die Erkennung ist aus"), true);
+        return;
+    }
+
+    // up freezes, down releases (no toggle: a second flick up leaves it on)
+    const bool on = flick == cam::PadTracker::Flick::up;
+    e.freezeHarmony = on;
+    applySettingsToControls();
+    freezeBadge.setOn (on, true);   // a flash, so the player sees the camera did it
+    if (cameraPanel != nullptr)
+        cameraPanel->showEvent (on ? U ("Schnecke schnell hoch: Chord Freeze an") : U ("Schnecke schnell runter: Chord Freeze aus"), false);
 }
 
 void MainComponent::cameraStateChanged()
@@ -2073,7 +2158,9 @@ void MainComponent::updateCameraStatus()
         return;
 
     const auto error = camera.error();
-    if (error.isNotEmpty())
+    if (options.demo)
+        panel->setStatus (U ("Die Kamera l\xc3\xa4uft. Das Bild bleibt auf diesem Mac."), false);   // the made-up picture
+    else if (error.isNotEmpty())
         panel->setStatus (error, ! error.startsWith ("Warte"));
     else if (! cameraSettings.enabled)
         panel->setStatus (U ("Die Kamera ist aus."), false);
@@ -2117,6 +2204,8 @@ void MainComponent::cameraFrame (const juce::Image& preview, const cam::Pose& po
         sendPadValue (1, cameraSettings.yTarget, pad.valueY());
     }
     padHud.setState (pad.x(), pad.y(), pad.active());
+    cameraFlick (pad.takeFlick());   // 2.1: a quick jerk of the scroll (taken out of the pad values)
+    bowChangesSeen = pose.bow.changes;
 
     const auto gesture = gestures.update (pose, cameraSettings.gestures);
     if (gesture == cam::Gesture::Nod)         cameraAction (cameraSettings.nodAction);
@@ -2174,6 +2263,8 @@ void MainComponent::showCamera()
     cameraDialog = launch.launchAsync();
     if (hasCameraWindowPos && cameraDialog != nullptr)
         cameraDialog->setTopLeftPosition (cameraWindowPos);   // where it was before fullscreen
+    if (cameraDialog != nullptr)
+        cameraDialog->addKeyListener (&cameraKeys);
 
     // Closing the window ends the panel, as before - unless it is just moving.
     const juce::Component::SafePointer<juce::DialogWindow> closing (cameraDialog.getComponent());
@@ -2192,13 +2283,22 @@ CameraPanel& MainComponent::ensureCameraPanel()
         return *cameraPanel;
 
     juce::Component::SafePointer<MainComponent> safeThis (this);
-    cameraPanel = std::make_unique<CameraPanel> (cameraSettings, CameraTracker::availableCameras());
+    auto shown = cameraSettings;
+    if (options.cameraTab >= 0)   // --camera-tab: for looking at the layout
+        shown.tab = juce::jlimit (0, 3, std::exchange (options.cameraTab, -1));
+    cameraPanel = std::make_unique<CameraPanel> (shown, CameraTracker::availableCameras());
     cameraPanel->onChange = [safeThis] (const CameraSettings& next)
     {
         if (safeThis != nullptr)
             safeThis->applyCameraSettings (next);
     };
+    // The panel's two zero-point buttons have set the anchor already (through onChange).
     cameraPanel->onRecalibrate = [safeThis]
+    {
+        if (safeThis != nullptr)
+            safeThis->pad.recalibrate();
+    };
+    cameraPanel->onCentre = [safeThis]
     {
         if (safeThis != nullptr)
             safeThis->pad.recalibrate();
@@ -2245,7 +2345,6 @@ CameraPanel& MainComponent::ensureCameraPanel()
             demoPad.update (pose, cameraSettings.pad);
         }
         panel->showFrame (picture, pose, demoPad, cam::Gesture::Nod);
-        panel->setStatus (U ("Die Kamera l\xc3\xa4uft. Das Bild bleibt auf diesem Mac."), false);
         padHud.setAxisNames (padTargetName (cameraSettings.xTarget), padTargetName (cameraSettings.yTarget));
         padHud.setState (demoPad.x(), demoPad.y(), true);
     }
@@ -2517,6 +2616,16 @@ void MainComponent::timerCallback()
 
     showChord (m, f);
     display.push (f, e.a4Hz, e.gateDb, e.gateOffDb);
+
+    // 2.1: Chord Freeze, whatever switched it, and the bow tab's counters
+    const bool frozen = e.enabled && e.triad && e.freezeHarmony;
+    freezeBadge.setOn (frozen, false);
+    bowStrokesNow = m.bowStrokes;
+    if (cameraPanel != nullptr)
+    {
+        cameraPanel->setFreeze (frozen);
+        cameraPanel->setBowStats (bowChangesSeen, bowStrokesNow - bowStrokesAtStart);
+    }
     levelMeter.update (f.levelDb, e.gateDb, e.gateOffDb, clipTicks > 0);
 
     // The harmonizer's curves show where the played pitch is on them.
@@ -2762,7 +2871,9 @@ void MainComponent::layoutDock()
 void MainComponent::layoutDisplay (juce::Rectangle<int> displayArea)
 {
     display.setBounds (displayArea);
-    padHud.setBounds (display.overlayArea().translated (displayArea.getX(), displayArea.getY()));
+    const auto overlay = display.overlayArea().translated (displayArea.getX(), displayArea.getY());
+    padHud.setBounds (overlay);
+    freezeBadge.setTopLeftPosition (overlay.getRight() + 8, overlay.getY());   // beside the pad display, over the older notes
 
     // under the note: the master switch, below it the two freeze buttons side by side, each as wide
     // as its text needs and the rest shared ("Harmonie halten" is the longer one)
@@ -2860,6 +2971,12 @@ bool MainComponent::wantsDock() const noexcept
 void MainComponent::setPlan (const layout::Plan& p)
 {
     plan = p;
+
+    cameraButton.setTooltip (U ("Kamera-Steuerung: Die Geigenschnecke steuert zwei Controller wie ein XY-Pad, ein schneller Ruck schaltet Chord Freeze, "
+                                "die Bogenhand k\xc3\xbcndigt Bogenwechsel an; Nicken und Kopfsch\xc3\xbctteln schalten Funktionen. Das Bild bleibt auf diesem Mac. "
+                                "Der Punkt zeigt, ob sie an (gr\xc3\xbcn) oder aus (rot) ist. ")
+                             + (plan.fullscreen ? U ("Ein Klick zeigt oder verbirgt sie rechts im Fenster.")
+                                                : U ("Ein Klick \xc3\xb6" "ffnet das Kamera-Fenster.")));
 
     fullscreenButton.setIcon (plan.fullscreen ? IconButton::Icon::exitFullscreen : IconButton::Icon::enterFullscreen);
     fullscreenButton.setTooltip (plan.fullscreen

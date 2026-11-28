@@ -17,6 +17,7 @@
 #include "CameraTracker.h"
 #include "ChordInput.h"
 #include "ChordPanel.h"
+#include "FreezeBadge.h"
 #include "MidiRemote.h"
 #include "PadHud.h"
 #include "PresetBar.h"
@@ -31,6 +32,7 @@
 #include "Widgets.h"
 #include "WindowLayout.h"
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -252,6 +254,10 @@ private:
     void cameraStateChanged();
     void cameraFrame (const juce::Image& preview, const cam::Pose&);
     void cameraAction (int action);
+    void cameraZero (bool centre);           // 2.1: "Nullpunkt setzen" / "Totzone mittig setzen" (button, MIDI, keys N / M)
+    bool cameraShortcut (const juce::KeyPress&);   // N, M; true if used
+    void cameraFlick (cam::PadTracker::Flick);    // the scroll flick: Chord Freeze on (up) or off (down)
+    CameraTracker::Tracking trackingFor (const CameraSettings&) const;
     void sendPadValue (int slot, int target, int value);
     static juce::String padTargetName (int target);
     void refreshUpdateButton();
@@ -306,6 +312,17 @@ private:
     float cameraMix = 1.0f;          // 0..1 from an axis of the pad, for the target "Harmonie-Mix"
     int   padSent[AudioHost::kControllerSlots] = { -1, -1 };   // the last value each axis sent, -1 = none yet
     bool  cameraHasPicture = false;  // a frame arrived since the camera was switched on
+    int   bowChangesSeen = 0;        // the camera's changes of bow since it was switched on (pose.bow.changes)
+    unsigned bowStrokesNow = 0, bowStrokesAtStart = 0;   // the audio's new strokes (cumulative meter), and where they stood at switch-on
+
+    /** Keys in the camera's own window (N, M, Ctrl + Cmd + F): its controls never take the focus,
+        so the window gets them. */
+    struct ShortcutKeys final : public juce::KeyListener
+    {
+        std::function<bool (const juce::KeyPress&)> onKey;
+        bool keyPressed (const juce::KeyPress& key, juce::Component*) override   { return onKey != nullptr && onKey (key); }
+    };
+    ShortcutKeys cameraKeys;
 
     juce::Component::SafePointer<juce::DialogWindow> audioDialog;   // the audio harmonizer's window
     juce::Component::SafePointer<VoicingPanel> voicingPanel;        // the open voicing matrix, if any
@@ -315,6 +332,7 @@ private:
     LiveDisplay display;
     IconButton fullscreenButton;     // header right (2.1)
     PadHud padHud;                   // over the display while the pad moves values
+    FreezeBadge freezeBadge;         // over the display while the harmony is frozen (2.1)
     juce::TextButton masterButton;   // these three sit on the display, under the note
     juce::TextButton freezeSoloButton, freezeHarmonyButton;
 
