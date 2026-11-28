@@ -145,6 +145,47 @@ std::string zoneName (int anchor);                    ///< "G tief", "E 3. Lage"
 std::string notMeasured (int step);
 
 //==============================================================================
+/** The order of the takes while the wizard runs (CalibrationProtocol.cpp): which take records
+    now, when "Weiter" lights up, skipping, repeating and re-recording a take that is done.
+    Plain data, so the app's session only follows it. */
+class TakeFlow
+{
+public:
+    enum class State { open, current, done, skipped };
+
+    void reset (const std::vector<TakeId>& protocol);
+    /** The quiet take becomes current. */
+    void start();
+    /** The current take reached its goal: done, then the next open take of the steps reached so far. */
+    void finishCurrent();
+    /** The current take is left out ("Saite überspringen"), then as finishCurrent. */
+    void skipCurrent();
+    /** "Diese Saite neu aufnehmen": a done or skipped take of a step reached so far records again;
+        a take that was recording returns to open. False if not allowed. */
+    bool redo (int index);
+    /** "Weiter": every take of the current step is done or skipped and none records. */
+    bool canGoOn() const noexcept;
+    /** Into the next step (its first take becomes current). False at the end of the protocol (the
+        caller starts the analysis) or if canGoOn() is false. */
+    bool next();
+    /** The last step is through. */
+    bool complete() const noexcept;
+
+    int current() const noexcept          { return cur; }          ///< -1: none records (waiting for "Weiter")
+    int step() const noexcept             { return reached; }      ///< 0 the quiet take .. 7
+    State state (int index) const noexcept;
+    int size() const noexcept             { return (int) takes.size(); }
+    int stepOf (int index) const noexcept;
+
+private:
+    void advance();
+
+    std::vector<TakeId> takes;
+    std::vector<State> states;
+    int cur = -1, reached = 0;
+};
+
+//==============================================================================
 /** report.json of these inputs and this result as text (CalibrationReport.cpp; the tool's --json). */
 std::string reportJsonText (const Inputs&, const Result&, const ExportInfo&, const char* decision);
 

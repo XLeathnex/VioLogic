@@ -390,6 +390,47 @@ void calibInstrument()
     g = cal::goalFor (cal::TakeId(), five);
     check (std::abs (g.sustainSec - 3.0f) < 0.01f && g.maxTakeSec > 89.0f, "quiet take: 3 s, at most 90 s");
 
+    // the order of the takes in the wizard
+    {
+        cal::detail::TakeFlow f;
+        const auto four = cal::Instrument::withStrings (4);
+        f.reset (cal::protocol (four));
+        f.start();
+        using S = cal::detail::TakeFlow::State;
+        check (f.current() == 0 && f.step() == 0 && f.state (0) == S::current && ! f.canGoOn(), "the quiet take first");
+        check (! f.next(), "no Weiter while a take records");
+        f.finishCurrent();
+        check (f.current() == -1 && f.canGoOn() && f.state (0) == S::done, "after the quiet take: Weiter");
+        check (f.next() && f.step() == 1 && f.current() == 1, "step 1, lowest string first");
+        f.finishCurrent();
+        check (f.current() == 2 && ! f.canGoOn(), "the next string comes by itself");
+        f.skipCurrent();
+        check (f.current() == 3 && f.state (2) == S::skipped, "a skipped string");
+        f.finishCurrent();
+        f.finishCurrent();
+        check (f.current() == -1 && f.canGoOn(), "every string of step 1 done or skipped: Weiter");
+        check (f.redo (2) && f.current() == 2 && f.state (2) == S::current && ! f.canGoOn(), "a skipped string again");
+        check (! f.redo (6), "a take of a later step cannot be recorded yet");
+        f.finishCurrent();
+        check (f.state (2) == S::done && f.canGoOn(), "done again, Weiter");
+        check (f.next() && f.current() == 5 && f.step() == 2, "step 2 begins with its lowest string");
+        check (f.redo (1) && f.state (5) == S::open && f.current() == 1, "re-recording step 1's G sets the current take back to open");
+        f.finishCurrent();
+        check (f.current() == 5, "then back to the open take of step 2");
+        for (int step = 2; step <= 7; ++step)
+        {
+            while (f.current() >= 0)
+                f.finishCurrent();
+            if (step < 7)
+                check (f.next(), "step %d -> %d", step, step + 1);
+        }
+        check (f.complete() && ! f.next(), "the protocol is complete; Weiter starts the analysis");
+        int done = 0;
+        for (int i = 0; i < f.size(); ++i)
+            done += f.state (i) == S::done ? 1 : 0;
+        check (done == f.size(), "every take done (%d of %d)", done, f.size());
+    }
+
     // texts
     check (cal::stringName (34) == "B-Saite" && cal::stringName (55) == "G-Saite" && cal::stringName (76) == "E-Saite", "string names");
     check (cal::noteText (55.0f, false) == "G3", "note text G3: %s", cal::noteText (55.0f, false).c_str());

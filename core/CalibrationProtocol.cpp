@@ -106,6 +106,106 @@ std::string takeName (const TakeId& id, const Instrument& in)
 }
 
 //==============================================================================
+// TakeFlow
+
+namespace detail
+{
+
+void TakeFlow::reset (const std::vector<TakeId>& protocol)
+{
+    takes = protocol;
+    states.assign (takes.size(), State::open);
+    cur = -1;
+    reached = 0;
+}
+
+void TakeFlow::start()
+{
+    reached = 0;
+    cur = takes.empty() ? -1 : 0;
+    if (cur >= 0)
+        states[0] = State::current;
+}
+
+int TakeFlow::stepOf (int index) const noexcept
+{
+    return index >= 0 && index < (int) takes.size() ? (int) takes[(size_t) index].step : -1;
+}
+
+TakeFlow::State TakeFlow::state (int index) const noexcept
+{
+    return index >= 0 && index < (int) states.size() ? states[(size_t) index] : State::open;
+}
+
+void TakeFlow::advance()
+{
+    cur = -1;
+    for (size_t i = 0; i < takes.size(); ++i)
+        if (states[i] == State::open && (int) takes[i].step <= reached)
+        {
+            cur = (int) i;
+            states[i] = State::current;
+            return;
+        }
+}
+
+void TakeFlow::finishCurrent()
+{
+    if (cur < 0)
+        return;
+    states[(size_t) cur] = State::done;
+    advance();
+}
+
+void TakeFlow::skipCurrent()
+{
+    if (cur < 0)
+        return;
+    states[(size_t) cur] = State::skipped;
+    advance();
+}
+
+bool TakeFlow::redo (int index)
+{
+    if (index < 0 || index >= (int) takes.size() || stepOf (index) > reached)
+        return false;
+    const State s = states[(size_t) index];
+    if (s != State::done && s != State::skipped)
+        return false;
+    if (cur >= 0 && cur != index)
+        states[(size_t) cur] = State::open;
+    cur = index;
+    states[(size_t) index] = State::current;
+    return true;
+}
+
+bool TakeFlow::canGoOn() const noexcept
+{
+    if (cur >= 0 || takes.empty())
+        return false;
+    for (size_t i = 0; i < takes.size(); ++i)
+        if ((int) takes[i].step == reached && states[i] != State::done && states[i] != State::skipped)
+            return false;
+    return true;
+}
+
+bool TakeFlow::complete() const noexcept
+{
+    return reached >= kSteps && canGoOn();
+}
+
+bool TakeFlow::next()
+{
+    if (! canGoOn() || reached >= kSteps)
+        return false;
+    ++reached;
+    advance();
+    return true;
+}
+
+} // namespace detail
+
+//==============================================================================
 // LiveCounter
 
 struct LiveCounter::Impl
