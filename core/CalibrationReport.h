@@ -8,6 +8,7 @@
 #pragma once
 
 #include "Calibration.h"
+#include "WavFile.h"
 
 #include <atomic>
 #include <string>
@@ -35,6 +36,17 @@ bool writeReportJson (const std::string& folder, const Inputs&, const Result&, c
 
 /** A folder written by writeDiagnosis(), back into the analysis' inputs. */
 bool readDiagnosis (const std::string& folder, Inputs& into, ExportInfo& info, std::string& error);
+
+namespace detail
+{
+    /** `parent`/`name`, or `name (2)`, `name (3)` ... if that exists already (not created). */
+    std::string uniqueFolder (const std::string& parent, const std::string& name);
+    bool exists (const std::string& path);
+    /** The folder and everything in it. */
+    bool removeFolder (const std::string& path);
+    /** A new empty folder in the system's temporary folder. */
+    std::string temporaryFolder (const std::string& prefix);
+}
 
 } // namespace calib
 } // namespace vm
