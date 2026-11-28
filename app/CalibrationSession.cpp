@@ -1030,8 +1030,10 @@ void CalibrationSession::closeLater()
     std::weak_ptr<int> token = alive;
     juce::MessageManager::callAsync ([this, token]
     {
-        if (! token.expired() && onClose)
-            onClose();
+        if (token.expired() || onClose == nullptr)
+            return;
+        const auto callback = onClose;   // the owner may delete this session inside it
+        callback();
     });
 }
 
