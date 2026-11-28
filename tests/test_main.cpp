@@ -947,6 +947,8 @@ void randomStress()
         s.gateDb = (float) uniform (-75.0, -15.0);
         s.fixedVelocity = pick (-5, 140);
         s.midiChannel = pick (0, 17);
+        s.bowAssist = pick (0, 1) == 1;                      // 2.1: the camera's bow hand
+        s.bowCueDipDb = (float) uniform (1.0, 10.0);         // includes values outside 3 .. 8
         return s;
     };
 
@@ -1008,6 +1010,9 @@ void randomStress()
                 for (const vm::MidiEvent& e : out) r.events.push_back ({ pos, e });
                 engine.prepare (fs);   // device restarted
             }
+
+            if (pick (0, 30) == 0)
+                engine.setBowCue (pick (0, 1) == 1);   // the camera announces (or not) a change of bow
 
             const int n = (int) std::min<long long> (pick (1, 3000), total - pos);
             out.clear();
