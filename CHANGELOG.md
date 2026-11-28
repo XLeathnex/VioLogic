@@ -2,6 +2,10 @@
 
 Der Abschnitt einer Version erscheint in der App unter Einstellungen, wenn man die Version auswählt.
 
+## 2.1.1
+
+- Behoben: Startete 2.1.0 im Vollbild (weil es zuletzt an war), ließ sich das Fenster nicht mehr bedienen. Das Vollbild ist jetzt das von macOS selbst: das grüne Fenster-Symbol (oder Ctrl + Cmd + F, ESC beendet es). Der eigene Vollbild-Knopf oben rechts entfällt, und die App startet immer im Fenster.
+
 ## 2.1.0
 
 - Externe Chords: Die Harmonie kann den Akkorden eines Keyboards folgen, die über MIDI ankommen, etwa per Network MIDI vom Mac des Keyboarders (über Ethernet). Gehaltene Tasten und Sustain-Pedal zählen zusammen; ausgewertet werden die Tasten unterhalb der Trenn-Note (ab Werk C4, einstellbar mit „Lernen“) oder das ganze Keyboard, und „Akkord halten“ lässt den letzten Akkord stehen, bis ein neuer kommt. Jeder Akkord bekommt sofort seine Skala, passend zu den Akkorden davor. Vier Harmonie-Modi: Pentatonik, Diatonisch, Hybrid A (entschieden beim Tonanfang) und Hybrid B (ein gehaltener Ton rastet auf Akkordtöne ein). Einrichtung und Anzeige unter „…“ neben „Harmonie-Quelle“.

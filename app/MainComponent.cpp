@@ -38,7 +38,6 @@ namespace
     constexpr int kPagedTitleTop = 40;
     static_assert (kPagedTitleTop + kTitleHeight + kTitleGap + kItemsPerColumn * (kNameHeight + kNameGap + kControlHeight + kItemGap) == layout::kPagedColumnsBand,
                    "the paged band is the page switch and five items");
-    constexpr int kFullscreenButtonSize = 30;
     constexpr int kTimerHz = 30;
     constexpr int kMpeItem = 17;   // the entry after the sixteen channels
     constexpr int kEmblemSize = 30, kBrandGap = 8, kBrandWidth = 132;   // the emblem and word mark at the left of the header
@@ -218,11 +217,6 @@ MainComponent::MainComponent (const Options& o) : options (o)
     cameraButton.setWantsKeyboardFocus (false);
     cameraButton.onClick = [this] { showCamera(); };
     addAndMakeVisible (cameraButton);
-
-    // 2.1: fullscreen. The icon and the tooltip follow the state (setPlan).
-    fullscreenButton.setWantsKeyboardFocus (false);
-    fullscreenButton.onClick = [this] { setFullscreen (! plan.fullscreen); };
-    addAndMakeVisible (fullscreenButton);
 
     cameraSettings = CameraSettings::fromJson (settings.cameraJson);
 
@@ -725,12 +719,6 @@ MainComponent::MainComponent (const Options& o) : options (o)
         if (noticeText.isNotEmpty() && noticeUntil == 0)   // a notice asked for meanwhile starts now
             noticeUntil = juce::Time::getMillisecondCounter() + (juce::uint32) noticeSeconds * 1000u;
 
-        // A restart (after a crash on stage, too) comes back as it was: in fullscreen (2.1).
-        if (settings.fullscreen && options.settingsFolder == juce::File())
-        {
-            juce::Component::SafePointer<MainComponent> safeThis (this);
-            juce::MessageManager::callAsync ([safeThis] { if (safeThis != nullptr) safeThis->setFullscreen (true); });
-        }
     };
     if (options.openAudio)
         splash->onShown = [this] { initialiseAudio(); };
@@ -2273,8 +2261,8 @@ juce::StringArray MainComponent::calibrationSelfTest()
         o.applicationName = kLegacyName;
         o.filenameSuffix = "settings";
         juce::PropertiesFile file (folder.getChildFile ("ViolinMIDI.settings"), o);
-        SettingsStore store (file);
-        const auto s = store.load();
+        SettingsStore fileStore (file);
+        const auto s = fileStore.load();
         Disk d;
         d.engine = d.profile = s.engine;
         d.zone = d.profileZone = CameraSettings::fromJson (s.cameraJson).pad.deadZone;
@@ -3272,8 +3260,6 @@ void MainComponent::layoutHeader (juce::Rectangle<int> header)
 {
     auto headerRow = header.withSizeKeepingCentre (header.getWidth() - 2 * kMargin, PresetBar::kHeight);
     headerRow.removeFromLeft (kBrandWidth + 16);   // the emblem and the word mark, painted
-    fullscreenButton.setBounds (headerRow.removeFromRight (kFullscreenButtonSize));
-    headerRow.removeFromRight (8);
     cameraButton.setBounds (headerRow.removeFromRight (108));
     headerRow.removeFromRight (8);
     audioButton.setBounds (headerRow.removeFromRight (176));
@@ -3428,12 +3414,6 @@ void MainComponent::setPlan (const layout::Plan& p)
                                 "Der Punkt zeigt, ob sie an (gr\xc3\xbcn) oder aus (rot) ist. ")
                              + (plan.fullscreen ? U ("Ein Klick zeigt oder verbirgt sie rechts im Fenster.")
                                                 : U ("Ein Klick \xc3\xb6" "ffnet das Kamera-Fenster.")));
-
-    fullscreenButton.setIcon (plan.fullscreen ? IconButton::Icon::exitFullscreen : IconButton::Icon::enterFullscreen);
-    fullscreenButton.setTooltip (plan.fullscreen
-        ? U ("Beendet den Vollbildmodus (ESC oder Ctrl + Cmd + F).")
-        : U ("Schaltet die Tracking- und Analyse-Ansicht f\xc3\xbcr maximale \xc3\x9c" "bersicht auf der B\xc3\xbchne in den Vollbildmodus "
-             "(Shortcut: Ctrl + Cmd + F, Beenden mit ESC)."));
 }
 
 void MainComponent::setFullscreen (bool on)

@@ -377,7 +377,6 @@ private:
     juce::Component::SafePointer<TrackingPanel> trackingPanel;      // the open tracking filter callout, if any
 
     LiveDisplay display;
-    IconButton fullscreenButton;     // header right (2.1)
     PadHud padHud;                   // over the display while the pad moves values
     FreezeBadge freezeBadge;         // over the display while the harmony is frozen (2.1)
     juce::TextButton masterButton;   // these three sit on the display, under the note

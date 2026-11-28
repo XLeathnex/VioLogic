@@ -384,12 +384,16 @@ private:
     public:
         MainWindow (const juce::String& name, const MainComponent::Options& options)
             : DocumentWindow (name, brand::colour::window,
-                              juce::DocumentWindow::closeButton | juce::DocumentWindow::minimiseButton)
+                              juce::DocumentWindow::allButtons)
         {
             setUsingNativeTitleBar (true);
             root = new WindowRoot (options);   // the MainComponent, scaled in fullscreen (2.1)
             setContentOwned (root, true);
-            setResizable (false, false);
+
+            // Fullscreen is macOS's own (the green button, 2.1.1): only a resizable window with that
+            // button gets it. The size stays fixed outside fullscreen; JUCE ignores the limits inside.
+            setResizable (true, false);
+            setResizeLimits (getWidth(), getHeight(), getWidth(), getHeight());
 
             juce::Point<int> topLeft;
             if (root->main().savedWindowPosition (topLeft))
@@ -411,6 +415,7 @@ private:
         /** --fullscreen-size: the content that size, laid out as fullscreen. */
         void showForcedFullscreen (int width, int height)
         {
+            setResizeLimits (1, 1, 100000, 100000);
             setContentComponentSize (width, height);
             root->setForcedFullscreen (true);
         }
