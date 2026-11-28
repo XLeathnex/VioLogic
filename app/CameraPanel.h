@@ -1,13 +1,16 @@
-// The camera control in a window of its own ("Kamera").
+// The camera control in a window of its own ("Kamera"), or docked at the right
+// of the fullscreen main window (2.1).
 //
 // Top: the switch and the camera. Then the mirrored preview: the tracked body,
-// the zero point with its silver dead-zone oval, the violin hand as a crimson
-// cursor (with a line to the zero point while it moves the values) and the
-// small XY HUD while it does. While the camera is off the dimmed emblem stands
-// in for the picture; while it is starting, the emblem breathes. Under the
-// preview: what the camera is doing, a recognised gesture, and the settings of
-// the scroll pad (zero point, violin hand, target and response curve of each
-// axis, dead zone, tempo) and of the head gestures.
+// the zero point with its silver dead-zone oval, the violin hand (or the colour
+// marker) as a crimson cursor (with a line to the zero point while it moves the
+// values), the bow hand in emerald, the freeze badge and the small XY HUD while
+// the values move. While the camera is off the dimmed emblem stands in for the
+// picture; while it is starting, the emblem breathes. Under the preview: what
+// the camera is doing, an event line (gesture, flick, marker), and four tabs:
+// the scroll pad (the two zero points, violin hand, target and response curve
+// of each axis, dead zone, tempo), the colour marker (pipette, tolerance), the
+// gestures (scroll flick for Chord Freeze, head gestures) and the bow hand.
 //
 // The panel tracks nothing itself. The main window owns the PadTracker and
 // hands it over with every frame; the panel only shows what it reports.
@@ -21,6 +24,7 @@
 #include "Widgets.h"
 
 #include <functional>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -29,7 +33,7 @@ class CameraPanel final : public juce::Component,
                           private juce::Timer
 {
 public:
-    static constexpr int kWidth = 440, kHeight = 748;
+    static constexpr int kWidth = 440, kHeight = 656;
 
     CameraPanel (const CameraSettings&, const juce::StringArray& cameraNames);
 
@@ -105,6 +109,8 @@ public:
     juce::String getTooltip() override;
 
 private:
+    enum Tab { tabPad = 0, tabMarker, tabGestures, tabBow, numTabs };
+
     /** Linear | Fein | Schnell, one axis's response curve. */
     struct CurveSwitch
     {
@@ -125,6 +131,11 @@ private:
         float zeroX = 0.0f, zeroY = 0.0f;    // picture coordinates, 0..1, y down
         float handX = 0.0f, handY = 0.0f;
         float x = 0.5f, y = 0.5f;            // the two values, 0..1
+
+        // 2.1
+        bool  centred = false, waiting = false;   // centre anchor; still waiting for the scroll in the oval
+        bool  flickHeld = false;
+        cam::PadTracker::Source source = cam::PadTracker::Source::none;
     };
 
     void timerCallback() override;
@@ -149,6 +160,29 @@ private:
     void paintCaption (juce::Graphics&, juce::Rectangle<float> pictureBounds) const;
     void repaintLiveParts();
 
+    // 2.1
+    void place (juce::Component&, int tab);   // a control of one tab (hidden on the others)
+    void showTab (int tab);
+    void updateAnchorButtons();
+    void updateMarkerControls();
+    void startPipette();
+    void endPipette();
+    void pickAt (juce::Point<float> position);
+    void showEventLine (const juce::String& text, bool isProblem, juce::uint32 ms);
+    void paintBow (juce::Graphics&, juce::Rectangle<float> pictureBounds) const;
+    void paintFreezeBadge (juce::Graphics&, juce::Rectangle<float> pictureBounds) const;
+    void paintPadTab (juce::Graphics&);
+    void paintMarkerTab (juce::Graphics&);
+    void paintGestureTab (juce::Graphics&);
+    void paintBowTab (juce::Graphics&);
+    juce::Rectangle<int> bodyArea() const;
+
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    bool keyPressed (const juce::KeyPress&) override;
+    void visibilityChanged() override;
+
     CameraSettings current;
     juce::StringArray cameras;
 
@@ -160,18 +194,24 @@ private:
     bool hudOnLeft = true;
     bool waiting = false;
 
-    juce::String statusText, gestureText, noticeText;
-    bool statusIsProblem = false, noticeIsProblem = false;
-    juce::uint32 gestureUntil = 0, noticeUntil = 0;   // millisecond counter; 0 = not shown
+    juce::String statusText, eventText, noticeText;
+    bool statusIsProblem = false, noticeIsProblem = false, eventIsProblem = false;
+    juce::uint32 eventUntil = 0, noticeUntil = 0;   // millisecond counter; 0 = not shown
 
-    // Names of controls that explain themselves like the control below them.
-    std::vector<std::pair<juce::Rectangle<int>, juce::String>> nameTips;
+    // Names of controls that explain themselves like the control below them; tab -1: always.
+    struct NameTip { juce::Rectangle<int> area; juce::String text; int tab = -1; };
+    std::vector<NameTip> nameTips;
+    std::vector<std::pair<juce::Component*, int>> tabbed;   // the controls of the tabs
 
     juce::TextButton offButton { "Aus" }, onButton { "An" };
     ButtonRow powerRow;
     juce::ComboBox cameraBox;
 
-    juce::TextButton recalibrateButton { "Nullpunkt setzen" };
+    juce::TextButton tabButtons[numTabs];
+    ButtonRow tabRow;
+    juce::TextButton closeButton;   // the x of the docked panel
+
+    juce::TextButton recalibrateButton { "Nullpunkt setzen" }, centreButton { "Totzone mittig setzen" };
     juce::TextButton leftHandButton { "Links" }, rightHandButton { "Rechts" };
     ButtonRow handRow;
     juce::ComboBox targetX, targetY;
@@ -181,10 +221,30 @@ private:
     juce::ComboBox nodBox, shakeBox;
     juce::Slider sensitivitySlider, cooldownSlider;
 
+    // 2.1: colour marker, scroll flick, bow hand
+    juce::TextButton pipetteButton { "Pipette" }, forgetButton { "Farbe vergessen" };
+    juce::TextButton markerOffButton { "Aus" }, markerOnButton { "An" };
+    ButtonRow markerRow;
+    juce::Slider toleranceSlider;
+    bool picking = false;
+
+    juce::TextButton flickOffButton { "Aus" }, flickOnButton { "An" };
+    ButtonRow flickRow;
+    juce::Slider flickSpeedSlider, flickCooldownSlider;
+
+    juce::TextButton bowOffButton { "Aus" }, bowOnButton { "An" };
+    ButtonRow bowRow;
+    juce::Slider bowThresholdSlider, bowDebounceSlider, bowDipSlider;
+    int bowSeen = 0;
+    unsigned bowUsed = 0;
+    juce::uint32 bowChangedUntil = 0;   // the bow ring is drawn thicker until then
+    bool freezeOn = false;
+    juce::uint32 heldSince = 0;         // since when the pad is held by a flick (0: not held)
+
     PadHud hud;   // over the preview, in the top corner away from the violin
 
-    // The panel lives in a window of its own, so it brings its own tooltips.
-    juce::TooltipWindow tooltips { this, 700 };
+    // In a window of its own the panel brings its own tooltips; docked, the main window's show them.
+    std::unique_ptr<juce::TooltipWindow> tooltips;
     bool docked = false;   // 2.1: shown in the fullscreen main window
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CameraPanel)

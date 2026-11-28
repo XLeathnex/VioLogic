@@ -64,6 +64,20 @@ struct CameraSettings
         o->setProperty ("cooldownMs", gestures.cooldownMs);
         o->setProperty ("nodAction", nodAction);
         o->setProperty ("shakeAction", shakeAction);
+
+        // 2.1 (2.0 and 1.5 carry these unchanged in `stored`)
+        o->setProperty ("padAnchor", pad.anchor);
+        o->setProperty ("markerOn", pad.useMarker && marker.valid);
+        o->setProperty ("marker", markerToVar (marker));
+        o->setProperty ("markerTolerance", markerTolerance);
+        o->setProperty ("flickOn", pad.flick);
+        o->setProperty ("flickSpeed", pad.flickSpeed);
+        o->setProperty ("flickCooldownMs", pad.flickCooldownMs);
+        o->setProperty ("bowOn", bowOn);
+        o->setProperty ("bowThreshold", bow.threshold);
+        o->setProperty ("bowDebounceMs", bow.debounceMs);
+        o->setProperty ("bowDipDb", bowDipDb);
+        o->setProperty ("tab", tab);
         return juce::JSON::toString (juce::var (o), true);
     }
 
@@ -114,6 +128,73 @@ struct CameraSettings
         s.gestures.cooldownMs = (float) number ("cooldownMs", s.gestures.cooldownMs, 300.0, 5000.0);
         s.nodAction = (int) number ("nodAction", s.nodAction, 0, numActions - 1);
         s.shakeAction = (int) number ("shakeAction", s.shakeAction, 0, numActions - 1);
+
+        // 2.1
+        const auto flag = [&v, &has] (const char* key, bool fallback)
+        {
+            const auto value = v.getProperty (key, juce::var());
+            return value.isBool() ? (bool) value : (has (key) ? (int) value != 0 : fallback);
+        };
+        s.pad.anchor = (int) std::lround (number ("padAnchor", s.pad.anchor, 0, cam::PadTracker::numAnchors - 1));
+        s.marker = markerFromVar (v.getProperty ("marker", juce::var()));
+        s.pad.useMarker = flag ("markerOn", false) && s.marker.valid;
+        s.markerTolerance = (float) number ("markerTolerance", s.markerTolerance, 0.5, 2.0);
+        s.pad.flick = flag ("flickOn", false);
+        s.pad.flickSpeed = (float) number ("flickSpeed", s.pad.flickSpeed, 0.6, 4.0);
+        s.pad.flickCooldownMs = (float) number ("flickCooldownMs", s.pad.flickCooldownMs, 300.0, 3000.0);
+        s.bowOn = flag ("bowOn", false);
+        s.bow.threshold = (float) number ("bowThreshold", s.bow.threshold, 0.1, 1.0);
+        s.bow.debounceMs = (float) number ("bowDebounceMs", s.bow.debounceMs, 80.0, 600.0);
+        s.bow.violinRightHand = s.pad.rightHand;
+        s.bowDipDb = (float) number ("bowDipDb", s.bowDipDb, 3.0, 8.0);
+        s.tab = (int) std::lround (number ("tab", s.tab, 0, 3));
         return s;
+    }
+
+private:
+    static juce::var markerToVar (const cam::MarkerColour& c)
+    {
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("valid", c.valid);
+        o->setProperty ("hue", c.hue);
+        o->setProperty ("sat", c.sat);
+        o->setProperty ("val", c.val);
+        o->setProperty ("hueTol", c.hueTol);
+        o->setProperty ("satTol", c.satTol);
+        o->setProperty ("valTol", c.valTol);
+        o->setProperty ("area", c.area);
+        return juce::var (o);
+    }
+
+    /** Missing, broken or not a usable marker colour: valid = false. */
+    static cam::MarkerColour markerFromVar (const juce::var& m)
+    {
+        cam::MarkerColour c;
+        if (! m.isObject())
+            return c;
+
+        bool complete = true;
+        const auto number = [&m, &complete] (const char* key, float fallback, double low, double high)
+        {
+            const auto value = m.getProperty (key, juce::var());
+            if (! (value.isInt() || value.isInt64() || value.isDouble()))
+            {
+                complete = false;
+                return fallback;
+            }
+            return (float) juce::jlimit (low, high, (double) value);
+        };
+        c.hue = number ("hue", c.hue, 0.0, 360.0);
+        c.sat = number ("sat", c.sat, 0.0, 1.0);
+        c.val = number ("val", c.val, 0.0, 1.0);
+        c.hueTol = number ("hueTol", c.hueTol, 4.0, 40.0);
+        c.satTol = number ("satTol", c.satTol, 0.05, 0.6);
+        c.valTol = number ("valTol", c.valTol, 0.1, 0.8);
+        c.area = number ("area", c.area, 0.0, 0.05);
+
+        const auto valid = m.getProperty ("valid", juce::var());
+        c.valid = valid.isBool() && (bool) valid && complete
+               && c.sat >= cam::MarkerColour::kMinSat && c.val >= cam::MarkerColour::kMinVal;
+        return c;
     }
 };

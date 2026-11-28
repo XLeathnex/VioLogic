@@ -24,4 +24,5 @@ private:
     void timerCallback() override;
 
     bool on = false;
+    bool flashing = false;   // 400 ms after a flick switched it on
 };
