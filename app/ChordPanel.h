@@ -8,6 +8,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "Widgets.h"
+
 #include <cstdint>
 #include <functional>
 
@@ -58,5 +60,26 @@ public:
     void resized() override;
 
 private:
+    void fillInputs();
+    void showValues();
+    void changed();
+    void paintKeys (juce::Graphics&, juce::Rectangle<int>) const;
+    juce::String recognisedText() const;
+    juce::String statusText (juce::Colour&) const;
+    juce::String hintText() const;
+
     Values current;
+    Live live;
+    bool learning = false;
+    int  blink = 0;                     // setLive calls the activity dot stays lit (3 at 30 Hz = 100 ms)
+
+    juce::ComboBox inputBox, splitBox;
+    juce::TextButton belowButton, wholeButton, latchOff { "Aus" }, latchOn { "An" }, learnButton, resetButton;
+    ButtonRow rangeRow, latchRow;
+    juce::Slider lockSlider;
+
+    // A CallOutBox is a window of its own, so it brings its own tooltips.
+    juce::TooltipWindow tooltips { this, 700 };
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChordPanel)
 };

@@ -821,15 +821,40 @@ inline void stageSustain()
         rig.noBends ("hold ends, tracker bend unchanged");
         rig.notes ("hold ends", "-1:60 +1:67");
     }
-    {
+    {   // R1c since 2.1: "Ton halten" works with every filter, also a seven-note scale (2.0: the note ended)
         StageRig rig ("sustain without pentatonic");
         rig.key (0, 0, false, true);
         rig.hop ({ noteOn (1, 60, 100) });
         rig.hop ({ noteOn (1, 61, 100), noteOff (1, 60) });
-        rig.notes ("60 -> 61", "-1:60");
+        rig.notes ("60 -> 61: held", "");
+        check (rig.stage.isHeld(), "%s: expected isHeld() after a foreign note in C major with Ton halten", rig.where().c_str());
+        rig.soundingNow ("held", "1:60");
         rig.hop ({ noteOn (1, 62, 100), noteOff (1, 61) });
+        rig.notes ("61 -> 62: the held note ends first", "-1:60 +1:62");
         rig.hop ({ noteOff (1, 62) });
-        rig.notes ("off 62 at -20 dB", "-1:62");
+        rig.notes ("off 62 at -20 dB: held", "");
+        rig.soundingNow ("held after the tracker's note-off", "1:62");
+        rig.level = -52.0f;
+        rig.hop();
+        rig.notes ("below the out threshold", "-1:62");
+    }
+    for (int mode = 0; mode < 10; ++mode)
+    {   // every seven-note scale holds now; without "Ton halten" nothing is held
+        for (bool sustain : { false, true })
+        {
+            StageRig rig ("hold on a seven-note scale");
+            rig.key (0, mode, false, sustain);
+            const unsigned m = vm::scale::mask (0, mode, false);
+            int foreign = -1;
+            for (int n = 61; n < 72 && foreign < 0; ++n)
+                if (((m >> (n % 12)) & 1u) == 0)
+                    foreign = n;
+            rig.hop ({ noteOn (1, 60, 100) });
+            rig.hop ({ noteOn (1, foreign, 100), noteOff (1, 60) });
+            rig.soundingNow (sustain ? "held through a foreign note" : "ended by a foreign note", sustain ? "1:60" : "");
+            check (rig.stage.isHeld() == sustain, "%s: mode %d, Ton halten %d: isHeld() %d", rig.where().c_str(), mode,
+                   (int) sustain, (int) rig.stage.isHeld());
+        }
     }
     {
         StageRig rig ("sustain without key filter");

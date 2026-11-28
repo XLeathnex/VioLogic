@@ -72,6 +72,10 @@ void OutputStage::reset() noexcept
     harmDroneChan = 0;
     harmDroneRoot = -1;
     mpeNext = 1;
+    chordNow = chord::Context();
+    harmTargets = false;
+    lockCount = 0;
+    harmWaiting = false;
 
     for (int k = 0; k < kDynCount; ++k)
     {
@@ -90,7 +94,125 @@ void OutputStage::reset() noexcept
 
 bool OutputStage::allowed (int note) const noexcept
 {
-    return ! cfg.keyFilter || scale::contains (scaleMask, note);
+    return ! (cfg.keyFilter || cfg.pentaFilter) || scale::contains (scaleMask, note);
+}
+
+//==============================================================================
+// External chords (R9)
+
+unsigned OutputStage::filterMask (const Settings& s) const noexcept
+{
+    if (chordsFor (s))
+        return s.pentaFilter ? chordNow.pentaMask : (s.keyFilter ? chordNow.scaleMask : 0xFFFu);   // R9a
+    if (s.pentaFilter)
+        return scale::mask (s.keyRoot, s.scaleMode, true);
+    return s.keyFilter ? scale::mask (s.keyRoot, s.scaleMode, s.pentatonic) : 0xFFFu;
+}
+
+bool OutputStage::targetsFor (int root, const Settings& s) const noexcept
+{
+    return chordsFor (s) && (s.chordMode == ChordMode::HybridA || s.chordMode == ChordMode::HybridB)
+        && root >= 0 && (chordNow.chordMask & chord::pcBit (root)) != 0;
+}
+
+scale::Voices OutputStage::voicesFor (int root, const Settings& s, bool targets) const noexcept
+{
+    if (chordsFor (s))
+        return chord::voices (root, chordNow, voicingMask (s), s.chordMode, targets, ! mirrorFor (s));
+    return scale::voices (root, s.keyRoot, s.scaleMode, voicingMask (s), s.harmonyMode == HarmonyMode::Diatonic,
+                          ! mirrorFor (s));
+}
+
+bool OutputStage::sameHarmony (const chord::Context& a, const chord::Context& b) noexcept
+{
+    return a.hasChord == b.hasChord && a.chordMask == b.chordMask && a.scaleRoot == b.scaleRoot
+        && a.scaleType == b.scaleType && a.scaleMask == b.scaleMask && a.pentaMask == b.pentaMask;
+}
+
+bool OutputStage::sameVoices (const scale::Voices& wanted) const noexcept
+{
+    bool same = wanted.count == triadCount_ && triadChan == cfg.triadChannel - 1;
+    for (int i = 0; same && i < wanted.count; ++i)
+        same = wanted.notes[i] == triadNotes[i];
+    return same;
+}
+
+void OutputStage::applyChordChange (int offset, MidiEventList& out)
+{
+    // R9c: a held note the new chord does not allow ends; a bowed note carries on.
+    if (cur.note >= 0 && cur.held && ! allowed (cur.note))
+    {
+        endVoice (cur, offset, out);
+        blocked = srcActive;
+    }
+    settleCount = 0;
+    settleTarget = -1;
+
+    // What rings on the harmony's own channel belongs to the old chord.
+    if (mirror())
+        flushTailsOn (cfg.triadChannel - 1, offset, out);
+
+    if (harmActive && cur.note >= 0)
+    {
+        harmTargets = targetsFor (harmRoot, cfg);
+        lockCount = 0;
+        revoice (offset, out);
+    }
+}
+
+void OutputStage::revoice (int offset, MidiEventList& out)
+{
+    // R9d: only what differs - the voices that go end, then the new ones start; common voices carry on.
+    const scale::Voices wanted = voicesFor (harmRoot, cfg, harmTargets);
+    bool changed = false;
+
+    for (int i = 0; i < triadCount_; ++i)
+    {
+        bool stays = false;
+        for (int k = 0; k < wanted.count && ! stays; ++k)
+            stays = wanted.notes[k] == triadNotes[i];
+        if (! stays)
+        {
+            emit (Track::Harmony, offset, 0x80, triadChan, triadNotes[i], 0, out);
+            changed = true;
+        }
+    }
+
+    for (int k = 0; k < wanted.count; ++k)
+    {
+        bool sounds = false;
+        for (int i = 0; i < triadCount_ && ! sounds; ++i)
+            sounds = triadNotes[i] == wanted.notes[k];
+        if (! sounds)
+        {
+            emit (Track::Harmony, offset, 0x90, triadChan, wanted.notes[k], harmonyVelocity(), out);
+            changed = true;
+        }
+    }
+
+    triadCount_ = wanted.count;
+    for (int k = 0; k < wanted.count; ++k)
+        triadNotes[k] = wanted.notes[k];
+
+    if (changed)
+        ++revoices;
+}
+
+void OutputStage::countLock (int offset, MidiEventList& out)
+{
+    // R9b, Hybrid B: a non-chord root that stays snaps the voices to chord tones once.
+    if (! chordsOn() || cfg.chordMode != ChordMode::HybridB || harmTargets || chordNow.chordMask == 0)
+        return;
+
+    if (lockCount >= lockHops)
+    {
+        harmTargets = true;
+        revoice (offset, out);
+    }
+    else
+    {
+        ++lockCount;
+    }
 }
 
 //==============================================================================
@@ -197,7 +319,15 @@ bool OutputStage::frozenHas (int channel, int note) const noexcept
 void OutputStage::process (const MidiEvent* in, int numIn, float levelDb, const Settings& settings,
                            int offset, MidiEventList& out)
 {
+    // R9c: a new chord, not only keys being struck (that changes the serial as well, R9e).
+    const bool newChord = pendingChord.serial != chordNow.serial && ! sameHarmony (pendingChord, chordNow);
+    chordNow = pendingChord;
+
     applySettings (settings, offset, out);
+
+    if (newChord && chordsOn())
+        applyChordChange (offset, out);                // R9c
+
     advanceTails (offset, out);
 
     for (int i = 0; i < numIn; ++i)
@@ -248,6 +378,13 @@ void OutputStage::process (const MidiEvent* in, int numIn, float levelDb, const 
         settleTarget = -1;
     }
 
+    // R9e: the chord is there. After this hop's events, so a note that ends now gets no harmony at all.
+    if (harmWaiting && (! chordsOn() || ! chordNow.gathering))
+    {
+        harmWaiting = false;
+        beginHarmony (offset, out);
+    }
+
     updateHarmony (offset, out);
 }
 
@@ -267,6 +404,8 @@ void OutputStage::releaseAll (int offset, MidiEventList& out)
 
     const Voice drone = soloDrone;
     soloDrone = Voice();
+    harmWaiting = false;
+    lockCount = 0;
     if (soloWasFrozen)
         emitAlways (offset, 0x80, drone.channel, drone.note, 0, out);
 
@@ -336,12 +475,16 @@ void OutputStage::applySettings (const Settings& s, int offset, MidiEventList& o
     n.harmonyMode    = n.harmonyMode == HarmonyMode::Chromatic ? HarmonyMode::Chromatic : HarmonyMode::Diatonic;
     n.bendRangeSemis = clampf (n.bendRangeSemis, 0.1f, 96.0f);
     n.gateOffDb      = std::min (n.gateOffDb, n.gateDb);
+    n.harmonySource  = chordsFor (n) ? HarmonySource::ExternalChords : HarmonySource::FixedKey;
+    n.chordMode      = static_cast<ChordMode> (clampi (static_cast<int> (n.chordMode), 0, 3));
+    n.hybridLockMs   = clampf (n.hybridLockMs, 150.0f, 1000.0f);
+    lockHops = std::max (1, (int) std::lround (n.hybridLockMs * 0.001 * hopRate));
 
     if (! haveCfg)
     {
         cfg = n;
         haveCfg = true;
-        scaleMask = scale::mask (cfg.keyRoot, cfg.scaleMode, cfg.pentatonic);
+        scaleMask = filterMask (cfg);
         soloFreeze = cfg.freezeSolo ? Freeze::Armed : Freeze::Off;
         harmFreeze = cfg.freezeHarmony ? Freeze::Armed : Freeze::Off;
         if (cfg.mpe)
@@ -351,16 +494,20 @@ void OutputStage::applySettings (const Settings& s, int offset, MidiEventList& o
 
     applyFreeze (n, offset, out);
 
+    const bool sourceChanged = n.harmonySource != cfg.harmonySource
+                            || ((chordsFor (n) || chordsFor (cfg)) && n.chordMode != cfg.chordMode);
     const bool keyChanged = n.keyFilter != cfg.keyFilter || n.keyRoot != cfg.keyRoot || n.scaleMode != cfg.scaleMode
-                         || n.pentatonic != cfg.pentatonic || n.pentaSustain != cfg.pentaSustain;
+                         || n.pentatonic != cfg.pentatonic || n.pentaSustain != cfg.pentaSustain
+                         || n.pentaFilter != cfg.pentaFilter || sourceChanged;
     const bool triadChanged = n.triad != cfg.triad || n.triadChannel != cfg.triadChannel || n.voicing != cfg.voicing
-                           || n.harmonyMode != cfg.harmonyMode || voicingMask (n) != voicingMask (cfg);
+                           || n.harmonyMode != cfg.harmonyMode || voicingMask (n) != voicingMask (cfg) || sourceChanged;
     const bool mpeChanged = n.mpe != cfg.mpe;
     const bool channelChanged = mpeChanged || (! n.mpe && n.midiChannel != cfg.midiChannel);
 
     if (! keyChanged && ! triadChanged && ! channelChanged)
     {
         cfg = n;
+        scaleMask = filterMask (cfg);
         return;
     }
 
@@ -390,8 +537,7 @@ void OutputStage::applySettings (const Settings& s, int offset, MidiEventList& o
     bool keepHarmony = false;
     if (triadChanged && ! channelChanged && harmActive && cur.note >= 0 && n.triad && n.triadChannel == cfg.triadChannel)
     {
-        const scale::Voices wanted = scale::voices (harmRoot, n.keyRoot, n.scaleMode, voicingMask (n),
-                                                    n.harmonyMode == HarmonyMode::Diatonic, ! mirror());
+        const scale::Voices wanted = voicesFor (harmRoot, n, targetsFor (harmRoot, n));
         keepHarmony = wanted.count == triadCount_ && triadChan == n.triadChannel - 1;
         for (int i = 0; keepHarmony && i < wanted.count; ++i)
             keepHarmony = wanted.notes[i] == triadNotes[i];
@@ -412,7 +558,11 @@ void OutputStage::applySettings (const Settings& s, int offset, MidiEventList& o
         endVoice (cur, offset, out);
 
     cfg = n;
-    scaleMask = scale::mask (cfg.keyRoot, cfg.scaleMode, cfg.pentatonic);
+    scaleMask = filterMask (cfg);
+
+    // R9e: no harmony is waiting for a chord once the harmony is off or the main channel changed.
+    if (channelChanged || ! cfg.triad)
+        harmWaiting = false;
 
     if (keyChanged)
     {
@@ -447,13 +597,13 @@ void OutputStage::applySettings (const Settings& s, int offset, MidiEventList& o
         }
         else if (harmActive)
         {
-            const scale::Voices wanted = scale::voices (harmRoot, cfg.keyRoot, cfg.scaleMode, voicingMask (cfg),
-                                                        cfg.harmonyMode == HarmonyMode::Diatonic, ! mirror());
-            bool same = wanted.count == triadCount_ && triadChan == cfg.triadChannel - 1;
-            for (int i = 0; same && i < wanted.count; ++i)
-                same = wanted.notes[i] == triadNotes[i];
-
-            if (! same)
+            // A change of the harmony settings decides the chord targets again (R9b), as a new start would.
+            const bool targets = triadChanged ? targetsFor (harmRoot, cfg) : harmTargets;
+            if (sameVoices (voicesFor (harmRoot, cfg, targets)))
+            {
+                harmTargets = targets;
+            }
+            else
             {
                 endTriad (offset, out);
                 startTriad (offset, out);
@@ -677,6 +827,9 @@ void OutputStage::startMain (int note, int vel, int srcNoteFor, int channel, int
 
 void OutputStage::endVoice (Voice& v, int offset, MidiEventList& out, int tailHops, bool fade)
 {
+    if (&v == &cur)
+        harmWaiting = false;                          // R9e: the note ended, nothing starts
+
     if (v.note < 0)
         return;
 
@@ -808,8 +961,16 @@ int OutputStage::forHarmony (int value) const noexcept
 
 void OutputStage::beginHarmony (int offset, MidiEventList& out)
 {
+    harmWaiting = false;
     if (! cfg.triad || cur.note < 0)
         return;
+
+    // R9e: keys are being struck - the harmony waits for that chord, the main note does not.
+    if (chordsOn() && chordNow.gathering)
+    {
+        harmWaiting = true;
+        return;
+    }
 
     harmCand = -1;
     harmCount = 0;
@@ -830,8 +991,15 @@ void OutputStage::beginHarmony (int offset, MidiEventList& out)
 
 void OutputStage::updateHarmony (int offset, MidiEventList& out)
 {
-    if (! cfg.triad || cur.note < 0 || ! mirror())
+    if (! cfg.triad || cur.note < 0)
         return;
+
+    if (! mirror())
+    {
+        if (harmActive)
+            countLock (offset, out);                  // R4f: the root is the main note itself
+        return;
+    }
 
     const float pitch = harmonyPitch();
     const int nearest = clampi ((int) std::lround (pitch), 0, 127);
@@ -843,6 +1011,7 @@ void OutputStage::updateHarmony (int offset, MidiEventList& out)
     {
         harmCand = -1;
         harmCount = 0;
+        countLock (offset, out);                      // the root stays
         return;
     }
 
@@ -859,6 +1028,7 @@ void OutputStage::updateHarmony (int offset, MidiEventList& out)
         harmCand = -1;
         harmCount = 0;
         startTriad (offset, out);
+        countLock (offset, out);                      // counted from the new start, as at a note-on
     }
 }
 
@@ -868,8 +1038,9 @@ void OutputStage::startTriad (int offset, MidiEventList& out)
         return;
 
     const bool ownChannel = mirror();
-    const scale::Voices v = scale::voices (harmRoot, cfg.keyRoot, cfg.scaleMode, voicingMask (cfg),
-                                           cfg.harmonyMode == HarmonyMode::Diatonic, ! ownChannel);
+    harmTargets = targetsFor (harmRoot, cfg);         // R9b: decided whenever the harmony starts
+    lockCount = 0;
+    const scale::Voices v = voicesFor (harmRoot, cfg, harmTargets);
     triadChan = cfg.triadChannel - 1;
     harmActive = true;
 

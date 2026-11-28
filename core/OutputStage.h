@@ -1,8 +1,8 @@
 // ViolinMIDI core - the last stage before the MIDI port.
 //
 // The note tracker decides what the violin plays. This stage decides what of
-// it is sent: the key filter, the pentatonic sustain, the harmony voices on a
-// second channel, freeze, and MPE. Real-time safe: fixed-size state, no
+// it is sent: the key filter, "Ton halten", the harmony voices on a second
+// channel, external chords, freeze, and MPE. Real-time safe: fixed-size state, no
 // allocation, no locks.
 //
 // Input: the tracker's events of one analysis hop, all on Settings::midiChannel:
@@ -13,19 +13,23 @@
 //
 // The rules (R-numbers are referred to in the tests):
 //
-// R0  With keyFilter, triad, mpe and both freeze switches off the output
-//     equals the input, byte for byte and in the same order.
+// R0  With keyFilter, pentaFilter, triad, mpe and both freeze switches off the
+//     output equals the input, byte for byte and in the same order.
 //
-// R1  Key filter (keyFilter on). A note is "allowed" if its pitch class is in
-//     scale::mask (keyRoot, scaleMode, pentatonic).
+// R1  Key filter (keyFilter or pentaFilter on). A note is "allowed" if its
+//     pitch class is in the filter mask: scale::mask (keyRoot, scaleMode,
+//     pentatonic) with keyFilter, scale::mask (keyRoot, scaleMode, true) with
+//     pentaFilter ("Nur Pentatonik-Toene"; it wins over keyFilter); with
+//     external chords see R9a.
 //     a) An allowed note-on is sent.
 //     b) A note-on that is not allowed is not sent. The note sounding until
 //        then ends at once (note-off at the same sample offset) - unless the
 //        sustain is active, then it is kept ("held").
-//     c) Sustain is active when keyFilter and pentaSustain are on and the
-//        allowed notes are fewer than seven (pentatonic on, or a pentatonic or
-//        blues scale). Then the tracker's note-off for the sounding note is
-//        also not sent while levelDb >= gateOffDb: the note is held.
+//     c) Sustain ("Ton halten") is active when keyFilter or pentaFilter is on
+//        and pentaSustain is on, for every filter (until 2.0 only with fewer
+//        than seven allowed notes). Then the tracker's note-off for the
+//        sounding note is also not sent while levelDb >= gateOffDb: the note
+//        is held.
 //     d) A held note ends: when an allowed note-on arrives (note-off for the
 //        held note first, then the new note-on, same offset); at the first hop
 //        with levelDb < gateOffDb; or when a setting changes (R5).
@@ -74,13 +78,14 @@
 //        before the new one starts.
 //
 // R5  Changed settings, compared with the previous call:
-//     a) keyFilter, keyRoot, scaleMode, pentatonic or pentaSustain: a held note
+//     a) keyFilter, pentaFilter, keyRoot, scaleMode, pentatonic, pentaSustain,
+//        harmonySource (with external chords also chordMode): a held note
 //        ends at once. A sounding note that the new settings do not allow ends
 //        at once (with its harmony); R3 applies to it from then on. A sounding
 //        note that is still allowed carries on; its harmony is exchanged if it
 //        changed (old notes off, then new notes on).
-//     b) triad, triadChannel, voicing, harmonyMode or the voices of the voicing
-//        (voicingMask: freeVoicing or voicingVoices): if the
+//     b) triad, triadChannel, voicing, harmonyMode, harmonySource, chordMode or
+//        the voices of the voicing (voicingMask: freeVoicing or voicingVoices): if the
 //        harmony stays on its channel and the new settings ask for exactly
 //        the voices that sound, nothing is sent. Otherwise the harmony notes
 //        end at once on the channel they were started on, and bend and
@@ -170,7 +175,8 @@
 //        pitch class is a chord tone. Hybrid B: a root that is not a chord tone
 //        and has stayed for hybridLockMs (R4c's 0.65-semitone window) switches
 //        to chord tones once, by (d).
-//     c) A new chord (the context's serial changed):
+//     c) A new chord (the context's serial changed, and not only because keys
+//        began or ended being struck):
 //        - a held note (R1c) the new mask does not allow ends; R3 applies to the
 //          tracker's note from then on (its 30 ms count starts again);
 //        - a note the player is bowing carries on, allowed or not: the filter
@@ -185,7 +191,9 @@
 //        no bend or controller is resent. revoiceCount() counts them.
 //     e) A harmony that would start while keys are being struck waits for that
 //        chord, at most 35 ms (ChordTracker::kMaxGatherSec); the main note is
-//        never delayed. If the note ends meanwhile, nothing starts.
+//        never delayed. If the note ends meanwhile, or the harmony is switched
+//        off or the main channel changes (R5), nothing starts; a change of the
+//        harmony settings decides again (R5b; with FixedKey it starts at once).
 //     f) With harmonySource == FixedKey the context is ignored and everything
 //        is as in 2.0, apart from the two filter changes of 2.1: pentaFilter
 //        ("Nur Pentatonik-Toene", the pentatonic of the key) and pentaSustain
@@ -210,7 +218,7 @@ class OutputStage
 {
 public:
     /** Upper bound of events one process() call appends for `numIn` input events. */
-    static constexpr int maxEventsFor (int numIn) noexcept { return 40 * numIn + 260; }
+    static constexpr int maxEventsFor (int numIn) noexcept { return 40 * numIn + 400; }
 
     void prepare (double hopsPerSecond) noexcept;
 
@@ -331,10 +339,7 @@ private:
     bool soloHas (int channel, int note) const noexcept;      ///< that track sounds this note there (frozen or not)
     bool harmonyHas (int channel, int note) const noexcept;
     bool frozenHas (int channel, int note) const noexcept;
-    bool sustainActive() const noexcept
-    {
-        return cfg.keyFilter && cfg.pentaSustain && (cfg.pentatonic || scale::noteCount (cfg.scaleMode) < 7);
-    }
+    bool sustainActive() const noexcept   { return (cfg.keyFilter || cfg.pentaFilter) && cfg.pentaSustain; }   // R1c
     /** A note left behind on the previous MIDI channel is never held (R5c). */
     bool canHold() const noexcept       { return sustainActive() && (cfg.mpe || cur.channel == cfg.midiChannel - 1); }
     /** The harmony has a channel of its own (R4a-e), else R4f. */
@@ -398,8 +403,25 @@ private:
     double hopRate = 750.0;
 
     // external chords (R9)
+    static bool chordsFor (const Settings& s) noexcept   { return s.harmonySource == HarmonySource::ExternalChords; }
+    static bool mirrorFor (const Settings& s) noexcept   { return s.triad && (s.mpe || s.triadChannel != s.midiChannel); }
+    bool chordsOn() const noexcept                        { return chordsFor (cfg); }
+    unsigned filterMask (const Settings&) const noexcept;                            // R1 / R9a
+    bool targetsFor (int root, const Settings&) const noexcept;                      // R9b
+    scale::Voices voicesFor (int root, const Settings&, bool targets) const noexcept;  // the one place voices are made
+    bool sameVoices (const scale::Voices&) const noexcept;
+    static bool sameHarmony (const chord::Context&, const chord::Context&) noexcept;
+    void applyChordChange (int offset, MidiEventList& out);                          // R9c
+    void revoice (int offset, MidiEventList& out);                                   // R9d
+    void countLock (int offset, MidiEventList& out);                                 // R9b, Hybrid B
+
     chord::Context pendingChord;   // handed over by setChord() for the next process()
-    uint32_t revoices = 0;
+    chord::Context chordNow;       // what this call works with
+    bool     harmTargets = false;  // R9b: the voices of the sounding harmony snap to chord tones
+    int      lockCount = 0;        // R9b, Hybrid B: hops the root has stayed a non-chord tone
+    int      lockHops = 248;       // hybridLockMs at the hop rate
+    bool     harmWaiting = false;  // R9e: the harmony waits for the chord being struck
+    uint32_t revoices = 0;         // counts on, never reset (the engine compares it hop by hop)
 };
 
 } // namespace vm
