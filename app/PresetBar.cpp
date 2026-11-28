@@ -42,8 +42,10 @@ PresetBar::PresetBar (PresetStore& s)
     saveButton.setConnectedEdges (juce::Button::ConnectedOnRight);
     saveAsButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
 
-    const auto tip = U ("Presets: Speichert alle aktuellen Einstellungen unter einem Namen. "
-                        "Kann auf der B\xc3\xbchne direkt per MIDI-Fu\xc3\x9f" "schalter (Program Change oder CC) umgeschaltet werden.");
+    // 2.1: the instrument profile's values stay when a preset is loaded.
+    const auto tip = U ("Presets: Speichert die aktuellen Einstellungen unter einem Namen \xe2\x80\x93 ohne die Werte des "
+                        "Instrumenten-Profils. Kann auf der B\xc3\xbchne direkt per MIDI-Fu\xc3\x9f" "schalter (Program Change "
+                        "oder CC) umgeschaltet werden.");
     nameButton.setTooltip (tip);
     saveButton.setTooltip (tip);
     saveAsButton.setTooltip (tip);

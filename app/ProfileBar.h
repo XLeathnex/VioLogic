@@ -32,6 +32,18 @@ public:
     void resized() override;
 
 private:
+    void showMenu();
+    void askCreate();
+    void askRename();
+    void askRemove();
+    void showDialog (juce::AlertWindow*, std::function<void (juce::AlertWindow&)> onConfirm);
+
     juce::ComboBox box;
     juce::TextButton menuButton;
+
+    vm::ProfileList shown;      ///< what show() was given last: names, the active one, unique names
+    bool adopt = false;
+    juce::String adoptVersion;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ProfileBar)
 };

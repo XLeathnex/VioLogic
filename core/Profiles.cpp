@@ -29,6 +29,20 @@ namespace
     template <typename T> T clampTo (T v, T lo, T hi) noexcept { return std::min (hi, std::max (lo, v)); }
     bool near (float a, float b) noexcept { return std::abs (a - b) < 1.0e-4f; }
 
+    constexpr int kDeadZoneField = 13;               // index of "padDeadZone" in kProfileFields
+    constexpr int kMaxId = 1000000000;               // ids from disk above this are treated as invalid
+    constexpr const char* kFallbackName = "Profil";  // a profile without a name (from disk)
+
+    /** ASCII lower case; other bytes (UTF-8) stay as they are. */
+    std::string lower (const std::string& s)
+    {
+        std::string out (s);
+        for (auto& c : out)
+            if (c >= 'A' && c <= 'Z')
+                c = static_cast<char> (c - 'A' + 'a');
+        return out;
+    }
+
     /** Field i of the two values differs. */
     bool differs (const ProfileValues& a, const ProfileValues& b, int i) noexcept
     {
@@ -100,54 +114,185 @@ bool sameProfileValues (const ProfileValues& a, const ProfileValues& b) noexcept
     return true;
 }
 
-std::vector<int> outsideChanges (const ProfileValues&, const ProfileValues&)
+std::vector<int> outsideChanges (const ProfileValues& outside, const ProfileValues& profile)
 {
-    return {};
+    std::vector<int> changed;
+    for (int i = 0; i < kProfileFieldCount; ++i)
+    {
+        if (! differs (outside, profile, i))
+            continue;
+
+        // 2.0 clamps the dead zone to its own maximum when it writes the camera settings: no change.
+        if (i == kDeadZoneField && near (outside.deadZone, std::min (profile.deadZone, ProfileValues::kLegacyMaxDeadZone)))
+            continue;
+
+        changed.push_back (i);
+    }
+    return changed;
 }
 
-void applyLowestLatency (Settings&) noexcept {}
+void applyLowestLatency (Settings& e) noexcept
+{
+    // 2.0 also set both octave guards and switched the jump guard off: those belong to the profile now.
+    e.response = Response::Fast;
+    e.bendMode = BendMode::Continuous;
+    e.vibratoSmoothing = 0.0f;
+    e.dynamicsSmoothingMs = 0.0f;
+    e.overlapMs = 0.0f;
+    e.releaseMs = 0.0f;
+}
 
 //==============================================================================
-const InstrumentProfile* ProfileList::find (int) const noexcept
+const InstrumentProfile* ProfileList::find (int id) const noexcept
 {
+    if (id <= 0)
+        return nullptr;
+
+    for (const auto& p : list)
+        if (p.id == id)
+            return &p;
     return nullptr;
 }
 
-bool ProfileList::setActive (int) noexcept
+bool ProfileList::setActive (int id) noexcept
 {
+    if (find (id) == nullptr)
+        return false;
+
+    active = id;
+    return true;
+}
+
+std::string ProfileList::uniqueName (const std::string& wanted, int exceptId) const
+{
+    const auto taken = [this, exceptId] (const std::string& name)
+    {
+        const auto key = lower (name);
+        for (const auto& p : list)
+            if (p.id != exceptId && lower (p.name) == key)
+                return true;
+        return false;
+    };
+
+    if (! taken (wanted))
+        return wanted;
+
+    // At most list.size() names can be taken, so one of these is free.
+    for (size_t n = 2; n < list.size() + 3; ++n)
+        if (auto candidate = wanted + " " + std::to_string (n); ! taken (candidate))
+            return candidate;
+
+    return wanted + " " + std::to_string (list.size() + 3);
+}
+
+int ProfileList::add (const std::string& name, const ProfileValues& values)
+{
+    if (counter >= kMaxId)
+        return 0;
+
+    InstrumentProfile p;
+    p.id = counter++;
+    p.name = uniqueName (name.empty() ? std::string (kFallbackName) : name);
+    p.values = values.clamped();
+    list.push_back (std::move (p));
+
+    if (active == 0)
+        active = list.back().id;
+    return list.back().id;
+}
+
+bool ProfileList::rename (int id, const std::string& name)
+{
+    if (name.empty())
+        return false;
+
+    for (auto& p : list)
+        if (p.id == id)
+        {
+            p.name = uniqueName (name, id);
+            return true;
+        }
     return false;
 }
 
-int ProfileList::add (const std::string&, const ProfileValues&)
+int ProfileList::remove (int id)
 {
-    return 0;
-}
+    if (list.size() < 2)
+        return 0;
 
-bool ProfileList::rename (int, const std::string&)
-{
-    return false;
-}
+    const auto it = std::find_if (list.begin(), list.end(), [id] (const InstrumentProfile& p) { return p.id == id; });
+    if (it == list.end())
+        return 0;
 
-int ProfileList::remove (int)
-{
+    const auto index = static_cast<size_t> (it - list.begin());
+    list.erase (it);
+
+    if (active == id)
+        active = list[std::min (index, list.size() - 1)].id;   // the next one, or the one before the last
     return active;
 }
 
-bool ProfileList::updateActive (const ProfileValues&)
+bool ProfileList::updateActive (const ProfileValues& values)
 {
+    for (auto& p : list)
+        if (p.id == active)
+        {
+            const auto v = values.clamped();
+            if (sameProfileValues (p.values, v))
+                return false;
+
+            p.values = v;
+            return true;
+        }
     return false;
 }
 
-std::string ProfileList::uniqueName (const std::string& wanted, int) const
+int ProfileList::step (int fromId, int delta) const noexcept
 {
-    return wanted;
+    if (list.empty())
+        return 0;
+
+    const auto n = static_cast<long> (list.size());
+    long index = -1;
+    for (long i = 0; i < n; ++i)
+        if (list[static_cast<size_t> (i)].id == fromId)
+            index = i;
+
+    // An unknown start: forwards begins at the first, backwards at the last.
+    if (index < 0)
+        return delta >= 0 ? list.front().id : list.back().id;
+
+    const long moved = ((index + static_cast<long> (delta) % n) % n + n) % n;
+    return list[static_cast<size_t> (moved)].id;
 }
 
-int ProfileList::step (int fromId, int) const noexcept
+void ProfileList::restore (std::vector<InstrumentProfile> profiles, int activeId, int nextIdValue)
 {
-    return fromId;
-}
+    list.clear();
+    active = 0;
 
-void ProfileList::restore (std::vector<InstrumentProfile>, int, int) {}
+    const auto valid = [] (int id) { return id > 0 && id < kMaxId; };
+
+    counter = valid (nextIdValue) ? nextIdValue : 1;
+    for (const auto& p : profiles)
+        if (valid (p.id))
+            counter = std::max (counter, p.id + 1);
+
+    for (auto& p : profiles)
+    {
+        if (! valid (p.id) || find (p.id) != nullptr)
+        {
+            if (counter >= kMaxId)
+                continue;
+            p.id = counter++;   // a copied entry with the same id gets its own
+        }
+
+        p.name = uniqueName (p.name.empty() ? std::string (kFallbackName) : p.name);
+        p.values = p.values.clamped();
+        list.push_back (std::move (p));
+    }
+
+    active = find (activeId) != nullptr ? activeId : (list.empty() ? 0 : list.front().id);
+}
 
 } // namespace vm
