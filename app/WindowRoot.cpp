@@ -48,8 +48,16 @@ void WindowRoot::resized()
     const bool full = isFullScreenNow();
     view.prepareFullscreen (full);
 
-    const auto plan = full ? layout::fullscreen (getWidth(), getHeight(), view.wantsDock(), CameraPanel::kHeight)
-                           : layout::windowed();
+    auto plan = full ? layout::fullscreen (getWidth(), getHeight(), view.wantsDock(), CameraPanel::kHeight)
+                     : layout::windowed();
+
+    // 2.1.1: the window is resizable (only so that macOS's own fullscreen applies) and can be made
+    // larger by hand; the view then keeps its size in the middle.
+    if (! full)
+    {
+        plan.offsetX = (float) juce::jmax (0, (getWidth() - plan.width) / 2);
+        plan.offsetY = (float) juce::jmax (0, (getHeight() - plan.height) / 2);
+    }
     const bool changed = ! samePlan (plan, view.currentPlan());
     view.setPlan (plan);
 

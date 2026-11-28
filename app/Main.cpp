@@ -391,9 +391,10 @@ private:
             setContentOwned (root, true);
 
             // Fullscreen is macOS's own (the green button, 2.1.1): only a resizable window with that
-            // button gets it. The size stays fixed outside fullscreen; JUCE ignores the limits inside.
+            // button gets it. Only a minimum: a maximum could hold the window at its size while macOS
+            // makes it fullscreen. A larger window shows the view in its middle (WindowRoot).
             setResizable (true, false);
-            setResizeLimits (getWidth(), getHeight(), getWidth(), getHeight());
+            setResizeLimits (getWidth(), getHeight(), 100000, 100000);
 
             juce::Point<int> topLeft;
             if (root->main().savedWindowPosition (topLeft))
