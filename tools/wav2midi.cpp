@@ -1,12 +1,17 @@
 // Offline tool: runs a WAV or AIFF recording through the engine and prints the notes.
 //
-//   violinmidi_wav recording.wav [--mode continuous|smoothed|quantized]
+//   violinmidi_wav recording.wav [--settings file.txt] [--mode continuous|smoothed|quantized]
 //                  [--range N] [--lowest N] [--gate dB] [--gain dB]
 //                  [--response fast|normal|safe] [--trace file.csv]
 //
-// Useful for checking real recordings without the app or a Mac.
+// --settings reads the engine settings as "key=value" text (a calibration
+// report's settings-before.txt / settings-after.txt) first; the other options
+// then override it. Useful for checking real recordings without the app or a Mac.
 
 #include "../core/Engine.h"
+#include "../core/SettingsText.h"
+
+#include <sstream>
 
 #include <algorithm>
 #include <cctype>
@@ -235,18 +240,40 @@ int main (int argc, char** argv)
 {
     if (argc < 2)
     {
-        std::printf ("usage: violinmidi_wav file.wav [--mode continuous|smoothed|quantized] [--range N]\n"
+        std::printf ("usage: violinmidi_wav file.wav [--settings file.txt] [--mode continuous|smoothed|quantized] [--range N]\n"
                      "       [--lowest N] [--gate dB] [--gain dB] [--response fast|normal|safe] [--trace file.csv]\n");
         return 2;
     }
 
     vm::Settings settings;
     std::string tracePath;
+
+    // --settings first, whatever its place: the other options override it
+    for (int i = 2; i + 1 < argc; ++i)
+        if (std::string (argv[i]) == "--settings")
+        {
+            std::ifstream file (argv[i + 1], std::ios::binary);
+            if (! file)
+            {
+                std::printf ("error: cannot read %s\n", argv[i + 1]);
+                return 1;
+            }
+            std::ostringstream text;
+            text << file.rdbuf();
+            std::vector<std::string> unknown;
+            if (! vm::settingsfile::fromText (text.str(), settings, &unknown))
+                std::printf ("# %s: some lines were not key=value\n", argv[i + 1]);
+            for (const std::string& key : unknown)
+                std::printf ("# %s: unknown key %s (ignored)\n", argv[i + 1], key.c_str());
+        }
+
     for (int i = 2; i < argc; ++i)
     {
         const std::string a = argv[i];
         const char* value = i + 1 < argc ? argv[i + 1] : "";
-        if (a == "--mode")
+        if (a == "--settings")
+            ++i;
+        else if (a == "--mode")
         {
             if (std::strcmp (value, "smoothed") == 0) settings.bendMode = vm::BendMode::Smoothed;
             else if (std::strcmp (value, "quantized") == 0) settings.bendMode = vm::BendMode::Quantized;
@@ -332,10 +359,12 @@ int main (int argc, char** argv)
     if (! tracePath.empty())
     {
         std::ofstream csv (tracePath);
-        csv << "time,voiced,pitch,clarity,level_db,active,note\n";
+        // 2.1: three columns at the end, so existing scripts keep working
+        csv << "time,voiced,pitch,clarity,level_db,active,note,hint_clarity,octave_doubt,stage_note\n";
         for (const auto& row : trace)
             csv << row.timeSec << ',' << (row.voiced ? 1 : 0) << ',' << row.pitch << ',' << row.clarity << ','
-                << row.levelDb << ',' << (row.active ? 1 : 0) << ',' << row.note << '\n';
+                << row.levelDb << ',' << (row.active ? 1 : 0) << ',' << row.note << ',' << row.hintClarity << ','
+                << (row.octaveDoubt ? 1 : 0) << ',' << row.stageNote << '\n';
     }
     return 0;
 }

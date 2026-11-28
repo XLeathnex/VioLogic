@@ -1,12 +1,15 @@
 // Offline tool: plays the harmony voices of a recording with its own sound.
 //
-//   violinmidi_harmonize in.wav|in.aiff out.wav [--voicing N] [--key ROOT] [--scale N]
+//   violinmidi_harmonize in.wav|in.aiff out.wav [--settings file.txt] [--voicing N] [--key ROOT] [--scale N]
 //        [--body 0..1] [--ensemble 0..1] [--spread 0..1] [--hicut Hz] [--nodrop] [--gain dB]
 //        [--drykill] [--release ms] [--overlap ms] [--coupling 0..1] [--chromatic] [--harmony dB]
 //        [--start s] [--length s] [--report]
 //
 // --body and --hicut set the formant and high-cut curves flat at that value;
 // without them the standard key-tracked curves of the app are used.
+// --settings reads the engine settings as "key=value" text (a calibration
+// report's settings-after.txt) first; the other options then override it, and
+// the harmony and its sound are always on (that is what this tool plays).
 //
 // The recording runs through vm::Engine with the harmony on (as violinmidi_wav
 // does); at every analysis hop a Harmonizer::Frame is built from the engine's
@@ -16,6 +19,7 @@
 
 #include "../core/Engine.h"
 #include "../core/Harmonizer.h"
+#include "../core/SettingsText.h"
 
 #include <algorithm>
 #include <cctype>
@@ -25,6 +29,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -539,7 +544,7 @@ int main (int argc, char** argv)
 {
     if (argc < 3)
     {
-        std::printf ("usage: violinmidi_harmonize in.wav|in.aiff out.wav [--voicing N] [--key ROOT] [--scale N]\n"
+        std::printf ("usage: violinmidi_harmonize in.wav|in.aiff out.wav [--settings file.txt] [--voicing N] [--key ROOT] [--scale N]\n"
                      "       [--body 0..1] [--ensemble 0..1] [--spread 0..1] [--hicut Hz] [--nodrop] [--gain dB] [--drykill]\n"
                      "       [--release ms] [--overlap ms] [--coupling 0..1] [--chromatic] [--harmony dB]\n"
                      "       [--start s] [--length s] [--report]\n"
@@ -549,6 +554,24 @@ int main (int argc, char** argv)
     }
 
     vm::Settings s;
+    // --settings first, whatever its place: the other options override it
+    for (int i = 3; i + 1 < argc; ++i)
+        if (std::string (argv[i]) == "--settings")
+        {
+            std::ifstream file (argv[i + 1], std::ios::binary);
+            if (! file)
+            {
+                std::printf ("error: cannot read %s\n", argv[i + 1]);
+                return 1;
+            }
+            std::ostringstream text;
+            text << file.rdbuf();
+            std::vector<std::string> unknown;
+            if (! vm::settingsfile::fromText (text.str(), s, &unknown))
+                std::printf ("# %s: some lines were not key=value\n", argv[i + 1]);
+            for (const std::string& key : unknown)
+                std::printf ("# %s: unknown key %s (ignored)\n", argv[i + 1], key.c_str());
+        }
     s.triad = true;
     s.audioHarmony = true;
     bool wantReport = false, throughEngine = false, normalise = false;
@@ -558,7 +581,8 @@ int main (int argc, char** argv)
         const std::string a = argv[i];
         const char* value = i + 1 < argc ? argv[i + 1] : "0";
         auto num = [&] { ++i; return std::atof (value); };
-        if (a == "--voicing")        s.voicing = (int) num();
+        if (a == "--settings")       ++i;
+        else if (a == "--voicing")   s.voicing = (int) num();
         else if (a == "--key")       s.keyRoot = (int) num();
         else if (a == "--scale")     s.scaleMode = (int) num();
         else if (a == "--body")      s.formantCurve = vm::curve::flat ((float) num());
