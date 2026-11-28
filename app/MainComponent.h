@@ -414,6 +414,7 @@ private:
     Options options;
     juce::String wantedInput;        // the audio input the user chose (in the settings window), not JUCE's fallback
     bool reconcileQueued = false, reconciling = false;
+    bool harmonizerWasOn = false;    // pushSettings(): the harmonizer was switched on since the last push
     juce::String lastReconcile;      // the decision applied last and the devices it was made for: not again
     juce::String audioInitError;
     bool midiPortOk = false, loading = false, audioReady = false;

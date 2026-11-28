@@ -1032,8 +1032,10 @@ void MainComponent::pushSettings()
         gateOffSlider.setValue (gateSlider.getValue(), quiet);
     e.gateOffDb = (float) gateOffSlider.getValue();
 
-    if (e.audioHarmony)
-        reconcileAudio();   // switched on: the harmonizer needs somewhere to play
+    // Switched on: the harmonizer needs somewhere to play (device changes reconcile by themselves).
+    if (e.audioHarmony && ! harmonizerWasOn)
+        reconcileAudio();
+    harmonizerWasOn = e.audioHarmony;
     host.setSettings (hostSettings());
 
     // controls that do nothing right now are dimmed, not hidden
