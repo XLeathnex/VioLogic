@@ -285,7 +285,7 @@ int main (int argc, char** argv)
             else if (std::strcmp (value, "safe") == 0) settings.response = vm::Response::Safe;
             ++i;
         }
-        else if (a == "--range")  { settings.bendRangeSemis = std::atoi (value); ++i; }
+        else if (a == "--range")  { settings.bendRangeSemis = (float) std::atoi (value); ++i; }
         else if (a == "--lowest") { settings.lowestNote = std::atoi (value); ++i; }
         else if (a == "--gate")   { settings.gateDb = (float) std::atof (value); ++i; }
         else if (a == "--gain")   { settings.inputGainDb = (float) std::atof (value); ++i; }
