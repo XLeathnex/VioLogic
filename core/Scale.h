@@ -202,33 +202,6 @@ constexpr uint64_t presetMask (int voicing) noexcept
     return mask;
 }
 
-/** Semitones from `note` to the voice the template distance `semitones` stands
-    for. Diatonic: the distance is read as a scale step and counted in the
-    seven-note scale (in C major a third above D is F, a fifth below E is A).
-    Chromatic, or a note outside the scale: the distance itself. */
-inline int templateInterval (int note, int root, int mode, int semitones, bool diatonic) noexcept
-{
-    if (! diatonic)
-        return semitones;
-
-    const ScaleDef& s = kScales[kScales[clampMode (mode)].parent];
-    const int relative = pitchClass (note - root);
-
-    int index = -1;
-    for (int i = 0; i < 7 && index < 0; ++i)
-        if (s.steps[i] == relative)
-            index = i;
-
-    if (index < 0)
-        return semitones;
-
-    const int octaves = floorDiv (semitones, 12);
-    const int within = semitones - 12 * octaves;
-    const int target = index + kStepOfSemitone[within] + 7 * octaves;
-    const int targetOctaves = floorDiv (target, 7);
-    return s.steps[target - 7 * targetOctaves] + 12 * targetOctaves - relative;
-}
-
 /** templateInterval() counted in any seven steps above `scaleRoot` (2.1: the chord scales of
     Chord.h), always diatonic. A note outside those steps: the distance itself. */
 inline int templateIntervalIn (int note, int scaleRoot, const int8_t* steps7, int semitones) noexcept
@@ -248,6 +221,22 @@ inline int templateIntervalIn (int note, int scaleRoot, const int8_t* steps7, in
     const int target = index + kStepOfSemitone[within] + 7 * octaves;
     const int targetOctaves = floorDiv (target, 7);
     return steps7[target - 7 * targetOctaves] + 12 * targetOctaves - relative;
+}
+
+/** Semitones from `note` to the voice the template distance `semitones` stands
+    for. Diatonic: the distance is read as a scale step and counted in the
+    seven-note scale (in C major a third above D is F, a fifth below E is A).
+    Chromatic, or a note outside the scale: the distance itself. */
+inline int templateInterval (int note, int root, int mode, int semitones, bool diatonic) noexcept
+{
+    if (! diatonic)
+        return semitones;
+
+    const ScaleDef& s = kScales[kScales[clampMode (mode)].parent];
+    int8_t steps[7];
+    for (int i = 0; i < 7; ++i)
+        steps[i] = static_cast<int8_t> (s.steps[i]);
+    return templateIntervalIn (note, root, steps, semitones);
 }
 
 struct Voices

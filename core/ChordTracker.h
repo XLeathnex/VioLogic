@@ -59,6 +59,33 @@ public:
     void heldKeys (uint32_t (&words)[4]) const noexcept;
 
 private:
+    bool held (int note) const noexcept;
+    bool inRange (int note) const noexcept   { return cfg.wholeKeyboard || note < cfg.split; }
+    uint16_t heldInRange (int& lowest) const noexcept;
+    void noteOn (int note, uint16_t channelBit) noexcept;
+    void noteOff (int note, uint16_t channelBit) noexcept;
+    void pedalUp (uint16_t channelBit) noexcept;
+    void releaseChannel (uint16_t channelBit) noexcept;
+    void applyConfig (const Config&) noexcept;
+    void commitStrike() noexcept;
+    void commitShrink() noexcept;
+    void reevaluate() noexcept;
+    void take (const chord::Chord&, bool strike) noexcept;
+    void keepWithBass (int bassPitchClass) noexcept;
+    void noChord() noexcept;
+    void publish (const chord::Context&) noexcept;
+
+    uint16_t down[128] = {};        // channel bits: key physically down
+    uint16_t sustained[128] = {};   // channel bits: released while the pedal was down
+    uint16_t pedal = 0;             // channel bits: CC 64 >= 64 (it holds every channel)
+    uint16_t struck = 0;            // pitch classes struck in the current strike, also if released again
+    int  struckLowest = 128;        // the lowest key of the current strike
+    bool gathering = false, shrinkPending = false, configured = false;
+    int  gatherHops = 0, quietHops = 0, shrinkHops = 0;
+    int  quietLimit = 9, gatherLimit = 26, shrinkLimit = 30;   // at 750 hops/s
+    Config cfg;
+    chord::Chord current;           // the chord in force (held or latched); invalid: none
+    chord::KeyContext keyContext;
     chord::Context ctx;
 };
 

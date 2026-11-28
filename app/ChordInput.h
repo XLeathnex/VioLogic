@@ -43,9 +43,16 @@ public:
 private:
     void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage&) override;   // MIDI thread
     void handleAsyncUpdate() override;
+    void tryOpen();
+    void closeInput();
 
     AudioHost& host;
     juce::String wanted, excluded;
+    std::unique_ptr<juce::MidiInput> input;          // message thread; closed before another one opens
+    juce::MidiDeviceListConnection deviceListConnection;
+    std::function<void (int)> learnCallback;         // message thread only
+    std::atomic<bool> learning { false };
+    std::atomic<int>  learnedNote { -1 };
     std::atomic<unsigned int> received { 0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChordInput)
