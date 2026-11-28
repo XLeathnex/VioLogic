@@ -468,9 +468,11 @@ namespace
             {
                 if (auto* hud = dynamic_cast<PadHud*> (child))
                 {
-                    hudArea = hud->getBounds();
-                    if (! hudArea.isEmpty() && ! overlay.translated (d.getX(), d.getY()).contains (hudArea))
+                    const auto area = hud->getBounds();
+                    if (! area.isEmpty() && ! overlay.translated (d.getX(), d.getY()).contains (area))
                         fail (describe (*hud) + " is not in the display's overlay area");
+                    if (hud->isVisible())   // the camera runs: the freeze badge must keep clear of it
+                        hudArea = area;
                 }
             }
             for (auto* child : view.getChildren())

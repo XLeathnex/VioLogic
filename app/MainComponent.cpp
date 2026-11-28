@@ -267,7 +267,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
         saveSettings();
     };
     padHud.setInterceptsMouseClicks (false, false);
-    addAndMakeVisible (padHud);
+    addChildComponent (padHud);        // while the camera runs (placeOverlays)
     addChildComponent (freezeBadge);   // shown while the harmony is frozen
 
     // keys in the camera's own window: N, M and fullscreen
@@ -2467,6 +2467,7 @@ void MainComponent::applyCameraSettings (const CameraSettings& next)
     }
 
     padHud.setAxisNames (padTargetName (cameraSettings.xTarget), padTargetName (cameraSettings.yTarget));
+    placeOverlays();
     setStatusDot (cameraButton, cameraSettings.enabled);
     camera.setTracking (trackingFor (cameraSettings));   // marker and bow hand (2.1)
     host.setSettings (hostSettings());
@@ -2547,6 +2548,7 @@ void MainComponent::cameraStateChanged()
         if (cameraPanel != nullptr)
             cameraPanel->setPowerState (false);
         padHud.setState (pad.x(), pad.y(), false);
+        placeOverlays();
         setStatusDot (cameraButton, false);
         host.setSettings (hostSettings());
     }
@@ -3311,9 +3313,7 @@ void MainComponent::layoutDock()
 void MainComponent::layoutDisplay (juce::Rectangle<int> displayArea)
 {
     display.setBounds (displayArea);
-    const auto overlay = display.overlayArea().translated (displayArea.getX(), displayArea.getY());
-    padHud.setBounds (overlay);
-    freezeBadge.setTopLeftPosition (overlay.getRight() + 8, overlay.getY());   // beside the pad display, over the older notes
+    placeOverlays();
 
     // under the note: the master switch, below it the two freeze buttons side by side, each as wide
     // as its text needs and the rest shared ("Harmonie halten" is the longer one)
@@ -3329,6 +3329,17 @@ void MainComponent::layoutDisplay (juce::Rectangle<int> displayArea)
     }
     freezeRow.removeFromLeft (6);
     freezeHarmonyButton.setBounds (freezeRow);
+}
+
+void MainComponent::placeOverlays()
+{
+    // The pad display exists while the camera can move values. The freeze badge sits beside it then,
+    // over the older notes; without it at the left of the overlay area, under the zoom strip.
+    const auto overlay = display.overlayArea().translated (display.getX(), display.getY());
+    const bool hudShown = cameraSettings.enabled || options.demo;
+    padHud.setBounds (overlay);
+    padHud.setVisible (hudShown);
+    freezeBadge.setTopLeftPosition (hudShown ? overlay.getRight() + 8 : overlay.getX(), overlay.getY());
 }
 
 void MainComponent::layoutColumns (juce::Rectangle<int> band)

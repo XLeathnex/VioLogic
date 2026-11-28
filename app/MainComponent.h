@@ -210,6 +210,7 @@ private:
     void layoutStatus (juce::Rectangle<int>);
     void layoutDock();
     void layoutDisplay (juce::Rectangle<int>);
+    void placeOverlays();       // the pad display and the freeze badge over the display (they follow the camera)
     void layoutColumns (juce::Rectangle<int>);
     void paintHeader (juce::Graphics&);
     void paintColumns (juce::Graphics&);
