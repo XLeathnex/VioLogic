@@ -174,7 +174,7 @@ scale::Voices voices (int note, const Context&, uint64_t voicingMask, ChordMode,
 // Names (user interface only; not real-time)
 
 /** The chord symbol in UTF-8 with real sharp, flat and degree signs, e.g. C#m7b5/G#, Bb, F(dim)7
-    (written here in ASCII); letters as in the app's root menu (B = H). Empty for an invalid chord. */
+    (written here in ASCII); letters as in the app's root menu (B, not H). Empty for an invalid chord. */
 std::string symbol (const Chord&, bool flats);
 
 /** "Ionisch", "Phrygisch Dominant" ... */
