@@ -3,6 +3,7 @@
 #include "Brand.h"
 #include "Engine.h"
 #include "LayoutCheck.h"
+#include "MainComponent.h"
 #include "PresetStore.h"
 #include "CameraSettings.h"
 #include "MidiRemote.h"
@@ -308,7 +309,11 @@ namespace
         for (const auto& line : ProfileStore::selfTest())
             expect (false, line.toRawUTF8());
 
-        say (ok ? "storage: presets, settings file and instrument profiles read back what was written" : "storage: FAILED");
+        // 2.1: the calibration's host - a draft never on disk, "Speichern" writes the after values
+        for (const auto& line : MainComponent::calibrationSelfTest())
+            expect (false, line.toRawUTF8());
+
+        say (ok ? "storage: presets, settings file, instrument profiles and the calibration's saving read back what was written" : "storage: FAILED");
         return ok;
     }
 }

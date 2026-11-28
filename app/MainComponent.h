@@ -13,6 +13,8 @@
 
 #include "AudioHost.h"
 #include "AudioPanel.h"
+#include "CalibrationSession.h"
+#include "CalibrationWizard.h"
 #include "CameraSettings.h"
 #include "CameraTracker.h"
 #include "ChordInput.h"
@@ -120,7 +122,8 @@ private:
 
 class MainComponent final : public juce::Component,
                             private juce::Timer,
-                            private juce::ChangeListener
+                            private juce::ChangeListener,
+                            private CalibrationHost          // the calibration wizard's access to the app (2.1)
 {
 public:
     struct Options
@@ -130,7 +133,7 @@ public:
         bool showSettingsAtStart = false;
         int  settingsPage = 0;          ///< page of the settings window opened at start
         bool showVoicingAtStart = false; ///< open the free-voicing panel (layout checks)
-        int  showPanelAtStart = 0;       ///< 1: tracking filters, 2: audio harmonizer, 3: camera (layout checks)
+        int  showPanelAtStart = 0;       ///< 1: tracking filters, 2: audio harmonizer, 3: camera, 4-6: calibration intro, step, result (layout checks)
         int  showMenuAtStart = 0;        ///< 1: open the list of scales, 2: the list of voicings (layout checks)
         juce::String notice;            ///< shown in the status line at start
 
@@ -166,6 +169,12 @@ public:
     void setFullscreen (bool on);
     /** Ctrl + Cmd + F. */
     static bool isFullscreenKey (const juce::KeyPress&);
+
+    /** "--selftest" (2.1): the calibration's host on a main view whose settings and presets live in a
+        temporary folder - a draft never reaches the disk, "Speichern" writes the after values into
+        the file and the profile (critique 2.7), the presets get the sound and get it back, and the
+        calibrated MIDI params are locked (critique 2.15). Empty if all pass, else one line per failure. */
+    static juce::StringArray calibrationSelfTest();
 
 private:
     struct Item
@@ -277,6 +286,35 @@ private:
         for during the start animation, it counts from the animation's end. */
     void showNotice (const juce::String& text, int seconds = 6);
 
+    // --- 2.1: the automatic calibration ("Einmessen")
+    class CalibrationWindow;                       // a DialogWindow whose close button and ESC ask the session
+    void showCalibration (int demo = -1);          // -1 a real run; 0/1/2 = CalibrationSession::Demo (layout checks)
+    void closeCalibration();
+    void setLiveDeadZone (float);                  // the camera dead zone live, not saved (a draft)
+    void refreshPresetImage();                     // presetImage from the preset file, and the modified mark
+
+    // CalibrationHost
+    const vm::Settings& savedEngine() const override   { return settings.engine; }
+    float savedDeadZone() const override                { return cameraSettings.pad.deadZone; }
+    bool  cameraDelivering() const override             { return cameraSettings.enabled && cameraHasPicture; }
+    juce::String profileName() const override;
+    int   presetSlot() const override                   { return presetBar->currentSlot(); }
+    juce::String presetLabel() const override;
+    AudioHost& audio() override                         { return host; }
+    juce::String audioDescription() const override;
+    int   calibrationMode() const override              { return settings.calibrationMode; }
+    void  setCalibrationMode (int) override;
+    juce::String lastCalibration() const override      { return settings.lastCalibration; }
+    void  setLastCalibration (const juce::String&) override;
+    void  setCalibrating (bool) override;
+    void  showDraft (const vm::calib::DetectionValues&, const vm::calib::SoundValues&) override;
+    void  endDraft() override;
+    void  commitDraft() override;
+    bool  saveDetection (const vm::calib::DetectionValues&) override;
+    bool  saveSound (const vm::calib::SoundValues&) override;
+    bool  applySoundToAllPresets (const vm::calib::SoundValues&, int measuredVoices, PresetUndo&) override;
+    bool  undoPresets (const PresetUndo&) override;
+
     juce::ApplicationProperties appProperties;
     std::unique_ptr<juce::PropertiesFile> ownSettingsFile;   // Options::settingsFolder (layout checks); else appProperties
     std::unique_ptr<SettingsStore> store;
@@ -294,7 +332,14 @@ private:
     std::unique_ptr<PresetStore> presets;
     std::unique_ptr<PresetBar> presetBar;
     juce::String presetImage;        // the settings as the current preset holds them
-    juce::TextButton audioButton, cameraButton;   // at the right of the presets
+    juce::TextButton calibrateButton, audioButton, cameraButton;   // at the right of the presets
+
+    // the calibration (2.1): alive while its window is open
+    std::unique_ptr<CalibrationSession> calibration;
+    juce::Component::SafePointer<juce::DialogWindow> calibrationDialog;
+    std::optional<vm::Settings> draftSaved;        // the saved engine while a draft is shown (critique 2.7)
+    float draftSavedDeadZone = 0.06f;
+    bool  calibrating = false;                     // the wizard is open: presets, profiles and the calibrated params are locked
 
     // camera control: the violin scroll as a two-axis pad, and head gestures
     CameraTracker camera;
@@ -339,7 +384,7 @@ private:
     // input
     ProfileStore profiles;           // the instrument profiles (2.1), stored in the settings file
     ProfileBar profileBar;
-    juce::Label profileName;
+    juce::Label profileTitle;     // "Instrument", the name above the profile bar
     std::optional<vm::ProfileValues> outsideValues;   // what another version left in the plain keys (the profile won)
     juce::String outsideVersion;
     LevelMeter levelMeter;
@@ -399,7 +444,6 @@ private:
     juce::uint32 noticeUntil = 0;
     int noticeSeconds = 0;
     bool splashDone = false;         // the start animation has ended
-    bool calibrating = false;        // the calibration wizard is open: no profile changes (2.1)
 
     std::vector<Column> columns;
     ButtonRow pageRow;               // paged fullscreen columns: the switch between the two halves

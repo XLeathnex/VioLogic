@@ -12,6 +12,7 @@
 #include "Theme.h"
 #include "TrackingPanel.h"
 #include "OutputRouting.h"
+#include "ProfileStore.h"
 #include "Updater.h"
 #include "VoicingPanel.h"
 #include "WindowRoot.h"
@@ -197,6 +198,14 @@ MainComponent::MainComponent (const Options& o) : options (o)
     presetBar->onFactory = [this] { applyLowestLatency(); };
     addAndMakeVisible (*presetBar);
 
+    // 2.1: the automatic calibration (spec 6, word for word)
+    calibrateButton.setButtonText (U ("Einmessen \xe2\x80\xa6"));
+    calibrateButton.setTooltip (U ("F\xc3\xbchrt dich durch 7 Spielschritte zur Kalibrierung von Geige und Harmonizer. Der Normalmodus stellt alle "
+                                   "Regler automatisch ein; der Profimodus erstellt zus\xc3\xa4tzlich eine Diagnose-Aufnahme f\xc3\xbcr Claude."));
+    calibrateButton.setWantsKeyboardFocus (false);
+    calibrateButton.onClick = [this] { showCalibration(); };
+    addAndMakeVisible (calibrateButton);
+
     audioButton.setButtonText (U ("Audio-Harmonizer \xe2\x80\xa6"));
     audioButton.setTooltip (U ("Spielt die Harmoniestimmen mit dem eigenen Klang der Geige \xc3\xbc" "ber den Audio-Ausgang. "
                                "Der Punkt zeigt, ob er an (gr\xc3\xbcn) oder aus (rot) ist. Ein Klick \xc3\xb6" "ffnet sein Fenster mit Kurven und Reglern."));
@@ -284,14 +293,15 @@ MainComponent::MainComponent (const Options& o) : options (o)
 
     // --- input
     addColumn ("Eingang");
-    setupName (profileName, "Instrument");
+    setupName (profileTitle, "Instrument");
     profileBar.onSelect = [this] (int id) { selectProfile (id); };
     profileBar.onCreate = [this] (const juce::String& name, bool factory) { createProfile (name, factory); };
     profileBar.onRename = [this] (int id, const juce::String& name) { renameProfile (id, name); };
     profileBar.onRemove = [this] (int id) { removeProfile (id); };
     profileBar.onAdopt = [this] { adoptOutsideValues(); };
+    profileBar.onCalibrate = [this] { showCalibration(); };
     addAndMakeVisible (profileBar);
-    addItem (profileName, profileBar);
+    addItem (profileTitle, profileBar);
     refreshProfileBar();
 
     setupName (meterName, "Pegel");
@@ -668,7 +678,11 @@ MainComponent::MainComponent (const Options& o) : options (o)
     remote.fromJson (settings.midiMapJson);
     remote.setProgramChannel (settings.midiProgramChannel);
     remote.onParam = [this] (int index, bool isNote, int value) { remoteControl (index, isNote, value); };
-    remote.onProgramChange = [this] (int program) { presetBar->loadSlot (program + 1); };
+    remote.onProgramChange = [this] (int program)
+    {
+        if (! calibrating)   // the presets are locked while the calibration runs (2.1)
+            presetBar->loadSlot (program + 1);
+    };
     remote.addChangeListener (this);
 
     updates.onRestart = [] { juce::JUCEApplication::getInstance()->systemRequestedQuit(); };
@@ -688,6 +702,8 @@ MainComponent::MainComponent (const Options& o) : options (o)
             if (safeThis->options.showPanelAtStart == 1) safeThis->showTrackingPanel();
             if (safeThis->options.showPanelAtStart == 2) safeThis->showAudioPanel();
             if (safeThis->options.showPanelAtStart == 3) safeThis->showCamera();
+            if (safeThis->options.showPanelAtStart >= 4 && safeThis->options.showPanelAtStart <= 6)
+                safeThis->showCalibration (safeThis->options.showPanelAtStart - 4);   // intro, step, result
             if (safeThis->options.showMenuAtStart == 1) safeThis->scaleBox.showPopup();
             if (safeThis->options.showMenuAtStart == 2) safeThis->voicingBox.showPopup();
         });
@@ -779,6 +795,15 @@ void MainComponent::initialiseAudio()
 
 MainComponent::~MainComponent()
 {
+    // The calibration first: it ends a live draft, disarms the capture and joins its threads
+    // while the audio callback is still there. The save below then writes the saved state.
+    if (calibrationDialog != nullptr)
+    {
+        calibrationDialog->exitModalState (0);
+        delete calibrationDialog.getComponent();
+    }
+    calibration = nullptr;
+
     stopTimer();
     camera.onFrame = nullptr;
     camera.onStateChanged = nullptr;
@@ -1142,6 +1167,20 @@ void MainComponent::remoteControl (int paramIndex, bool isNote, int value)
         return;
 
     const auto& param = list[(size_t) paramIndex];
+
+    // While the calibration runs, what it measures and the preset and profile changes are locked
+    // (before applyMidi, which changes the settings; critique 2.15). Freeze, the master switch and
+    // the rest keep working.
+    if (calibrating)
+    {
+        static const char* const kCalibrated[] = { "gain", "gate", "gateOff", "lowestNote", "octaveAttackGuard",
+                                                    "octaveSustainGuard", "jumpGuard", "bridge", "harmonyGain", "presetNext",
+                                                    "presetPrevious", "profileNext", "profilePrevious" };
+        for (const char* id : kCalibrated)
+            if (param.id == id)
+                return;
+    }
+
     if (! params::applyMidi (param, settings, isNote, value))
         return;
 
@@ -1810,22 +1849,13 @@ void MainComponent::askApplySoundToAllPresets()
         if (safeThis == nullptr || result != 1)
             return;
 
-        // copied as they are (no voice-count adjustment: that is the calibration's)
-        const auto keys = fields::subset (safeThis->settings.engine, { "formantCurve", "hiCutCurve", "harmonyGainDb" });
-        int written = 0, failed = 0;
-        for (const auto& entry : safeThis->presets->entries())
-            (safeThis->presets->patch (entry.slot, keys) ? written : failed)++;
-
-        // the current preset holds these values now
-        if (const int slot = safeThis->presetBar->currentSlot(); slot > 0)
-        {
-            vm::Settings fromFile = safeThis->settings.engine;
-            if (safeThis->presets->load (slot, fromFile))
-            {
-                safeThis->presetImage = image (fromFile);
-                safeThis->presetBar->setModified (image (safeThis->settings.engine) != safeThis->presetImage);
-            }
-        }
+        // the one function the calibration uses too: copied as they are (no voice-count
+        // adjustment, that is the calibration's), no undo (critique 2.11)
+        PresetUndo ignored;
+        const int total = (int) safeThis->presets->entries().size();
+        safeThis->applySoundToAllPresets (vm::calib::SoundValues::of (safeThis->settings.engine), 0, ignored);
+        const int written = (int) ignored.entries.size();
+        const int failed = juce::jmax (0, total - written);
 
         if (failed > 0)
             safeThis->showNotice (juce::String (failed) + (failed == 1 ? U (" Preset lie\xc3\x9f sich nicht schreiben.") : U (" Presets lie\xc3\x9f" "en sich nicht schreiben.")), 8);
@@ -1979,6 +2009,375 @@ void MainComponent::showNotice (const juce::String& text, int seconds)
     noticeSeconds = juce::jmax (1, seconds);
     // before the start animation has ended the time counts from its end (onFinished)
     noticeUntil = splashDone ? juce::Time::getMillisecondCounter() + (juce::uint32) noticeSeconds * 1000u : 0;
+}
+
+//==============================================================================
+// The automatic calibration (2.1, "Einmessen"): the wizard's window and the host it works through
+
+class MainComponent::CalibrationWindow final : public juce::DialogWindow
+{
+public:
+    CalibrationWindow (CalibrationSession& s, CalibrationWizard* wizard, float scale)
+        : juce::DialogWindow (U ("Einmessen"), colour::window, true, true, scale), session (s)
+    {
+        setUsingNativeTitleBar (true);
+        setContentOwned (wizard, true);
+        setResizable (false, false);
+    }
+
+    // the close button and ESC: "Abbrechen" before saving, "Fertig" after
+    void closeButtonPressed() override   { session.close(); }
+
+private:
+    CalibrationSession& session;
+};
+
+void MainComponent::showCalibration (int demo)
+{
+    if (calibration != nullptr)
+    {
+        if (calibrationDialog != nullptr)
+            calibrationDialog->toFront (true);
+        return;
+    }
+
+    // an open callout goes first (it would show values the draft changes)
+    for (juce::Component* open : { static_cast<juce::Component*> (trackingPanel.getComponent()),
+                                   static_cast<juce::Component*> (voicingPanel.getComponent()),
+                                   static_cast<juce::Component*> (chordPanel.getComponent()) })
+        if (open != nullptr)
+            if (auto* box = open->findParentComponentOfClass<juce::CallOutBox>())
+                box->dismiss();
+
+    calibration = std::make_unique<CalibrationSession> (static_cast<CalibrationHost&> (*this));
+    calibration->onClose = [this] { closeCalibration(); };   // always asynchronous, never once the session is gone
+    auto* wizard = new CalibrationWizard (*calibration);
+    if (demo >= 0)
+        calibration->showDemo ((CalibrationSession::Demo) demo);
+
+    // centred over the main view, and scaled with it in fullscreen (ui 4.8)
+    auto* window = new CalibrationWindow (*calibration, wizard, juce::Component::getApproximateScaleFactorForComponent (this));
+    window->centreAroundComponent (this, window->getWidth(), window->getHeight());
+    window->setVisible (true);
+    window->enterModalState (true, nullptr, false);
+    calibrationDialog = window;
+}
+
+void MainComponent::closeCalibration()
+{
+    if (calibrationDialog != nullptr)
+    {
+        calibrationDialog->exitModalState (0);
+        delete calibrationDialog.getComponent();   // the wizard before the session (it points at it)
+    }
+    calibration = nullptr;                         // after close() or abort() nothing is left to end
+}
+
+juce::String MainComponent::profileName() const
+{
+    const auto* p = profiles.list.activeProfile();
+    return p != nullptr ? juce::String::fromUTF8 (p->name.c_str()) : U ("Standard");
+}
+
+juce::String MainComponent::presetLabel() const
+{
+    const int slot = presetBar->currentSlot();
+    const auto* entry = presets->find (slot);
+    return entry != nullptr ? PresetStore::label (slot, entry->name) : juce::String();
+}
+
+/** "Fireface UCX · Eingang 1 · 48 kHz · 128 Samples → Fireface UCX" (also the report's audio.device). */
+juce::String MainComponent::audioDescription() const
+{
+    auto* device = deviceManager.getCurrentAudioDevice();
+    if (device == nullptr)
+        return U ("kein Audioger\xc3\xa4t");
+
+    const auto setup = deviceManager.getAudioDeviceSetup();
+    const int input = juce::jmax (0, device->getActiveInputChannels().findNextSetBit (0)) + 1;
+    const double kHz = device->getCurrentSampleRate() / 1000.0;
+    const bool whole = std::abs (kHz - std::round (kHz)) < 0.005;
+    auto text = setup.inputDeviceName + U (" \xc2\xb7 Eingang ") + juce::String (input) + U (" \xc2\xb7 ")
+              + (whole ? juce::String (juce::roundToInt (kHz)) : decimalComma (kHz, 1)) + U (" kHz \xc2\xb7 ")
+              + juce::String (device->getCurrentBufferSizeSamples()) + " Samples";
+    if (setup.outputDeviceName.isNotEmpty() && device->getActiveOutputChannels().countNumberOfSetBits() > 0)
+        text << U (" \xe2\x86\x92 ") << setup.outputDeviceName;
+    return text;
+}
+
+void MainComponent::setCalibrationMode (int mode)
+{
+    settings.calibrationMode = juce::jlimit (0, 1, mode);
+    saveSettings();
+}
+
+void MainComponent::setLastCalibration (const juce::String& json)
+{
+    settings.lastCalibration = json;
+    saveSettings();
+    store->flush();
+}
+
+void MainComponent::setCalibrating (bool on)
+{
+    calibrating = on;
+    profileBar.setEnabled (! on);   // no profile changes while the wizard runs (the status line says why)
+}
+
+// --- the draft: live, never on disk (calibration.md 5.2, critique 2.7 and 2.8)
+
+void MainComponent::setLiveDeadZone (float zone)
+{
+    cameraSettings.pad.deadZone = zone;   // the pad uses it from the next frame
+    settings.cameraJson = cameraSettings.toJson();
+    if (cameraPanel != nullptr)
+        cameraPanel->setDeadZone (zone);   // an open or docked panel must not write its old copy back (critique 2.8)
+}
+
+void MainComponent::showDraft (const vm::calib::DetectionValues& detection, const vm::calib::SoundValues& sound)
+{
+    if (! draftSaved.has_value())
+    {
+        draftSaved = settings.engine;
+        draftSavedDeadZone = cameraSettings.pad.deadZone;
+    }
+    detection.applyTo (settings.engine);
+    sound.applyTo (settings.engine);
+    setLiveDeadZone (detection.deadZone);
+    applySettingsToControls();   // engine, controls, the harmonizer window; saveSettings() writes forDisk()
+}
+
+void MainComponent::endDraft()
+{
+    if (! draftSaved.has_value())
+        return;
+
+    vm::calib::copyCalibratedFields (*draftSaved, settings.engine);
+    const float zone = draftSavedDeadZone;
+    draftSaved.reset();
+    setLiveDeadZone (zone);
+    applySettingsToControls();
+}
+
+void MainComponent::commitDraft()
+{
+    draftSaved.reset();   // the live state (Nachher) is the saved one from now on
+}
+
+// --- saving
+
+bool MainComponent::saveDetection (const vm::calib::DetectionValues& values)
+{
+    applyProfileValues (values);   // engine, the camera dead zone (and an open panel's copy), controls
+    saveSettings();                // the active profile and the plain keys
+    store->flush();
+    return true;
+}
+
+bool MainComponent::saveSound (const vm::calib::SoundValues& values)
+{
+    values.applyTo (settings.engine);
+    bool ok = true;
+    if (const int slot = presetBar->currentSlot(); slot > 0)
+        ok = presets->patch (slot, fields::subset (settings.engine, { "formantCurve", "hiCutCurve", "harmonyGainDb" }));
+    refreshPresetImage();
+    applySettingsToControls();   // writes the settings file
+    store->flush();
+    return ok;
+}
+
+/** critique 2.11: the wizard passes the measured voice count (the level is adapted to each preset's
+    voices, -24 .. +6); the harmonizer window passes 0 (copied, clamped to the control's -60 .. +6). */
+bool MainComponent::applySoundToAllPresets (const vm::calib::SoundValues& values, int measuredVoices, PresetUndo& undo)
+{
+    presets->refresh();
+    bool ok = true;
+    for (const auto& entry : presets->entries())
+    {
+        vm::Settings preset = settings.engine;
+        if (! presets->load (entry.slot, preset))
+        {
+            ok = false;
+            continue;
+        }
+
+        auto adapted = values;
+        adapted.harmonyGainDb = measuredVoices > 0
+            ? vm::calib::detail::levelForVoices (values.harmonyGainDb, measuredVoices, vm::calib::detail::voicesAt69 (preset))
+            : juce::jlimit (-60.0f, 6.0f, values.harmonyGainDb);
+        adapted.applyTo (preset);
+
+        PresetUndo::Entry undoEntry;
+        undoEntry.slot = entry.slot;
+        if (presets->patch (entry.slot, fields::subset (preset, { "formantCurve", "hiCutCurve", "harmonyGainDb" }), &undoEntry.previous))
+            undo.entries.push_back (std::move (undoEntry));
+        else
+            ok = false;
+    }
+    refreshPresetImage();
+    return ok;
+}
+
+bool MainComponent::undoPresets (const PresetUndo& undo)
+{
+    bool ok = true;
+    for (auto it = undo.entries.rbegin(); it != undo.entries.rend(); ++it)
+        ok = presets->patch (it->slot, it->previous) && ok;   // a void value removes the key again
+    refreshPresetImage();
+    return ok;
+}
+
+void MainComponent::refreshPresetImage()
+{
+    const int slot = presetBar->currentSlot();
+    vm::Settings stored = settings.engine;
+    if (slot > 0 && presets->load (slot, stored))
+        presetImage = image (stored);
+    presetBar->setModified (slot > 0 && image (settings.engine) != presetImage);
+}
+
+juce::StringArray MainComponent::calibrationSelfTest()
+{
+    juce::StringArray failures;
+    const auto expect = [&failures] (bool ok, const juce::String& what)
+    {
+        if (! ok)
+            failures.add ("calibration: " + what);
+    };
+    const auto same = [] (float a, float b) { return std::abs (a - b) < 1.0e-3f; };
+
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                            .getNonexistentChildFile ("ViolinMIDI-calibration-check", {}, false);
+    if (! folder.createDirectory())
+        return { "calibration: could not create the folder " + folder.getFullPathName() };
+
+    // two presets with different voice counts; the first one is loaded
+    vm::Settings two, four;
+    two.triad = four.triad = true;
+    two.voicing = 5;   // Terz-Duett
+    two.voicingVoices = vm::scale::presetMask (5);
+    four.voicing = 1;  // Vierklang / Septakkord
+    four.voicingVoices = vm::scale::presetMask (1);
+    two.harmonyGainDb = -12.0f;
+    four.harmonyGainDb = -9.0f;
+    {
+        PresetStore store (folder.getChildFile ("Presets"));
+        expect (store.save (1, "Zwei", two) && store.save (2, "Vier", four), "the presets could not be written");
+    }
+
+    // what the settings file holds: the plain keys, and the active profile's values
+    struct Disk { vm::Settings engine, profile; float zone = 0.0f, profileZone = 0.0f; };
+    const auto readDisk = [&folder]
+    {
+        juce::PropertiesFile::Options o;
+        o.applicationName = kLegacyName;
+        o.filenameSuffix = "settings";
+        juce::PropertiesFile file (folder.getChildFile ("ViolinMIDI.settings"), o);
+        SettingsStore store (file);
+        const auto s = store.load();
+        Disk d;
+        d.engine = d.profile = s.engine;
+        d.zone = d.profileZone = CameraSettings::fromJson (s.cameraJson).pad.deadZone;
+        ProfileStore p;
+        p.open (s.profilesJson, d.profile, d.profileZone, s.lastVersion, JUCE_APPLICATION_VERSION_STRING);
+        return d;
+    };
+    const auto presetGain = [&folder] (int slot)
+    {
+        vm::Settings s;
+        s.harmonyGainDb = 99.0f;
+        PresetStore (folder.getChildFile ("Presets")).load (slot, s);
+        return s.harmonyGainDb;
+    };
+
+    {
+        Options options;
+        options.openAudio = false;
+        options.settingsFolder = folder;
+        MainComponent view (options);
+        CalibrationHost& host = view;
+        expect (view.presetBar->loadSlot (1), "preset 1 does not load");
+
+        const auto saved = vm::calib::DetectionValues::of (view.settings.engine, view.cameraSettings.pad.deadZone);
+        auto after = saved;
+        after.inputGainDb = saved.inputGainDb + 6.5f;
+        after.gateDb = -52.0f;
+        after.gateOffDb = -58.0f;
+        after.jumpGuard = ! saved.jumpGuard;
+        after.bridgeMs = 45.0f;
+        after.deadZone = 0.09f;
+        auto sound = vm::calib::SoundValues::of (view.settings.engine);
+        sound.harmonyGainDb = -6.0f;
+        sound.formant = vm::curve::make ({ { 60.0f, 0.3f }, { 80.0f, 0.6f } });
+
+        // the draft: live everywhere, never on disk
+        host.showDraft (after, sound);
+        view.store->flush();
+        auto disk = readDisk();
+        expect (same (view.settings.engine.inputGainDb, after.inputGainDb) && view.settings.engine.jumpGuard == after.jumpGuard,
+                "the draft is not live in the engine");
+        expect (same (view.cameraSettings.pad.deadZone, 0.09f), "the draft dead zone is not live");
+        expect (same (disk.engine.inputGainDb, saved.inputGainDb) && same (disk.engine.gateDb, saved.gateDb)
+                    && disk.engine.jumpGuard == saved.jumpGuard && same (disk.engine.harmonyGainDb, two.harmonyGainDb),
+                "a draft reached the settings file");
+        expect (same (disk.profile.inputGainDb, saved.inputGainDb) && same (disk.profileZone, saved.deadZone),
+                "a draft reached the instrument profile");
+        expect (same (disk.zone, saved.deadZone), "a draft dead zone reached the settings file");
+
+        // Vorher: the saved values again
+        host.endDraft();
+        expect (same (view.settings.engine.inputGainDb, saved.inputGainDb) && same (view.cameraSettings.pad.deadZone, saved.deadZone)
+                    && same (view.settings.engine.harmonyGainDb, two.harmonyGainDb),
+                "endDraft does not bring the saved values back");
+
+        // the MIDI guard while the wizard runs: the measured values are locked, the rest works
+        host.setCalibrating (true);
+        const auto& list = params::all();
+        int gain = -1, triad = -1;
+        for (size_t i = 0; i < list.size(); ++i)
+        {
+            if (list[i].id == "gain")  gain = (int) i;
+            if (list[i].id == "triad") triad = (int) i;
+        }
+        const bool triadBefore = view.settings.engine.triad;
+        view.remoteControl (gain, false, 127);
+        view.remoteControl (triad, false, triadBefore ? 0 : 127);
+        expect (same (view.settings.engine.inputGainDb, saved.inputGainDb), "a MIDI controller changed the gain while calibrating");
+        expect (view.settings.engine.triad != triadBefore, "a MIDI controller of another value is locked while calibrating");
+        view.remoteControl (triad, false, triadBefore ? 127 : 0);
+
+        // "Speichern" in the order of the session (critique 2.7)
+        host.showDraft (after, sound);
+        host.commitDraft();
+        PresetUndo undo;
+        expect (host.applySoundToAllPresets (sound, 3, undo), "applySoundToAllPresets failed");
+        expect (host.saveSound (sound), "saveSound failed");
+        expect (host.saveDetection (after), "saveDetection failed");
+        host.setCalibrating (false);
+        disk = readDisk();
+        expect (same (disk.engine.inputGainDb, after.inputGainDb) && same (disk.engine.gateOffDb, after.gateOffDb)
+                    && disk.engine.jumpGuard == after.jumpGuard && same (disk.engine.bridgeMs, after.bridgeMs),
+                "the settings file does not hold the saved values");
+        expect (same (disk.profile.inputGainDb, after.inputGainDb) && same (disk.profileZone, 0.09f),
+                "the instrument profile does not hold the saved values");
+        expect (same (disk.zone, 0.09f), "the settings file does not hold the saved dead zone");
+        expect (same (presetGain (1), sound.harmonyGainDb), "the current preset does not hold the measured level");
+        expect (same (presetGain (2), vm::calib::detail::levelForVoices (sound.harmonyGainDb, 3, vm::calib::detail::voicesAt69 (four))),
+                "the other preset's level is not adapted to its voices");
+        {
+            vm::Settings stored;
+            PresetStore (folder.getChildFile ("Presets")).load (2, stored);
+            expect (stored.formantCurve == sound.formant && stored.voicing == four.voicing, "the other preset did not get only the sound");
+        }
+        expect (image (view.settings.engine) == view.presetImage, "the current preset is marked as changed after saving");
+
+        // "Zuruecksetzen" after saving: the presets as they were
+        expect (host.undoPresets (undo), "undoPresets failed");
+        expect (same (presetGain (1), two.harmonyGainDb) && same (presetGain (2), four.harmonyGainDb), "undoPresets does not restore the presets");
+    }
+
+    folder.deleteRecursively();
+    return failures;
 }
 
 //==============================================================================
@@ -2206,6 +2605,15 @@ void MainComponent::cameraFrame (const juce::Image& preview, const cam::Pose& po
         sendPadValue (1, cameraSettings.yTarget, pad.valueY());
     }
     padHud.setState (pad.x(), pad.y(), pad.active());
+
+    // 2.1: the calibration measures the natural movement of the scroll (the camera dead zone)
+    if (calibration != nullptr)
+    {
+        float dx = 0.0f, dy = 0.0f;
+        const bool valid = pad.lastOffset (dx, dy);
+        calibration->cameraSample (juce::Time::getMillisecondCounterHiRes() / 1000.0, valid, dx, dy, pad.flickHeld());
+    }
+
     cameraFlick (pad.takeFlick());   // 2.1: a quick jerk of the scroll (taken out of the pad values)
     bowChangesSeen = pose.bow.changes;
 
@@ -2227,8 +2635,8 @@ void MainComponent::cameraAction (int action)
         case CameraSettings::actionFreezeSolo:     e.freezeSolo = ! e.freezeSolo; break;
         case CameraSettings::actionFreezeHarmony:  e.freezeHarmony = ! e.freezeHarmony; break;
         case CameraSettings::actionDetection:      e.enabled = ! e.enabled; break;
-        case CameraSettings::actionPresetNext:     presetBar->step (1); return;
-        case CameraSettings::actionPresetPrevious: presetBar->step (-1); return;
+        case CameraSettings::actionPresetNext:     if (! calibrating) presetBar->step (1); return;
+        case CameraSettings::actionPresetPrevious: if (! calibrating) presetBar->step (-1); return;
         default: return;
     }
     applySettingsToControls();
@@ -2594,6 +3002,8 @@ void MainComponent::timerCallback()
     // that needs the meters gets them from here (critique 2.6).
     const AudioHost::Meters m = options.demo ? demoMeters() : host.takeMeters();
     const auto& e = settings.engine;
+    if (calibration != nullptr)
+        calibration->liveMeters (m);   // the wizard's level and the take's counter
 
     // digital silence for a while usually means a missing permission or the wrong input
     silentTicks = (m.running && m.inputPeak <= 0.0f && ! options.demo) ? silentTicks + 1 : 0;
@@ -2703,9 +3113,15 @@ void MainComponent::updateStatus (const AudioHost::Meters& m)
     if (noticeText.isNotEmpty() && noticeUntil != 0 && (juce::int32) (juce::Time::getMillisecondCounter() - noticeUntil) >= 0)
         noticeText = {};
 
+    // The order (critique 2.15): the audio input, the harmonizer output, the MIDI output, the chord
+    // input (the problems above); then the running calibration, a notice, the update text.
     if (! problem && audioReady == options.openAudio)
     {
-        if (noticeText.isNotEmpty() && splashDone)
+        if (calibrating)
+        {
+            text = U ("Einmessen l\xc3\xa4uft \xe2\x80\x93 Presets sind gesperrt.");
+        }
+        else if (noticeText.isNotEmpty() && splashDone)
         {
             text = noticeText;
         }
@@ -2839,6 +3255,8 @@ void MainComponent::layoutHeader (juce::Rectangle<int> header)
     cameraButton.setBounds (headerRow.removeFromRight (108));
     headerRow.removeFromRight (8);
     audioButton.setBounds (headerRow.removeFromRight (176));
+    headerRow.removeFromRight (8);
+    calibrateButton.setBounds (headerRow.removeFromRight (116));
     headerRow.removeFromRight (24);
     presetBar->setBounds (headerRow.withWidth (juce::jmin (640, headerRow.getWidth())));
 }
@@ -3042,10 +3460,19 @@ void MainComponent::saveSettings()
 
 AppSettings MainComponent::forDisk() const
 {
-    return settings;
+    auto copy = settings;
+    if (draftSaved.has_value())
+    {
+        // a calibration draft is shown: the 16 calibrated fields and the dead zone as saved
+        vm::calib::copyCalibratedFields (*draftSaved, copy.engine);
+        auto savedCamera = cameraSettings;
+        savedCamera.pad.deadZone = draftSavedDeadZone;
+        copy.cameraJson = savedCamera.toJson();
+    }
+    return copy;
 }
 
 float MainComponent::diskDeadZone() const
 {
-    return cameraSettings.pad.deadZone;
+    return draftSaved.has_value() ? draftSavedDeadZone : cameraSettings.pad.deadZone;
 }

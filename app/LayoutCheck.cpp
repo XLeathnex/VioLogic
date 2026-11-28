@@ -2,6 +2,8 @@
 #include "LayoutCheck.h"
 
 #include "AudioPanel.h"
+#include "CalibrationSession.h"
+#include "CalibrationWizard.h"
 #include "CameraPanel.h"
 #include "FreezeBadge.h"
 #include "PadHud.h"
@@ -120,6 +122,7 @@ namespace
         else if (dynamic_cast<const LiveDisplay*> (&c) != nullptr)        what = "live display";
         else if (dynamic_cast<const CameraPanel*> (&c) != nullptr)        what = "camera panel";
         else if (dynamic_cast<const AudioPanel*> (&c) != nullptr)         what = "harmonizer window";
+        else if (dynamic_cast<const CalibrationWizard*> (&c) != nullptr)  what = "calibration wizard";
         else if (dynamic_cast<const PresetBar*> (&c) != nullptr)          what = "preset bar";
         else if (dynamic_cast<const ProfileBar*> (&c) != nullptr)         what = "profile bar";
         else if (dynamic_cast<const LevelMeter*> (&c) != nullptr)         what = "level meter";
@@ -679,6 +682,61 @@ namespace
         TreeRules ("harmonizer window, off, Automatisch", problems, nullptr).checkTree (panel, 1);
     }
 
+    /** Only the getters: the canned pages of the calibration wizard ask nothing else (showDemo). */
+    class DemoCalibrationHost final : public CalibrationHost
+    {
+    public:
+        explicit DemoCalibrationHost (int calibrationMode) : mode (calibrationMode) {}
+
+        const vm::Settings& savedEngine() const override   { return engine; }
+        float savedDeadZone() const override                { return 0.06f; }
+        bool  cameraDelivering() const override             { return true; }
+        juce::String profileName() const override          { return juce::String::fromUTF8 ("Meine Geige mit dem langen Namen (B\xc3\xbchne)"); }
+        int   presetSlot() const override                   { return 12; }
+        juce::String presetLabel() const override          { return juce::String::fromUTF8 ("012 \xe2\x80\x93 Irish Dorisch Pad mit Ensemble"); }
+        AudioHost& audio() override                         { return host; }
+        juce::String audioDescription() const override
+        {
+            return juce::String::fromUTF8 ("Fireface UCX II (23456789) \xc2\xb7 Eingang 1 \xc2\xb7 48 kHz \xc2\xb7 128 Samples \xe2\x86\x92 Fireface UCX II (23456789)");
+        }
+        int   calibrationMode() const override              { return mode; }
+        void  setCalibrationMode (int) override             {}
+        juce::String lastCalibration() const override      { return {}; }
+        void  setLastCalibration (const juce::String&) override {}
+        void  setCalibrating (bool) override                {}
+        void  showDraft (const vm::calib::DetectionValues&, const vm::calib::SoundValues&) override {}
+        void  endDraft() override                           {}
+        void  commitDraft() override                        {}
+        bool  saveDetection (const vm::calib::DetectionValues&) override   { return false; }
+        bool  saveSound (const vm::calib::SoundValues&) override           { return false; }
+        bool  applySoundToAllPresets (const vm::calib::SoundValues&, int, PresetUndo&) override   { return false; }
+        bool  undoPresets (const PresetUndo&) override      { return false; }
+
+    private:
+        int mode = 0;
+        vm::Settings engine;
+        AudioHost host;
+    };
+
+    /** The calibration wizard (2.1, 760 x 560): the intro, a step and the result, as
+        --show-calibration, -step and -result show them, in both modes. */
+    void checkCalibrationWizard (juce::Array<Problem>& problems)
+    {
+        const char* const pages[] = { "intro", "step", "result" };
+        for (int mode = 0; mode < 2; ++mode)
+            for (int page = 0; page < 3; ++page)
+            {
+                DemoCalibrationHost host (mode);
+                CalibrationSession session (host);
+                CalibrationWizard wizard (session);
+                session.showDemo ((CalibrationSession::Demo) page);
+                if (wizard.getWidth() != CalibrationWizard::kWidth || wizard.getHeight() != CalibrationWizard::kHeight)
+                    problems.add ({ "calibration wizard", "the window is " + rectText (wizard.getBounds()) + ", not 760 x 560" });
+                const auto name = juce::String ("calibration wizard, ") + (mode == 1 ? "Profimodus, " : "Normalmodus, ") + pages[page];
+                TreeRules (name, problems, nullptr).checkTree (wizard, 1);
+            }
+    }
+
     /** A settings file in the folder that starts the view with this harmony source. */
     void writeSettings (const juce::File& folder, bool externalChords)
     {
@@ -738,6 +796,7 @@ juce::Array<Problem> run()
     }
 
     checkHarmonizerWindow (problems);
+    checkCalibrationWizard (problems);
     return problems;
 }
 

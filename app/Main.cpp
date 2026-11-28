@@ -306,8 +306,13 @@ public:
         options.showSettingsAtStart = arguments.contains ("--show-settings") || arguments.contains ("--show-mapping");
         options.settingsPage = arguments.contains ("--show-mapping") ? 1 : 0;
         options.showVoicingAtStart = arguments.contains ("--show-voicing");
+        // (2.1) "--show-calibration", "-step", "-result": the wizard's intro, a step, a canned result
         options.showPanelAtStart = arguments.contains ("--show-tracking") ? 1
-                                 : (arguments.contains ("--show-audio") ? 2 : (arguments.contains ("--show-camera") ? 3 : 0));
+                                 : arguments.contains ("--show-audio") ? 2
+                                 : arguments.contains ("--show-camera") ? 3
+                                 : arguments.contains ("--show-calibration-step") ? 5
+                                 : arguments.contains ("--show-calibration-result") ? 6
+                                 : arguments.contains ("--show-calibration") ? 4 : 0;
         options.showMenuAtStart = arguments.contains ("--show-scales") ? 1 : (arguments.contains ("--show-voicings") ? 2 : 0);
         options.notice = startup.notice;
         // 2.1, for looking at the layout: "--dock" docks the camera control in fullscreen, "--page 2"

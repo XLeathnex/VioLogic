@@ -455,7 +455,7 @@ public:
 
                     g.setFont (font (12.0f));
                     g.setColour (row.atLimit ? colour::problem : (row.notMeasured ? colour::tertiary : colour::secondary));
-                    g.drawText (row.hint, area.withX (kHintX).withWidth (w - kHintX - 4), juce::Justification::centredLeft, true);
+                    g.drawFittedText (row.hint, area.withX (kHintX).withWidth (w - kHintX - 4), juce::Justification::centredLeft, 2, 1.0f);
                     break;
                 }
 
@@ -847,8 +847,8 @@ void CalibrationWizard::rebuildTable()
     };
 
     /** One row; `parts` are the changes behind it (a switch and its times). */
-    const auto value = [&rows] (const juce::String& name, const juce::String& was, const juce::String& now, bool changed,
-                                std::initializer_list<const calib::Change*> parts, const juce::String& wanted)
+    const auto value = [&rows, width] (const juce::String& name, const juce::String& was, const juce::String& now, bool changed,
+                                       std::initializer_list<const calib::Change*> parts, const juce::String& wanted)
     {
         Row row;
         row.kind = Kind::value;
@@ -889,6 +889,10 @@ void CalibrationWizard::rebuildTable()
             row.hint = reason;
             row.tip = reason;
         }
+
+        // a hint longer than its column takes a second line
+        if (juce::GlyphArrangement::getStringWidth (font (12.0f), row.hint) > (float) (width - ResultTable::kHintX - 4))
+            row.height = 36;
         rows.push_back (row);
     };
 
