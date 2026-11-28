@@ -26,6 +26,9 @@ namespace
     {
         return (float) (69.0 + 12.0 * std::log2 (hz / a4));
     }
+
+    /** Exactly `a != b`, written so that it does not read as an accidental float comparison. */
+    inline bool differs (float a, float b) noexcept { return ! (a <= b && a >= b); }
 }
 
 // The calibration's telemetry ring copies rows as plain memory.
@@ -65,6 +68,8 @@ void Engine::prepare (double sampleRate)
     detector.prepare (fs, absMinHz, absMaxHz);
     tracker.prepare (fs / (double) hop);
     stage.prepare (fs / (double) hop);
+    chords.prepare (fs / (double) hop);   // timing only: the chord and its key stay
+    lastRevoices = stage.revoiceCount();
     harmonizer.prepare (fsIn);
     harmonizerOn = false;
     frame = Harmonizer::Frame();
@@ -87,6 +92,7 @@ void Engine::reset()
     detector.reset();
     tracker.reset();
     stage.reset();
+    lastRevoices = stage.revoiceCount();
     hopFill = 0;
     decimPhase = 0;
     currentMeter = Meter();
@@ -104,13 +110,13 @@ void Engine::configure (const Settings& s)
     const int highest = std::min (std::max (s.highestNote, lowest + 12), kAbsHighestNote);
     const float a4    = std::min (std::max (s.a4Hz, kMinA4Hz), kMaxA4Hz);
 
-    if (! configured || s.inputGainDb != cfgGainDb)
+    if (! configured || differs (s.inputGainDb, cfgGainDb))
     {
         cfgGainDb = s.inputGainDb;
         gain = std::pow (10.0, (double) std::min (std::max (s.inputGainDb, -60.0f), 60.0f) / 20.0);
     }
 
-    if (configured && lowest == cfgLowest && highest == cfgHighest && a4 == cfgA4 && s.response == cfgResponse)
+    if (configured && lowest == cfgLowest && highest == cfgHighest && ! differs (a4, cfgA4) && s.response == cfgResponse)
         return;
 
     cfgLowest = lowest;
@@ -203,6 +209,13 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
 void Engine::updateHarmonizerFrame (const Settings& s) noexcept
 {
     frame = Harmonizer::Frame();
+    // 2.1: a new attack of the violin (the bow cue's re-strike: same voices, started anew) and a
+    // re-voicing by a chord change (the voices glide in place). Taken at every frame, so the
+    // counts stay in step whatever the frame says below.
+    frame.attack = tracker.attacks();
+    const uint32_t revoices = stage.revoiceCount();
+    frame.revoice = revoices != lastRevoices;
+    lastRevoices = revoices;
     if (! s.enabled)
         return;
 
@@ -267,6 +280,11 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
     detector.push (hopBuffer.data(), hop);
     ++hopCount;
 
+    // The chord keyboard is followed also while the detection is off, so the
+    // chord is there (and shown) at once when it returns.
+    chords.advance (ChordTracker::configFor (s));
+    stage.setChord (chords.context());
+
     if (! s.enabled)
     {
         // Master switch off: everything ends once, then only the level is measured.
@@ -278,6 +296,7 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
         const int window = (int) std::lround (fs * kLevelWindowSec);
         currentMeter = Meter();
         currentMeter.levelDb = (float) (10.0 * std::log10 (detector.meanSquare (window) + 1.0e-12));
+        fillChordMeter();
         return;
     }
     wasEnabled = true;
@@ -315,6 +334,7 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
     in.hintClarity = r.hintClarity;
     in.octaveDoubt = r.octaveDoubt;
     in.levelDb = levelDb;
+    in.bowCue = bowCue;
 
     hopEvents.clear();
     tracker.process (in, s, offset, hopEvents);
@@ -333,19 +353,47 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
     for (int i = 0; i < scale::kMaxVoices; ++i)
         currentMeter.triad[i] = i < stage.triadCount() ? stage.triadNote (i) : -1;
     currentMeter.frozenNote = stage.frozenNote();
+    fillChordMeter();
+
+    if (trace != nullptr || telemetry != nullptr)
+        pushTrace (r, in, levelDb);
+}
+
+void Engine::fillChordMeter() noexcept
+{
+    const chord::Context& c = chords.context();
+    const bool inForce = c.hasChord && c.chord.valid();
+    currentMeter.chordRoot = inForce ? (int) c.chord.root : -1;
+    currentMeter.chordQuality = inForce ? (int) c.chord.quality : 0;
+    currentMeter.chordBass = inForce ? (int) c.chord.bass : -1;
+    currentMeter.chordScaleRoot = (int) c.scaleRoot;
+    currentMeter.chordScaleType = (int) c.scaleType;
+    currentMeter.keyTonic = (int) c.keyTonic;
+    currentMeter.chordActive = c.active;
+    chords.heldKeys (currentMeter.chordKeys);
+    currentMeter.bowStrokes = tracker.cueStrokes();
+}
+
+void Engine::pushTrace (const PitchDetector::Result& r, const NoteTracker::Input& in, float levelDb)
+{
+    TraceRow row;
+    row.timeSec = (double) hopCount * (double) hop / fs;
+    row.voiced = r.valid;
+    row.pitch = in.pitch;
+    row.clarity = r.clarity;
+    row.levelDb = levelDb;
+    row.active = tracker.isActive();
+    row.note = tracker.isActive() ? tracker.note() : -1;
+    row.hop = hopCount;
+    row.hintClarity = in.hintClarity;
+    row.octaveDoubt = in.octaveDoubt;
+    row.stageNote = stage.note();
+    row.outputPitch = currentMeter.outputPitch;
 
     if (trace != nullptr)
-    {
-        TraceRow row;
-        row.timeSec = (double) hopCount * (double) hop / fs;
-        row.voiced = r.valid;
-        row.pitch = in.pitch;
-        row.clarity = r.clarity;
-        row.levelDb = levelDb;
-        row.active = tracker.isActive();
-        row.note = tracker.isActive() ? tracker.note() : -1;
-        trace->push_back (row);
-    }
+        trace->push_back (row);   // tests and tools only: may allocate
+    if (telemetry != nullptr && ! telemetry->push (&row, 1))
+        ++telemetryDropped;       // wait-free: a full ring loses the row, never blocks
 }
 
 void Engine::shutdown (MidiEventList& out)

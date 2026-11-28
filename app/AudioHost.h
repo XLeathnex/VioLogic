@@ -3,6 +3,7 @@
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
+#include "AudioHostParts.h"
 #include "Engine.h"
 #include "SpscRing.h"
 
@@ -157,6 +158,26 @@ private:
     std::atomic<uint32_t> devGeneration { 0 };
     std::atomic<uint64_t> bowCue { 0 };
     static_assert (std::atomic<uint64_t>::is_always_lock_free, "the bow cue is read on the audio thread");
+
+    // the chord keyboard: MIDI thread -> audio thread (critique 2.15: one tested ring)
+    static constexpr int kChordChunk = 256;
+    vm::SpscRing<vm::MidiEvent> chordQueue { 1024 };
+    std::atomic<bool> chordOverflow { false };     // a message was dropped: the keys go up at the next block
+    vm::MidiEvent chordChunk[kChordChunk];         // audio thread
+
+    // the calibration's capture: arm/disarm on the message thread, filled by the audio thread
+    std::atomic<Capture*> capLive { nullptr };     // null while disarmed
+    std::atomic<uint32_t> capGeneration { 0 };
+    long long capCounter = 0;                      // audio thread: input samples since the device started
+
+    // the camera's bow cue: when a chunk was heard
+    double inputLatencySec = 0.0;                  // set in audioDeviceAboutToStart, read by the audio thread
+
+    // meters (2.1)
+    hostparts::LevelRange levelRange;              // the display's min/max band
+    std::atomic<unsigned> mBowStrokes { 0 };
+    std::atomic<uint32_t> mChord { hostparts::packChord (hostparts::ChordFields()) };
+    std::atomic<uint32_t> mChordKeys[4] { { 0 }, { 0 }, { 0 }, { 0 } };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AudioHost)
 };

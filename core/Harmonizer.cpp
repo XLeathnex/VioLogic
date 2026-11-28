@@ -32,6 +32,16 @@
 // beyond the last refined mark, so a grain can start as soon as its first
 // sample exists: the voices lag the input by half a period on average.
 //
+// Changes of chord (2.1). When the melody moves, the new voices start in a new
+// layer and the old ones ring on for the overlap time. When only the chord
+// moves under a sounding note (Frame::revoice, external chords), the same
+// number of voices glides in place: each voice takes its new interval at its
+// next grain, a windowed pitch step without a click, and a voice that stays is
+// untouched. A different number of voices crossfades in 10 ms instead, and
+// chords that still ring on end within 30 ms. A new attack of the violin on the
+// same note (Frame::attack, the bow cue's re-strike) starts the voices anew in
+// a new layer; it wins over a glide in the same frame.
+//
 // Loops. Release, overlap at a change of chord and freeze all need a tone that
 // is no longer coming in. The best stretch of recent marks (stable period,
 // loud, 4..6 periods or 120..230 ms) is copied away and the grains then walk
@@ -118,7 +128,8 @@ namespace
     constexpr double kBowHoldSec = 0.1;
     constexpr double kBowHoldDb = 1.5;
 
-    constexpr double kShortFadeMs = 10.0;          // chord change with overlap 0, freeze off
+    constexpr double kShortFadeMs = 10.0;          // chord change with overlap 0, freeze off; a re-voicing with another voice count
+    constexpr double kChordCutMs = 30.0;           // a re-voicing ends what still rings on within this
     constexpr double kStartFadeMs = 5.0;           // voices of a new note
     constexpr double kMinReleaseMs = 5.0;
     constexpr double kGainSmoothMs = 5.0;
@@ -150,6 +161,9 @@ namespace
     }
 
     inline float smoothstep (double x) noexcept { return (float) (x * x * (3.0 - 2.0 * x)); }
+
+    /** Exactly `a != b`, written so that it does not read as an accidental float comparison. */
+    inline bool differs (float a, float b) noexcept { return ! (a <= b && a >= b); }
 
     inline uint32_t xorshift (uint32_t& s) noexcept
     {
@@ -265,6 +279,7 @@ struct Harmonizer::Impl
     int prevCount = 0;
     float prevSemis[kMaxVoices] = {};
     int live = -1;
+    unsigned lastAttack = 0;      // Frame::attack of the previous frame
     uint32_t seedCounter = 0x9E3779B9u;
 
     Layer layers[kLayers];
@@ -362,6 +377,7 @@ struct Harmonizer::Impl
         sounding = frozen = false;
         prevCount = 0;
         live = -1;
+        lastAttack = 0;
         for (Layer& l : layers)
         {
             l.state = State::Off;
@@ -636,6 +652,15 @@ struct Harmonizer::Impl
         l.fadeInc = 1.0 / (std::max (1.0, ms) * 0.001 * fs);
     }
 
+    /** Every layer that is fading out ends within `ms` from now, or sooner if it would anyway. */
+    void shortenFades (double ms) noexcept
+    {
+        const double samples = std::max (1.0, ms) * 0.001 * fs;
+        for (int i = 0; i < kLayers; ++i)
+            if (i != live && layers[i].state == State::Fading)
+                layers[i].fadeInc = std::max (layers[i].fadeInc, (1.0 - layers[i].fadeX) / samples);
+    }
+
     void release (Layer& l) noexcept
     {
         if (l.capture >= 0)
@@ -786,6 +811,13 @@ struct Harmonizer::Impl
         for (int i = 0; i < count && ! change; ++i)
             change = std::abs (semis[i] - prevSemis[i]) > kChordJumpSemis;
 
+        // 2.1: a new attack while the violin sounds (a new stroke on the same note) starts the
+        // voices anew, like a change of chord. `sounding` is still the previous frame's here.
+        const bool attack = in.attack != lastAttack;
+        lastAttack = in.attack;
+        if (attack && sounding && nowSounding && ! in.frozen)
+            change = true;
+
         const bool wasFrozen = frozen;
         frozen = in.frozen;
         sounding = nowSounding;
@@ -806,6 +838,20 @@ struct Harmonizer::Impl
             fadeOut (layers[live], sounding ? kShortFadeMs : std::max (kMinReleaseMs, releaseMs));
             live = -1;
             change = false;   // the new live voices start below
+        }
+
+        // 2.1: only the chord moved under a sounding note: the same number of voices glides in
+        // place (no new layer, nothing re-attacked, a voice that stays is untouched); another
+        // number crossfades shortly, never over the overlap time. What still rings on ends
+        // within 30 ms. An attack in the same frame wins (a crossfade as above).
+        bool revoiceFade = false;
+        if (in.revoice && ! attack && change && live >= 0 && ! frozen && sounding)
+        {
+            shortenFades (kChordCutMs);
+            if (count == prevCount)
+                change = false;
+            else
+                revoiceFade = true;
         }
 
         if (frozen)
@@ -841,7 +887,7 @@ struct Harmonizer::Impl
             {
                 Layer& old = layers[live];
                 useCapture (old, capture (false));
-                fadeOut (old, std::max (kShortFadeMs, overlapMs));
+                fadeOut (old, revoiceFade ? kShortFadeMs : std::max (kShortFadeMs, overlapMs));
                 live = newLayer (count, semis, kShortFadeMs);
             }
             else if (bowStopped && releaseMs > 0.0)
@@ -1132,12 +1178,12 @@ struct Harmonizer::Impl
                     continue;
                 }
 
-                const bool sounding = l.state != State::Draining;
+                const bool audible = l.state != State::Draining;
                 for (int vi = 0; vi < l.count; ++vi)
                 {
                     Voice& v = l.voices[vi];
                     float y = 0.0f;
-                    if (sounding)
+                    if (audible)
                     {
                         for (int guard = 0; guard < 4 && t >= v.nextStart; ++guard)
                             if (! launch (l, v, t))
@@ -1164,13 +1210,13 @@ struct Harmonizer::Impl
             outL = std::min (kBusLimit, std::max (-kBusLimit, outL));
             outR = std::min (kBusLimit, std::max (-kBusLimit, outR));
 
-            if (gain != gainTarget)
+            if (differs (gain, gainTarget))
             {
                 gain += (gainTarget - gain) * (float) gainCoeff;
                 if (std::abs (gain - gainTarget) < 1.0e-6f)
                     gain = gainTarget;
             }
-            if (dryGain != dryTarget)
+            if (differs (dryGain, dryTarget))
                 dryGain = dryTarget > dryGain ? std::min (dryTarget, dryGain + (float) dryStep)
                                               : std::max (dryTarget, dryGain - (float) dryStep);
 

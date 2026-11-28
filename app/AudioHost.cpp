@@ -1,5 +1,7 @@
 #include "AudioHost.h"
 
+#include "CameraBow.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -65,12 +67,32 @@ AudioHost::Meters AudioHost::takeMeters() noexcept
     m.sampleRate = mSampleRate.load();
     m.blockSize = mBlockSize.load();
     m.midiMessages = mMidiMessages.load();
-    m.levelMinDb = m.levelMaxDb = m.levelDb;
+
+    // 2.1
+    levelRange.take (m.levelDb, m.levelMinDb, m.levelMaxDb);
+    m.bowStrokes = mBowStrokes.load();
+    const hostparts::ChordFields chord = hostparts::unpackChord (mChord.load());
+    m.chordRoot = chord.root;
+    m.chordQuality = chord.quality;
+    m.chordBass = chord.bass;
+    m.chordScaleRoot = chord.scaleRoot;
+    m.chordScaleType = chord.scaleType;
+    m.keyTonic = chord.keyTonic;
+    m.chordActive = chord.active;
+    for (int i = 0; i < 4; ++i)
+        m.chordKeys[i] = mChordKeys[i].load();
     return m;
 }
 
 //==============================================================================
-void AudioHost::pushChordMidi (const uint8_t*, int) noexcept {}
+void AudioHost::pushChordMidi (const uint8_t* data, int size) noexcept
+{
+    vm::MidiEvent e;
+    if (! hostparts::chordEvent (data, size, e))
+        return;
+    if (! chordQueue.push (&e, 1))
+        chordOverflow.store (true);
+}
 
 AudioHost::Capture& AudioHost::capture()
 {
@@ -79,9 +101,27 @@ AudioHost::Capture& AudioHost::capture()
     return *cap;
 }
 
-void AudioHost::armCapture (uint32_t) noexcept {}
+void AudioHost::armCapture (uint32_t generation) noexcept
+{
+    if (cap == nullptr)
+    {
+        try
+        {
+            cap = std::make_unique<Capture>();
+        }
+        catch (const std::bad_alloc&)
+        {
+            return;   // no memory for the rings: nothing is captured
+        }
+    }
+    capGeneration.store (generation, std::memory_order_release);
+    capLive.store (cap.get(), std::memory_order_release);
+}
 
-void AudioHost::disarmCapture() noexcept {}
+void AudioHost::disarmCapture() noexcept
+{
+    capLive.store (nullptr, std::memory_order_release);
+}
 
 juce::String AudioHost::lastError() const
 {
@@ -105,9 +145,10 @@ void AudioHost::send (const vm::MidiEventList& list) noexcept
 
 void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChannelData, int numInputChannels,
                                                   float* const* outputChannelData, int numOutputChannels,
-                                                  int numSamples, const juce::AudioIODeviceCallbackContext&)
+                                                  int numSamples, const juce::AudioIODeviceCallbackContext& context)
 {
     const juce::ScopedNoDenormals noDenormals;
+    const double callbackSec = juce::Time::getMillisecondCounterHiRes() * 0.001;   // the camera's clock too
 
     // Silence first. Sound only goes out while the audio harmonizer is on (below).
     for (int ch = 0; ch < numOutputChannels; ++ch)
@@ -137,6 +178,24 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
     }
     const vm::Settings& settings = audioSettings;
 
+    // 2.1, the chord keyboard: flags first, then what came in since the last block, applied now.
+    // A dropped message (the queue was full: no blocks came for a long time) releases every key,
+    // and what waits in the queue is from before the drop and incomplete, so it goes too.
+    const bool overflow = chordOverflow.exchange (false);
+    if (overflow)
+        chordQueue.discard (chordQueue.available());
+    if (chordKeysUp.exchange (false) || overflow)
+        engine.chordKeysUp();
+    if (chordReset.exchange (false))
+        engine.chordReset();
+    for (size_t n = chordQueue.pop (chordChunk, (size_t) kChordChunk); n > 0;
+         n = chordQueue.pop (chordChunk, (size_t) kChordChunk))
+        engine.chordInput (chordChunk, (int) n);
+
+    // 2.1, the calibration's telemetry: one TraceRow per hop while it captures.
+    Capture* const live = capLive.load (std::memory_order_acquire);
+    engine.setTelemetry (live != nullptr ? &live->hops : nullptr);
+
     if (panic.exchange (false))
     {
         events.clear();
@@ -164,11 +223,18 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
 
     const bool sound = settings.audioHarmony && firstOut != nullptr;
 
+    // 2.1, the camera's bow cue: the window it announced, compared with when each chunk was heard.
+    const uint64_t cue = bowCue.load (std::memory_order_acquire);
+    const double rate = mSampleRate.load (std::memory_order_relaxed);
+
     float peak = 0.0f;
     for (int offset = 0; offset < numSamples; offset += kChunk)
     {
         const int n = std::min (kChunk, numSamples - offset);
         const float* block = input != nullptr ? input + offset : silence.data();
+
+        const double heard = hostparts::heardSec (callbackSec, inputLatencySec, numSamples, offset, n, rate);
+        engine.setBowCue (settings.bowAssist && cam::cueContains (cue, heard));
 
         if (input != nullptr)
         {
@@ -198,7 +264,30 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
             engine.process (block, n, settings, events);
         }
         send (events);
+        levelRange.note (engine.meter().levelDb);
     }
+
+    // 2.1, the calibration's capture: this block's raw input (first channel, before the gain),
+    // then its stamp, which the capture thread reads first.
+    if (live != nullptr && input != nullptr)
+    {
+        if (live->audio.freeSpace() >= (size_t) numSamples && live->stamps.freeSpace() >= 1)
+        {
+            live->audio.push (input, (size_t) numSamples);
+            vm::calib::BlockStamp stamp;
+            stamp.firstSample = capCounter;
+            stamp.frames = numSamples;
+            stamp.hopsAfter = engine.hops();
+            stamp.hostTimeNs = context.hostTimeNs != nullptr ? *context.hostTimeNs : 0;
+            stamp.generation = capGeneration.load (std::memory_order_acquire);
+            live->stamps.push (&stamp, 1);
+        }
+        else
+        {
+            live->lostSamples.fetch_add ((uint64_t) numSamples, std::memory_order_relaxed);
+        }
+    }
+    capCounter += numSamples;
 
     if (peak > mInputPeak.load())
         mInputPeak.store (peak);
@@ -216,6 +305,20 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
         mTriad[i].store (meter.triad[i]);
     mTriadCount.store (meter.triadCount);
     mFrozenNote.store (meter.frozenNote);
+
+    // 2.1
+    mBowStrokes.store (meter.bowStrokes);
+    hostparts::ChordFields chord;
+    chord.root = meter.chordRoot;
+    chord.quality = meter.chordQuality;
+    chord.bass = meter.chordBass;
+    chord.scaleRoot = meter.chordScaleRoot;
+    chord.scaleType = meter.chordScaleType;
+    chord.keyTonic = meter.keyTonic;
+    chord.active = meter.chordActive;
+    mChord.store (hostparts::packChord (chord));
+    for (int i = 0; i < 4; ++i)
+        mChordKeys[i].store (meter.chordKeys[i]);
 }
 
 void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* device)
@@ -225,6 +328,14 @@ void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* device)
     // Room for the worst case of one chunk at this rate, so the list never grows on the audio thread.
     events.clear();
     events.reserve (std::max (kEventCapacity, (size_t) engine.maxEventsFor (kChunk) + 64));
+
+    // 2.1: a take of the calibration that spans this restart is interrupted; the camera's
+    // bow cue needs to know how late the input arrives.
+    devGeneration.fetch_add (1);
+    capCounter = 0;
+    inputLatencySec = device != nullptr && sampleRate > 0.0
+                        ? std::max (0.0, (double) device->getInputLatencyInSamples() / sampleRate)
+                        : 0.0;
 
     mSampleRate.store (sampleRate);
     mBlockSize.store (device != nullptr ? device->getCurrentBufferSizeSamples() : 0);

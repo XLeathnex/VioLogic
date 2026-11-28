@@ -139,6 +139,8 @@ private:
     static Settings effective (const Settings& s) noexcept;
     void updateHarmonizerFrame (const Settings& s) noexcept;
     void silenceOutput (const Settings& s, int offset, MidiEventList& out);
+    void fillChordMeter() noexcept;
+    void pushTrace (const PitchDetector::Result& r, const NoteTracker::Input& in, float levelDb);
 
     double fsIn = 48000.0, fs = 48000.0;
     int decim = 1, decimPhase = 0;
@@ -171,6 +173,7 @@ private:
     SpscRing<TraceRow>* telemetry = nullptr;
     unsigned telemetryDropped = 0;
     bool bowCue = false;
+    uint32_t lastRevoices = 0;       // OutputStage::revoiceCount() at the last harmonizer frame
 
     // configuration cache
     bool   configured = false;

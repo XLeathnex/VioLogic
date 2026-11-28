@@ -51,6 +51,12 @@ namespace
     constexpr float kAfterNoteDropDb  = 18.0f;   // right after a note, a new one must be this close in level...
     constexpr float kAttackRiseDb     = 6.0f;    // ...or show a real attack
     constexpr float kSameNoteRiseDb   = 10.0f;   // the same pitch again needs a clearer attack
+    // 2.1, bow cue (B3): while the camera announces a change of bow, a dip of
+    // Settings::bowCueDipDb counts, and its rise is this share of it (at most kRiseDb).
+    constexpr float kCueRiseShare     = 0.6f;
+    constexpr float kMinCueDipDb      = 3.0f;
+    constexpr float kMaxCueDipDb      = 8.0f;
+    constexpr double kCueGraceSec     = 0.060;   // the cue counts this long after it was last seen (B2)
     constexpr float kSameNoteInterval = 0.7f;
     // An estimate one or more octaves below the sounding note is not believed
     // while the signal is still this periodic at the note's own period.
@@ -113,6 +119,9 @@ namespace
     inline float clampf (float v, float lo, float hi) noexcept { return std::min (hi, std::max (lo, v)); }
     inline int   clampi (int v, int lo, int hi) noexcept       { return std::min (hi, std::max (lo, v)); }
 
+    /** Exactly `a != b`, written so that it does not read as an accidental float comparison. */
+    inline bool differs (float a, float b) noexcept { return ! (a <= b && a >= b); }
+
     inline bool isOctaveLike (float interval) noexcept
     {
         return std::abs (interval - 12.0f) < kOctaveTolerance
@@ -160,6 +169,7 @@ namespace
         s.jumpLockMs      = clampf (s.jumpLockMs, 20.0f, 150.0f);
         s.bridgeMs        = clampf (s.bridgeMs, 0.0f, 200.0f);
         s.dynamicsSmoothingMs = clampf (s.dynamicsSmoothingMs, 0.0f, 150.0f);
+        s.bowCueDipDb     = clampf (s.bowCueDipDb, kMinCueDipDb, kMaxCueDipDb);
         if ((int) s.articulation < 0 || (int) s.articulation > 2)
             s.articulation = Articulation::Off;
         if ((int) s.dynamicsTarget < 0 || (int) s.dynamicsTarget > 3)
@@ -185,6 +195,7 @@ void NoteTracker::prepare (double hopsPerSecond)
     attackWindowHops  = hopsFor (0.070, hopRate, 4);
     levelAgoHops      = std::min (kLevelHistory - 2, hopsFor (0.015, hopRate, 1));
     deferMaxHops      = hopsFor (0.045, hopRate, 2);
+    cueGraceHops      = hopsFor (kCueGraceSec, hopRate, 1);
 
     peakDecayPerHop   = (float) (3.0 / hopRate);   // dB per hop, 3 dB per second
     recentDecayPerHop = (float) (60.0 / hopRate);  // 60 dB per second
@@ -200,12 +211,12 @@ void NoteTracker::prepare (double hopsPerSecond)
 
 unsigned NoteTracker::attacks() const noexcept
 {
-    return 0;
+    return attackCount;
 }
 
 unsigned NoteTracker::cueStrokes() const noexcept
 {
-    return 0;
+    return cueStrokeCount;
 }
 
 void NoteTracker::reset() noexcept
@@ -235,6 +246,9 @@ void NoteTracker::reset() noexcept
     lastExpression = -1;
     hopsSinceExpression = 1000;
     ownedControllers = 0;
+    dipByCue = cueSpent = pendingCueStroke = false;
+    hopsSinceCue = 1000000;
+    pendingCueHops = 0;
     resetSmoother (60.0f);
     fillHistory (60.0f);
 }
@@ -243,6 +257,7 @@ void NoteTracker::reset() noexcept
 void NoteTracker::process (const Input& in, const Settings& settings, int offset, MidiEventList& out)
 {
     applySettings (sanitised (settings), offset, out);
+    updateCue (in.bowCue);
     updateExpression (in.levelDb, offset, out, ExprUpdate::Follow);
     lastLevelDb = in.levelDb;
     levelHistory[levelHistoryPos] = in.levelDb;
@@ -302,18 +317,18 @@ void NoteTracker::applySettings (const Settings& s, int offset, MidiEventList& o
         lastExpression = -1;
     }
 
-    const bool rangeOrTuningChanged = first || s.lowestNote != cfg.lowestNote || s.a4Hz != cfg.a4Hz;
+    const bool rangeOrTuningChanged = first || s.lowestNote != cfg.lowestNote || differs (s.a4Hz, cfg.a4Hz);
     const bool modeChanged  = first || s.bendMode != cfg.bendMode;
-    const bool rangeChanged = first || s.bendRangeSemis != cfg.bendRangeSemis;
+    const bool rangeChanged = first || differs (s.bendRangeSemis, cfg.bendRangeSemis);
     const bool responseChanged = first || s.response != cfg.response;
-    const bool smoothingChanged = first || s.vibratoSmoothing != cfg.vibratoSmoothing;
+    const bool smoothingChanged = first || differs (s.vibratoSmoothing, cfg.vibratoSmoothing);
     const bool guardsChanged = first || s.octaveAttackGuard != cfg.octaveAttackGuard
-                            || s.octaveAttackMs != cfg.octaveAttackMs
+                            || differs (s.octaveAttackMs, cfg.octaveAttackMs)
                             || s.octaveSustainGuard != cfg.octaveSustainGuard
-                            || s.octaveSustainMs != cfg.octaveSustainMs;
-    const bool exprSmoothingChanged = first || s.dynamicsSmoothingMs != cfg.dynamicsSmoothingMs;
-    const bool bridgeChanged = rangeOrTuningChanged || s.bridgeMs != cfg.bridgeMs;
-    const bool jumpTimesChanged = first || s.jumpWindowMs != cfg.jumpWindowMs || s.jumpLockMs != cfg.jumpLockMs;
+                            || differs (s.octaveSustainMs, cfg.octaveSustainMs);
+    const bool exprSmoothingChanged = first || differs (s.dynamicsSmoothingMs, cfg.dynamicsSmoothingMs);
+    const bool bridgeChanged = rangeOrTuningChanged || differs (s.bridgeMs, cfg.bridgeMs);
+    const bool jumpTimesChanged = first || differs (s.jumpWindowMs, cfg.jumpWindowMs) || differs (s.jumpLockMs, cfg.jumpLockMs);
 
     cfg = s;
     haveCfg = true;
@@ -629,6 +644,9 @@ void NoteTracker::startNote (float pitch, float levelDb, int offset, MidiEventLi
     notePeakDb = levelDb;
     recentMaxDb = levelDb;
     dipArmed = false;
+    dipByCue = false;
+    pendingCueStroke = false;
+    ++attackCount;
 
     // Controllers first, so the note starts at the right pitch and loudness.
     if (cfg.bendMode == BendMode::Quantized)
@@ -668,6 +686,8 @@ void NoteTracker::endNote (int offset, MidiEventList& out)
     inTransition = false;
     candCount = 0;
     dipArmed = false;
+    dipByCue = false;
+    pendingCueStroke = false;
     onsetGateDb = notePeakDb - kAfterNoteDropDb;
     idleMinDb = lastLevelDb;
     hopsSinceNoteEnd = 0;
@@ -739,29 +759,64 @@ void NoteTracker::processActive (const Input& in, int offset, MidiEventList& out
     const bool dying = in.levelDb < notePeakDb - kCollapseDb;
 
     // --- a new bow stroke on the same pitch: the level dips and comes back
-    if (! dipArmed && recentMaxDb - in.levelDb >= kDipDb)
+    const float drop = recentMaxDb - in.levelDb;
+    if (! dipArmed && drop >= kDipDb)
     {
         dipArmed = true;
+        dipByCue = false;
         dipMinDb = in.levelDb;
     }
+    else if (dipArmed && dipByCue && drop >= kDipDb)
+    {
+        dipByCue = false;          // B3: deepened to 2.0's dip, which it is from here on (B6)
+        dipMinDb = in.levelDb;
+    }
+    else if (! dipArmed && cueOn() && drop >= cfg.bowCueDipDb)
+    {
+        dipArmed = true;           // B3: a change of bow is announced, a softer dip counts
+        dipByCue = true;
+        dipMinDb = in.levelDb;
+    }
+    if (pendingCueStroke && ++pendingCueHops > cueGraceHops)
+        pendingCueStroke = false;  // B5: the transition took too long, nothing comes of it
     if (dipArmed)
     {
         dipMinDb = std::min (dipMinDb, in.levelDb);
         // The stroke counts once the level is back near the note's own level.
         // A rise that stays far below it (a plucked string beating as it
         // fades) keeps waiting.
-        if (in.levelDb >= dipMinDb + kRiseDb && ! dying)
+        const float rise = dipByCue ? std::min (kRiseDb, kCueRiseShare * cfg.bowCueDipDb) : kRiseDb;
+        if (in.levelDb >= dipMinDb + rise && ! dying)
         {
-            dipArmed = false;
+            const bool byCue = dipByCue;
+            dipArmed = dipByCue = false;
             if (noteAgeHops >= minRetriggerHops)
             {
-                const float dipMin = dipMinDb;
-                endNote (offset, out);
-                idleMinDb = dipMin; // the rise out of the dip is the attack
-                processIdle (in, offset, out);
-                return;
+                if (byCue)
+                {
+                    if (! inTransition)
+                    {
+                        cueStroke (lastPitch, in.levelDb, offset, out);   // B3
+                        return;
+                    }
+                    pendingCueStroke = true;   // B5: the pitch decides
+                    pendingCueHops = 0;
+                }
+                else
+                {
+                    if (cueOn())
+                        cueSpent = true;       // B6
+                    const float dipMin = dipMinDb;
+                    endNote (offset, out);
+                    idleMinDb = dipMin; // the rise out of the dip is the attack
+                    processIdle (in, offset, out);
+                    return;
+                }
             }
-            recentMaxDb = in.levelDb; // ripple inside the attack, not a new stroke
+            else
+            {
+                recentMaxDb = in.levelDb; // ripple inside the attack, not a new stroke
+            }
         }
     }
 
@@ -811,6 +866,11 @@ void NoteTracker::processActive (const Input& in, int offset, MidiEventList& out
     if (std::abs (in.pitch - lastPitch) <= kJumpPerHop)
     {
         inTransition = false;
+        if (pendingCueStroke && cueOn())
+        {
+            cueStroke (in.pitch, in.levelDb, offset, out);   // B5: the new stroke was on this note after all (B3)
+            return;
+        }
         acceptPitch (in.pitch, in.levelDb, false, offset, out);
         return;
     }
@@ -865,6 +925,17 @@ void NoteTracker::processActive (const Input& in, int offset, MidiEventList& out
             endNote (offset, out);
             return;
         }
+
+        // B4: announced and dipped (or B5 waiting): a clean change with a new
+        // attack, not the legato one. A young note changes legato as in 2.0.
+        if (step && cueOn() && noteAgeHops >= minRetriggerHops && ((dipArmed && dipByCue) || pendingCueStroke))
+        {
+            inTransition = false;
+            anchorHops = 1000000;
+            cueStroke (in.pitch, in.levelDb, offset, out);
+            return;
+        }
+        pendingCueStroke = false;   // B5: no step, the rise is dropped
 
         inTransition = false;
         fillHistory (in.pitch);
@@ -926,6 +997,35 @@ void NoteTracker::acceptPitch (float pitch, float levelDb, bool step, int offset
     }
 
     sendBend (outPitch - (float) curNote, offset, out);
+}
+
+//==============================================================================
+void NoteTracker::updateCue (bool bowCue) noexcept
+{
+    if (cfg.bowAssist && bowCue)
+        hopsSinceCue = 0;
+    else if (hopsSinceCue < 1000000)
+        ++hopsSinceCue;
+
+    if (! cueRecent())
+    {
+        // B1, B2: no cue for 60 ms. What only the cue armed is dropped, and the
+        // next window may have its new stroke again.
+        cueSpent = false;
+        pendingCueStroke = false;
+        if (dipByCue)
+            dipArmed = dipByCue = false;
+    }
+}
+
+void NoteTracker::cueStroke (float pitch, float levelDb, int offset, MidiEventList& out)
+{
+    // B3 / B4: the note ends and the next one starts with a new attack, in this
+    // hop and at this offset: note-off first, then bend, controllers, note-on.
+    endNote (offset, out);
+    startNote (pitch, levelDb, offset, out);
+    cueSpent = true;   // B7
+    ++cueStrokeCount;
 }
 
 //==============================================================================

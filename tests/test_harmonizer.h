@@ -32,6 +32,8 @@ void* operator new (std::size_t n)
     throw std::bad_alloc();
 }
 void* operator new[] (std::size_t n) { return operator new (n); }
+void operator delete (void* p, std::size_t) noexcept;     // declared by <new> only with sized deallocation on
+void operator delete[] (void* p, std::size_t) noexcept;
 void operator delete (void* p) noexcept { std::free (p); }
 void operator delete[] (void* p) noexcept { std::free (p); }
 void operator delete (void* p, std::size_t) noexcept { std::free (p); }
@@ -313,7 +315,7 @@ void harmonizerPitch()
             check (std::abs (cents) < 4.0, "%s %+g: voice at %.2f Hz, expected %.2f (%.1f cents, peak %.2f)",
                    names[ni], (double) shift, hz, expected, cents, peak);
             // The right octave: for a shift down by an octave, half the new period must not repeat as well.
-            if (shift == -12.0f)
+            if (shift < -11.5f)
             {
                 const long long tOut = (long long) std::lround (fs / expected);
                 const double full = hzAutocorr (y, (long long) (0.5 * fs), (long long) (1.5 * fs), tOut);
@@ -341,7 +343,8 @@ void harmonizerPitch()
             }, 37);
             long long diff = 0;
             for (size_t i = 0; i < sig.samples.size(); ++i)
-                diff += (out.left[i] != sig.samples[i]) + (out.right[i] != sig.samples[i]);
+                diff += (std::memcmp (&out.left[i], &sig.samples[i], sizeof (float)) != 0 ? 1 : 0)
+                      + (std::memcmp (&out.right[i], &sig.samples[i], sizeof (float)) != 0 ? 1 : 0);
             check (diff == 0, "harmony at %g dB: %lld samples differ from the input", (double) g, diff);
         }
     }
@@ -799,4 +802,317 @@ void harmonizerPerformance()
 //==============================================================================
 // 2.1: a chord change glides the voices in place (Frame::revoice); a new attack on the same
 // note starts them anew (Frame::attack); a frame with both crossfades.
-void harmonizerGlideAttack() {}
+
+/** Frames for a glide test: `a` before t0, `b` from t0 on. revoice is set in the first frame of
+    `b` only (as the engine does: one hop); the attack counter is 1 from t0 on if `attack`. */
+struct HzChange
+{
+    std::vector<float> a, b;
+    bool revoice = false, attack = false, frozen = false, sounding = true;
+    long long t0 = 0;
+    // optional second change at t1 (to c), with its own revoice flag
+    std::vector<float> c;
+    long long t1 = -1;
+    bool revoiceAtT1 = false;
+};
+
+inline vm::Harmonizer::Frame hzFrameOf (bool sounding, double period, const std::vector<float>& semis, bool frozen)
+{
+    vm::Harmonizer::Frame f;
+    f.sounding = sounding;
+    f.periodSamples = (float) period;
+    f.frozen = frozen;
+    for (float x : semis)
+        if (f.voiceCount < vm::Harmonizer::kMaxVoices)
+            f.semitones[f.voiceCount++] = x;
+    return f;
+}
+
+inline HzOut hzChangeRun (const std::vector<float>& in, double fs, double period, const vm::Settings& s, const HzChange& c)
+{
+    bool flaggedB = false, flaggedC = false;
+    return hzRun (in, fs, s, [&] (long long pos)
+    {
+        const bool atC = c.t1 >= 0 && pos >= c.t1;
+        vm::Harmonizer::Frame f = hzFrameOf (c.sounding, period, atC ? c.c : (pos < c.t0 ? c.a : c.b), c.frozen);
+        if (pos >= c.t0 && ! flaggedB)
+        {
+            f.revoice = c.revoice;
+            flaggedB = true;
+        }
+        if (atC && ! flaggedC)
+        {
+            f.revoice = c.revoiceAtT1;
+            flaggedC = true;
+        }
+        f.attack = c.attack && pos >= c.t0 ? 1u : 0u;
+        return f;
+    });
+}
+
+inline bool hzSameOutput (const HzOut& x, const HzOut& y, long long from = 0, long long to = -1)
+{
+    const long long n = to < 0 ? (long long) x.left.size() : to;
+    for (long long i = from; i < n; ++i)
+        if (std::memcmp (&x.left[(size_t) i], &y.left[(size_t) i], sizeof (float)) != 0
+            || std::memcmp (&x.right[(size_t) i], &y.right[(size_t) i], sizeof (float)) != 0)
+            return false;
+    return true;
+}
+
+void harmonizerGlideAttack()
+{
+    const double fs = 48000.0;
+    const double note = 69.0, period = fs / noteToHz (note);
+    const long long t0 = (long long) (0.8 * fs);
+    Segment seg = tone (note, 2.0, -20.0, 0.03);
+    seg.vibratoDepth = 0.1;
+    Synth synth (fs, 31);
+    const Signal sig = synth.render ({ seg }, Timbre());
+    const long long w = (long long) (0.08 * fs);
+    auto amp = [&] (const std::vector<float>& y, double semis, double fromSec)
+    {
+        const long long a = t0 + (long long) (fromSec * fs);
+        return hzAmplitude (y, a, a + w, fs, noteToHz (note + semis));
+    };
+    auto diff = [] (const HzOut& x, const HzOut& y)
+    {
+        std::vector<float> d (x.left.size());
+        for (size_t i = 0; i < d.size(); ++i)
+            d[i] = 0.5f * ((x.left[i] - y.left[i]) + (x.right[i] - y.right[i]));
+        return d;
+    };
+
+    // --- same number of voices: the voices glide in place, the old chord is gone at once,
+    //     whatever the overlap time; without revoice the old chord rings on (2.0).
+    {
+        for (float overlapMs : { 0.0f, 1500.0f })
+        {
+            vm::Settings s = hzSettings();
+            s.overlapMs = overlapMs;
+            HzChange c;
+            c.a = { 4.0f, 7.0f };
+            c.b = { 2.0f, 9.0f };
+            c.t0 = t0;
+            c.revoice = true;
+            const std::vector<float> glide = hzChangeRun (sig.samples, fs, period, s, c).mono();
+            c.revoice = false;
+            const std::vector<float> fade = hzChangeRun (sig.samples, fs, period, s, c).mono();
+
+            const double oldRef = amp (glide, 4.0, -0.3), newRef = amp (glide, 2.0, 0.5);
+            const double oldAfter = hzDb (amp (glide, 4.0, 0.04) / oldRef);
+            const double oldAfter7 = hzDb (amp (glide, 7.0, 0.04) / amp (glide, 7.0, -0.3));
+            const double newEarly = hzDb (amp (glide, 2.0, 0.01) / newRef);
+            const double steady = hzJumpRatio (glide, t0 - (long long) (0.4 * fs), t0 - (long long) (0.05 * fs), fs, 0.0);
+            const double atChange = hzJumpRatio (glide, t0 - (long long) (0.02 * fs), t0 + (long long) (0.1 * fs), fs, 0.0);
+            check (oldAfter < -40.0 && oldAfter7 < -40.0, "glide, overlap %g: the old chord %.1f / %.1f dB 40..120 ms after the change",
+                   (double) overlapMs, oldAfter, oldAfter7);
+            check (newEarly > -3.0, "glide, overlap %g: the new chord %.1f dB 10..90 ms after the change", (double) overlapMs, newEarly);
+            check (atChange < 1.5 * steady, "glide, overlap %g: click measure %.2f vs %.2f steady", (double) overlapMs, atChange, steady);
+            const double oldFade = hzDb (amp (fade, 4.0, 0.16) / amp (fade, 4.0, -0.3));
+            if (overlapMs > 0.0f)
+                check (oldFade > -10.0, "without revoice, overlap 1500: the old chord still %.1f dB at 160..240 ms (rings on)", oldFade);
+            else
+                check (hzDb (amp (fade, 4.0, 0.04) / oldRef) < -40.0, "without revoice, overlap 0: the old chord gone after 10 ms");
+            info ("glide, overlap %4g ms: old chord %.1f dB at 40 ms, new %.1f dB at 10 ms, click %.2f (steady %.2f); "
+                  "without revoice the old one %.1f dB at 160 ms", (double) overlapMs, oldAfter, newEarly, atChange, steady, oldFade);
+        }
+    }
+
+    // --- no new layer: a voice that stays is untouched, sample for sample (ensemble on, so a
+    //     new layer would have other delays and detune); a crossfade starts it anew.
+    {
+        vm::Settings s = hzSettings();
+        s.ensemble = 1.0f;
+        HzChange none, glide, cross;
+        none.a = none.b = { 4.0f, 7.0f };
+        glide.a = cross.a = { 4.0f, 7.0f };
+        glide.b = cross.b = { 4.0f, 9.0f };
+        none.t0 = glide.t0 = cross.t0 = t0;
+        glide.revoice = true;
+        const HzOut base = hzChangeRun (sig.samples, fs, period, s, none);
+        const HzOut g = hzChangeRun (sig.samples, fs, period, s, glide);
+        const HzOut x = hzChangeRun (sig.samples, fs, period, s, cross);
+        const std::vector<float> baseMono = base.mono();
+        const double ref = amp (baseMono, 4.0, -0.3);
+        const double kept = hzDb (amp (diff (g, base), 4.0, 0.02) / ref);
+        const double renewed = hzDb (amp (diff (x, base), 4.0, 0.02) / ref);
+        check (hzSameOutput (g, base, 0, t0), "glide: the same output before the change");
+        check (kept < -50.0, "glide: the voice that stays differs by %.1f dB from no change at all (untouched)", kept);
+        check (renewed > -20.0, "crossfade: the voice that stays is a new one (%.1f dB difference)", renewed);
+        info ("a voice in both chords: %.1f dB different after a glide, %.1f dB after a crossfade", kept, renewed);
+    }
+
+    // --- another number of voices: a short crossfade (10 ms), never the overlap time.
+    {
+        vm::Settings s = hzSettings();
+        s.overlapMs = 1500.0f;
+        HzChange c;
+        c.a = { 4.0f, 7.0f };
+        c.b = { 2.0f, 9.0f, 12.0f };
+        c.t0 = t0;
+        c.revoice = true;
+        const std::vector<float> y = hzChangeRun (sig.samples, fs, period, s, c).mono();
+        c.revoice = false;
+        const std::vector<float> z = hzChangeRun (sig.samples, fs, period, s, c).mono();
+        const double old = hzDb (amp (y, 4.0, 0.04) / amp (y, 4.0, -0.3));
+        const double oldSlow = hzDb (amp (z, 4.0, 0.16) / amp (z, 4.0, -0.3));
+        const double added = hzDb (amp (y, 12.0, 0.03) / amp (y, 12.0, 0.5));
+        check (old < -40.0, "revoice 2 -> 3 voices: the old chord %.1f dB after 40 ms (10 ms crossfade)", old);
+        check (oldSlow > -10.0, "the same without revoice: %.1f dB after 160 ms (overlap 1500)", oldSlow);
+        check (added > -3.0, "revoice 2 -> 3 voices: the new voice %.1f dB after 30 ms", added);
+    }
+
+    // --- chords still ringing on from earlier changes end within 30 ms of a re-voicing.
+    {
+        vm::Settings s = hzSettings();
+        s.overlapMs = 1500.0f;
+        HzChange c;
+        c.a = { -5.0f, 7.0f };          // rings on for 1.5 s after t0
+        c.b = { 4.0f, 7.0f };
+        c.t0 = t0;
+        c.t1 = t0 + (long long) (0.4 * fs);
+        c.c = { 2.0f, 9.0f };
+        c.revoiceAtT1 = true;
+        const std::vector<float> y = hzChangeRun (sig.samples, fs, period, s, c).mono();
+        c.c = c.b;                      // no change at t1
+        c.revoiceAtT1 = false;
+        const std::vector<float> z = hzChangeRun (sig.samples, fs, period, s, c).mono();
+        const double dt = 0.4;
+        const double before = amp (y, -5.0, dt - 0.08);
+        const double cut = hzDb (amp (y, -5.0, dt + 0.04) / before);
+        const double ringing = hzDb (amp (z, -5.0, dt + 0.04) / amp (z, -5.0, dt - 0.08));
+        check (hzDb (before / amp (y, -5.0, -0.3)) > -6.0, "the earlier chord is still ringing before the re-voicing");
+        check (cut < -40.0, "a re-voicing ends the ringing chord: %.1f dB 40..120 ms later", cut);
+        check (ringing > -6.0, "without it the chord rings on: %.1f dB", ringing);
+        info ("a chord ringing on (overlap 1500 ms): %.1f dB 40 ms after a re-voicing, %.1f dB without one", cut, ringing);
+    }
+
+    // --- a new attack on the same voices: a new layer (crossfade), smooth; only while sounding.
+    {
+        vm::Settings s = hzSettings();
+        s.ensemble = 1.0f;
+        HzChange plain, struck;
+        plain.a = plain.b = struck.a = struck.b = { 4.0f, 7.0f };
+        plain.t0 = struck.t0 = t0;
+        struck.attack = true;
+        const HzOut base = hzChangeRun (sig.samples, fs, period, s, plain);
+        const HzOut hit = hzChangeRun (sig.samples, fs, period, s, struck);
+        const std::vector<float> hitMono = hit.mono();
+        const double ref = amp (base.mono(), 4.0, -0.3);
+        const double renewed = hzDb (amp (diff (hit, base), 4.0, 0.03) / ref);
+        const double level = hzDb (amp (hitMono, 4.0, 0.03) / amp (hitMono, 4.0, -0.3));
+        const double steady = hzJumpRatio (hitMono, t0 - (long long) (0.4 * fs), t0 - (long long) (0.05 * fs), fs, 0.0);
+        const double atHit = hzJumpRatio (hitMono, t0 - (long long) (0.02 * fs), t0 + (long long) (0.1 * fs), fs, 0.0);
+        check (hzSameOutput (hit, base, 0, t0), "attack: the same output before it");
+        check (renewed > -20.0, "attack: the voices start anew (%.1f dB different from no attack)", renewed);
+        check (std::abs (level) < 3.0, "attack: the voices at %.1f dB after it", level);
+        check (atHit < 1.5 * steady, "attack: click measure %.2f vs %.2f steady", atHit, steady);
+        info ("attack on the same voices: %.1f dB different from none, level %.1f dB, click %.2f (steady %.2f)", renewed, level, atHit, steady);
+
+        // the counter changing while nothing sounds, or on a frozen chord: nothing changes
+        HzChange quietA = plain, quietB = struck;
+        quietA.sounding = quietB.sounding = false;
+        check (hzSameOutput (hzChangeRun (sig.samples, fs, period, s, quietA), hzChangeRun (sig.samples, fs, period, s, quietB)),
+               "attack while not sounding: no effect");
+        // a chord frozen 0.3 s before the attack (its loop sounding): the attack changes nothing
+        const long long tf = t0 - (long long) (0.3 * fs);
+        auto frozenRun = [&] (bool withAttack)
+        {
+            return hzRun (sig.samples, fs, s, [&] (long long pos)
+            {
+                vm::Harmonizer::Frame f = hzFrameOf (true, period, { 4.0f, 7.0f }, pos >= tf);
+                f.attack = withAttack && pos >= t0 ? 1u : 0u;
+                return f;
+            });
+        };
+        const HzOut frozenPlain = frozenRun (false), frozenHit = frozenRun (true);
+        check (hzRms (frozenPlain.mono(), t0, t0 + (long long) (0.2 * fs)) > 0.1 * ref, "the frozen chord sounds");
+        check (hzSameOutput (frozenPlain, frozenHit), "attack on a frozen chord: no effect");
+
+        // the first frame that sounds carries a counter that moved: a note start, not a re-strike
+        const HzOut sa = hzRun (sig.samples, fs, s, [&] (long long pos) { return hzFrameOf (pos >= t0, period, { 4.0f, 7.0f }, false); });
+        const HzOut sb = hzRun (sig.samples, fs, s, [&] (long long pos)
+        {
+            vm::Harmonizer::Frame f = hzFrameOf (pos >= t0, period, { 4.0f, 7.0f }, false);
+            f.attack = pos >= t0 ? 7u : 0u;
+            return f;
+        });
+        check (hzSameOutput (sa, sb), "an attack with the note's first frame changes nothing");
+    }
+
+    // --- both flags in one frame: the attack wins - a crossfade over the overlap time, no glide.
+    {
+        vm::Settings s = hzSettings();
+        s.ensemble = 1.0f;
+        s.overlapMs = 300.0f;
+        HzChange glide, both, none;
+        glide.a = both.a = none.a = { 4.0f, 7.0f };
+        glide.b = both.b = { 4.0f, 9.0f };
+        none.b = { 4.0f, 7.0f };
+        glide.t0 = both.t0 = none.t0 = t0;
+        glide.revoice = both.revoice = true;
+        both.attack = true;
+        const HzOut g = hzChangeRun (sig.samples, fs, period, s, glide);
+        const HzOut b = hzChangeRun (sig.samples, fs, period, s, both);
+        const HzOut n = hzChangeRun (sig.samples, fs, period, s, none);
+        const std::vector<float> gm = g.mono(), bm = b.mono();
+        const double ref7 = amp (gm, 7.0, -0.3), ref4 = amp (n.mono(), 4.0, -0.3);
+        const double oldInBoth = hzDb (amp (bm, 7.0, 0.04) / ref7);
+        const double oldInGlide = hzDb (amp (gm, 7.0, 0.04) / ref7);
+        const double renewed = hzDb (amp (diff (b, n), 4.0, 0.02) / ref4);
+        check (oldInBoth > -10.0, "revoice + attack: the old chord rings on with the overlap (%.1f dB at 40 ms)", oldInBoth);
+        check (oldInGlide < -40.0, "revoice alone: the old chord is gone (%.1f dB at 40 ms)", oldInGlide);
+        check (renewed > -20.0, "revoice + attack: the voice in both chords is a new one (%.1f dB)", renewed);
+    }
+
+    // --- revoice where there is nothing to glide: frozen, not sounding -> no effect at all.
+    {
+        vm::Settings s = hzSettings();
+        s.overlapMs = 300.0f;
+        HzChange a, b;
+        a.a = b.a = { 4.0f, 7.0f };
+        a.b = b.b = { 2.0f, 9.0f };
+        a.t0 = b.t0 = t0;
+        b.revoice = true;
+        a.frozen = b.frozen = true;
+        check (hzSameOutput (hzChangeRun (sig.samples, fs, period, s, a), hzChangeRun (sig.samples, fs, period, s, b)),
+               "revoice on a frozen chord: the same as without (the frozen chord changes as before)");
+        a.frozen = b.frozen = false;
+        a.sounding = b.sounding = false;
+        check (hzSameOutput (hzChangeRun (sig.samples, fs, period, s, a), hzChangeRun (sig.samples, fs, period, s, b)),
+               "revoice while not sounding: no effect");
+    }
+
+    // --- real time: no allocation in setFrame/process through glides, attacks and both.
+    {
+        vm::Harmonizer h;
+        h.prepare (fs);
+        vm::Settings s = hzSettings();
+        s.ensemble = 1.0f;
+        s.overlapMs = 500.0f;
+        std::vector<float> left (64), right (64);
+        const float chords[4][3] = { { 4, 7, 12 }, { 3, 8, 12 }, { 5, 9, 12 }, { 2, 7, 10 } };
+        gHzCountAllocs = true;
+        unsigned attack = 0;
+        for (size_t pos = 0, k = 0; pos + 64 <= sig.samples.size(); pos += 64, ++k)
+        {
+            vm::Harmonizer::Frame f;
+            f.sounding = true;
+            f.periodSamples = (float) period;
+            const size_t chord = (k / 40) % 4;
+            f.voiceCount = k % 300 < 150 ? 3 : 2;
+            for (int i = 0; i < f.voiceCount; ++i)
+                f.semitones[i] = chords[chord][i];
+            f.revoice = k % 40 == 0;
+            if (k % 97 == 0)
+                ++attack;
+            f.attack = attack;
+            h.setFrame (f);
+            h.process (sig.samples.data() + pos, left.data(), right.data(), 64, s);
+        }
+        gHzCountAllocs = false;
+        const long long n = gHzAllocs.exchange (0);
+        check (n == 0, "%lld allocations in setFrame/process with glides and attacks", n);
+    }
+}

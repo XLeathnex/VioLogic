@@ -7,6 +7,35 @@
 //   * vibrato can be passed on, filtered out, or ignored (three bend modes)
 //   * bow loudness is followed continuously with a controller (CC11, CC1 or CC2)
 //   * velocity can also reflect how the note began (plucked or bowed)
+//
+// 2.1: the camera announces changes of bow (Settings::bowAssist, Input::bowCue).
+// The audio still decides when; the camera only lets a softer dip count:
+//
+// B1  Without bowAssist, or when bowCue has not been true in the last 60 ms,
+//     the tracker does exactly what 2.0 does, event for event.
+// B2  The cue is on while bowAssist is set and bowCue is true now or was within
+//     the last 60 ms, and its window is not spent. Spent is cleared once bowCue
+//     has been false for 60 ms.
+// B3  Same pitch. While the cue is on, a drop of bowCueDipDb (3 .. 8) below the
+//     recent maximum arms the dip like 2.0's 9 dB drop (deepening to 9 dB makes
+//     it 2.0's dip). When the level is back up by min (6, 0.6 bowCueDipDb) above
+//     the dip's minimum, the note is at least 40 ms old and not dying away, and
+//     the pitch is not in a transition: note-off and note-on of the same note in
+//     this hop, at the same sample offset, with the velocity of a new attack.
+// B4  New pitch. While the cue is on and such a dip is armed (or B5 waits), a
+//     pitch step the transition logic accepts (a new note, not dying, the note
+//     at least 40 ms old) is note-off old, then note-on new with the velocity
+//     of a new attack, same offset - instead of the legato order (new on, old
+//     off, soft velocity). A step without such a dip stays legato.
+// B5  A rise of B3 during a pitch transition waits: a step then is B4, a return
+//     to the old pitch (a stray estimate) within 60 ms is B3 at that hop;
+//     anything else drops it.
+// B6  A dip of 9 dB or more is 2.0's new stroke, cue or not; it spends an open
+//     window.
+// B7  At most one new stroke per window (B3, B4 or B6).
+//
+// attacks() counts the note-ons with a new attack (a fresh note, B3, B4; not a
+// legato change), cueStrokes() the strokes made by B3 and B4. Neither is reset.
 #pragma once
 
 #include "Types.h"
@@ -77,6 +106,11 @@ private:
     float smooth (float pitch) noexcept;
     void fillHistory (float pitch) noexcept;
     void pushHistory (float pitch) noexcept;
+    // 2.1: the bow cue (B1 - B7)
+    void updateCue (bool bowCue) noexcept;
+    bool cueRecent() const noexcept      { return cfg.bowAssist && hopsSinceCue <= cueGraceHops; }
+    bool cueOn() const noexcept          { return cueRecent() && ! cueSpent; }
+    void cueStroke (float pitch, float levelDb, int offset, MidiEventList& out);
 
     Settings cfg;
     bool haveCfg = false;
@@ -157,6 +191,16 @@ private:
     float expressionDb = -120.0f;
     float exprSmoothDb = -120.0f;  // expressionDb after the extra smoothing
     unsigned ownedControllers = 0; // kOwn* bits: sent by us, must be handed back
+
+    // 2.1: the bow cue (B1 - B7)
+    bool  dipByCue = false;          // the armed dip is the cue's softer one (B3), not 2.0's
+    bool  cueSpent = false;          // B7: this window has had its new stroke
+    bool  pendingCueStroke = false;  // B5: the rise came during a pitch transition
+    int   hopsSinceCue = 1000000;    // since Input::bowCue was last true (with bowAssist)
+    int   pendingCueHops = 0;
+    int   cueGraceHops = 45;         // 60 ms
+    unsigned attackCount = 0;        // note-ons with a new attack, never reset
+    unsigned cueStrokeCount = 0;     // B3 / B4 strokes, never reset
 };
 
 } // namespace vm
