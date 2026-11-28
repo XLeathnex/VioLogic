@@ -8,3 +8,8 @@
     and, below it in smaller, dimmer type, a short description. The closed
     box shows only the name. */
 void addDescribedItem (juce::ComboBox& box, int itemId, const juce::String& name, const juce::String& description);
+
+/** The same, with a shorter text for the closed box than the name in the list ("Hybrid A" for
+    "Hybrid A - beim Tonanfang"). */
+void addDescribedItem (juce::ComboBox& box, int itemId, const juce::String& closedText, const juce::String& name,
+                       const juce::String& description);

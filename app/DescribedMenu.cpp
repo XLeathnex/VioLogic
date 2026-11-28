@@ -95,9 +95,15 @@ namespace
 
 void addDescribedItem (juce::ComboBox& box, int itemId, const juce::String& name, const juce::String& description)
 {
+    addDescribedItem (box, itemId, name, name, description);
+}
+
+void addDescribedItem (juce::ComboBox& box, int itemId, const juce::String& closedText, const juce::String& name,
+                       const juce::String& description)
+{
     // The combo box takes the shown text and the selection from itemID and text,
     // so both are set even though the custom component draws the row.
-    juce::PopupMenu::Item item (name);
+    juce::PopupMenu::Item item (closedText);
     item.itemID = itemId;
     item.customComponent = new DescribedRow (name, description);
 

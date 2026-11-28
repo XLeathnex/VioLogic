@@ -15,6 +15,8 @@
 #include "AudioPanel.h"
 #include "CameraSettings.h"
 #include "CameraTracker.h"
+#include "ChordInput.h"
+#include "ChordPanel.h"
 #include "MidiRemote.h"
 #include "PadHud.h"
 #include "PresetBar.h"
@@ -220,6 +222,9 @@ private:
     void showSettings();
     void showVoicingPanel();
     void showTrackingPanel();
+    void showChordPanel();                  // the "..." of Harmonie-Quelle (2.1)
+    ChordPanel::Values chordPanelValues() const;
+    void showChord (const AudioHost::Meters&, LiveFrame&);   // the chord in force: value label, display, open callout
     void showAudioPanel();
     AudioPanel::Values audioPanelValues() const;
     void showCamera();
@@ -274,6 +279,7 @@ private:
     AudioHost host;
     juce::AudioDeviceManager deviceManager;
     MidiRemote remote;
+    ChordInput chordInput { host };   // the chord keyboard (2.1, Externe Chords)
     UpdateManager updates;
     juce::TooltipWindow tooltips { this, 700 };
     juce::Component::SafePointer<juce::DialogWindow> settingsDialog;
@@ -343,6 +349,14 @@ private:
     SplitRow keyRow;
     juce::TextButton filterButtons[2], holdButtons[2];
     ButtonRow filterRow, holdRow;
+    // 2.1: where the harmony comes from, and the pentatonic filter
+    juce::Label sourceName, sourceValue, pentaName;
+    juce::ComboBox sourceBox;
+    juce::TextButton sourceMoreButton, pentaButtons[2];
+    SplitRow sourceRow;
+    ButtonRow pentaRow;
+    juce::Component::SafePointer<ChordPanel> chordPanel;   // the open chord callout, if any
+    bool chordLearning = false;      // "Lernen" waits for a key of the chord keyboard
 
     // harmony
     juce::Label triadName, voicingName, harmonyModeName, triadChannelName, offsetName, offsetValue;
@@ -351,6 +365,8 @@ private:
     ButtonRow triadRow, harmonyModeRow;
     juce::ComboBox voicingBox, triadChannelBox;
     SplitRow voicingRow;
+    juce::ComboBox chordModeBox;     // 2.1: Harmonie-Modus with Externe Chords
+    SwapRow harmonyModeSlot;         // ...in place of Diatonisch | Chromatisch
 
     // MIDI
     juce::Label channelName, dynamicsName, targetName, dynSmoothingName, dynSmoothingValue, velocityName, velocityValue;

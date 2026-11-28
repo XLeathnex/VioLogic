@@ -3,6 +3,7 @@
 #include "AudioPanel.h"
 #include "Brand.h"
 #include "CameraPanel.h"
+#include "Chord.h"
 #include "DescribedMenu.h"
 #include "Params.h"
 #include "Scale.h"
@@ -16,6 +17,7 @@
 #include "WindowRoot.h"
 
 #include <cmath>
+#include <cstring>
 
 using namespace brand;
 
@@ -407,15 +409,35 @@ MainComponent::MainComponent (const Options& o) : options (o)
 
     // --- key
     addColumn ("Tonart");
+
+    // 2.1: the harmony follows the key set here, or the chords of a MIDI keyboard
+    const auto externalChordsTip = U ("Empf\xc3\xa4ngt live die gespielten Akkorde eines externen Keyboards \xc3\xbc" "ber macOS Network MIDI (Ethernet empfohlen). "
+                                      "Wertet physisch gehaltene Tasten und das Sustain-Pedal (CC 64) gemeinsam aus.");
+    setupName (sourceName, "Harmonie-Quelle");
+    setupValue (sourceValue);
+    addDescribedItem (sourceBox, 1, "Feste Tonart", U ("Die Harmonie folgt der eingestellten Tonart und Skala, z. B. wenn der Keyboarder Gitarre spielt."));
+    addDescribedItem (sourceBox, 2, "Externe Chords", U ("Die Harmonie folgt den Akkorden, die \xc3\xbc" "ber MIDI ankommen; jeder Akkord bekommt sofort seine passende Skala."));
+    setupBox (sourceBox, externalChordsTip);
+    sourceMoreButton.setButtonText (U ("\xe2\x80\xa6"));
+    sourceMoreButton.setTooltip (U ("Externe Chords: MIDI-Eingang, Akkordbereich (Trenn-Note), Akkord halten, Einrasten in Hybrid B "
+                                    "und was gerade erkannt wird."));
+    sourceMoreButton.setWantsKeyboardFocus (false);
+    sourceMoreButton.onClick = [this] { showChordPanel(); };
+    sourceRow.set (sourceBox, sourceMoreButton, 30, true);
+    addAndMakeVisible (sourceRow);
+    addItem (sourceName, sourceRow, &sourceValue);
+
     setupName (keyName, "Tonart / Skala");
     static const char* roots[] = { "C", "C\xe2\x99\xaf", "D", "D\xe2\x99\xaf", "E", "F", "F\xe2\x99\xaf", "G", "G\xe2\x99\xaf", "A", "A\xe2\x99\xaf", "B" };
     for (int i = 0; i < 12; ++i)
         rootBox.addItem (U (roots[i]), i + 1);
     for (const auto& entry : kScaleMenu)
         addDescribedItem (scaleBox, entry.index + 1, U (entry.name), U (entry.description));
-    setupBox (rootBox, "Grundton der Tonart.");
+    const auto startKeyTip = U (" Bei externen Chords: die Tonart, mit der die Erkennung beginnt, bis die ersten Akkorde da sind. "
+                                "Eine neue Wahl setzt die erkannte Tonart zur\xc3\xbc" "ck.");
+    setupBox (rootBox, U ("Grundton der Tonart.") + startKeyTip);
     setupBox (scaleBox, U ("Die Skala. Sie bestimmt, welche T\xc3\xb6ne zur Tonart geh\xc3\xb6ren und welche Akkorde die Harmonie bildet. "
-                           "In der Liste steht unter jedem Namen, wof\xc3\xbcr die Skala typisch ist."));
+                           "In der Liste steht unter jedem Namen, wof\xc3\xbcr die Skala typisch ist.") + startKeyTip);
     keyRow.set (rootBox, scaleBox, 58);
     addAndMakeVisible (keyRow);
     addItem (keyName, keyRow);
@@ -423,14 +445,25 @@ MainComponent::MainComponent (const Options& o) : options (o)
     setupName (filterName, U ("Nur T\xc3\xb6ne der Tonart"));
     setupSegments (filterButtons, filterRow, 3, { "Aus", "An" },
                    { U ("Jeder gespielte Ton wird gesendet."),
-                     U ("Nur die T\xc3\xb6ne der gew\xc3\xa4hlten Skala werden angeschlagen. Ein fremder Ton beendet die Note.") });
+                     U ("Nur die T\xc3\xb6ne der gew\xc3\xa4hlten Skala werden angeschlagen \xe2\x80\x93 bei externen Chords die der Skala des aktuellen Akkords. "
+                        "Ein fremder Ton beendet die Note.") });
     setSwitchStyle (filterRow, SwitchStyle::status);
     addItem (filterName, filterRow);
 
-    setupName (holdName, "Pentatonik-Ton halten");
+    setupName (pentaName, U ("Nur Pentatonik-T\xc3\xb6ne"));
+    {
+        const auto tip = U ("L\xc3\xa4sst nur die f\xc3\xbcnf T\xc3\xb6ne der Pentatonik durch \xe2\x80\x93 bei fester Tonart die der Skala, bei externen Chords "
+                            "die zum aktuellen Akkord passende. Ein fremder Ton beendet die Note; mit \xe2\x80\x9aTon halten\xe2\x80\x98 klingt der letzte g\xc3\xbcltige weiter.");
+        setupSegments (pentaButtons, pentaRow, 8, { "Aus", "An" }, { tip, tip });
+    }
+    setSwitchStyle (pentaRow, SwitchStyle::status);
+    addItem (pentaName, pentaRow);
+
+    setupName (holdName, "Ton halten");
     setupSegments (holdButtons, holdRow, 4, { "Aus", "An" },
                    { U ("Ein fremder Ton beendet die Note."),
-                     U ("Bei Pentatonik- und Blues-Skala: Der letzte g\xc3\xbcltige Ton klingt weiter, solange der Pegel \xc3\xbc" "ber der Out-Schwelle liegt, bis der n\xc3\xa4" "chste g\xc3\xbcltige Ton kommt.") });
+                     U ("Gilt f\xc3\xbcr jeden Ton-Filter: Ein fremder Ton beendet die Note nicht \xe2\x80\x93 der letzte g\xc3\xbcltige Ton klingt weiter, "
+                        "bis ein passender kommt oder der Pegel unter die Out-Schwelle f\xc3\xa4llt.") });
     setSwitchStyle (holdRow, SwitchStyle::status);
     addItem (holdName, holdRow);
 
@@ -470,7 +503,25 @@ MainComponent::MainComponent (const Options& o) : options (o)
                         "Dur-, Moll- oder 7er-Akkorde, sodass kein Ton schief klingt."),
                      U ("Chromatisch (Starr): Verschiebt die Akkord-Intervalle immer um exakt dieselben Halbtonschritte "
                         "(z. B. f\xc3\xbcr parallele Powerchords oder experimentelle Effekte au\xc3\x9f" "erhalb der Tonart).") });
-    addItem (harmonyModeName, harmonyModeRow);
+    // 2.1: with Externe Chords the slot holds the four chord modes instead
+    addDescribedItem (chordModeBox, 1, "Pentatonik", "Nur Pentatonik",
+                      U ("Stimmen nur auf der zum Akkord passenden Pentatonik \xe2\x80\x93 offen, ohne Reibungst\xc3\xb6ne."));
+    addDescribedItem (chordModeBox, 2, "Diatonisch", U ("T\xc3\xb6ne der Tonart halten (Diatonisch)"),
+                      U ("Die Stimmen bleiben in der Skala des aktuellen Akkords."));
+    addDescribedItem (chordModeBox, 3, "Hybrid A", U ("Hybrid A \xe2\x80\x93 beim Tonanfang"),
+                      U ("Akkordton gespielt: Stimmen auf Akkordt\xc3\xb6nen, sonst in der Skala. Ohne Verz\xc3\xb6gerung, kein Umspringen im Ton."));
+    addDescribedItem (chordModeBox, 4, "Hybrid B", U ("Hybrid B \xe2\x80\x93 Halteton rastet ein"),
+                      U ("Wie A; ein gehaltener Nicht-Akkordton l\xc3\xa4sst die Stimmen nach etwa einer Drittelsekunde auf Akkordt\xc3\xb6ne springen."));
+    setupBox (chordModeBox, U ("Legt fest, welchen T\xc3\xb6nen die Stimmen folgen: \xe2\x80\x9aNur Pentatonik\xe2\x80\x98 filtert auf pentatonische Intervalle, "
+                               "\xe2\x80\x9aT\xc3\xb6ne der Tonart halten\xe2\x80\x98 bleibt strikt diatonisch in der Skala, und \xe2\x80\x9aHybrid\xe2\x80\x98 verbindet "
+                               "Akkord-Zielt\xc3\xb6ne mit flie\xc3\x9f" "enden Skalen-Durchg\xc3\xa4ngen.\n\n"
+                               "Hybrid A \xe2\x80\x93 beim Tonanfang: Ist der gespielte Ton ein Akkordton, nehmen die Stimmen Akkordt\xc3\xb6ne; sonst laufen sie in der "
+                               "Skala des Akkords mit. Entschieden wird beim Tonanfang \xe2\x80\x93 ohne Verz\xc3\xb6gerung und ohne Umspringen im Ton.\n\n"
+                               "Hybrid B \xe2\x80\x93 Halteton rastet ein: wie Hybrid A; h\xc3\xa4ltst du einen Nicht-Akkordton l\xc3\xa4nger (etwa eine Drittelsekunde), "
+                               "springen die Stimmen danach auf die Akkordt\xc3\xb6ne. Schnelle Durchgangst\xc3\xb6ne bleiben in der Skala."));
+    harmonyModeSlot.set (harmonyModeRow, chordModeBox);
+    addAndMakeVisible (harmonyModeSlot);
+    addItem (harmonyModeName, harmonyModeSlot);
 
     setupName (triadChannelName, "Harmonie-Kanal");
     for (int channel = 1; channel <= 16; ++channel)
@@ -668,6 +719,11 @@ void MainComponent::initialiseAudio()
     midiPortOk = host.openMidiPort (settings.midiPortName);
     remote.setInput (settings.midiInputName);
 
+    // 2.1: the chord keyboard (Externe Chords), never our own output
+    chordInput.setExcludedName (settings.midiPortName);
+    chordInput.setInput (settings.chordInputName);
+    chordInput.addChangeListener (this);
+
     // 2.1: a saved output device that is not connected is not asked for. JUCE would refuse the
     // whole setup and fall back to the default input: the violin would be lost because BlackHole
     // or a second interface is missing. The output comes back by itself when it is plugged in.
@@ -727,6 +783,8 @@ MainComponent::~MainComponent()
     remote.onParam = nullptr;
     remote.onProgramChange = nullptr;
     remote.removeChangeListener (this);
+    chordInput.removeChangeListener (this);
+    chordInput.learnNextKey (nullptr);
     updates.removeChangeListener (this);
     deviceManager.removeChangeListener (this);
     deviceManager.removeAudioCallback (&host); // ends the sounding note, see AudioHost::audioDeviceStopped
@@ -842,6 +900,9 @@ void MainComponent::applySettingsToControls()
     holdButtons[e.pentaSustain ? 1 : 0].setToggleState (true, quiet);
     triadButtons[e.triad ? 1 : 0].setToggleState (true, quiet);
     harmonyModeButtons[e.harmonyMode == vm::HarmonyMode::Chromatic ? 1 : 0].setToggleState (true, quiet);
+    pentaButtons[e.pentaFilter ? 1 : 0].setToggleState (true, quiet);
+    sourceBox.setSelectedId (e.harmonySource == vm::HarmonySource::ExternalChords ? 2 : 1, quiet);
+    chordModeBox.setSelectedId (juce::jlimit (0, 3, (int) e.chordMode) + 1, quiet);
 
     bendRangeBox.setSelectedId (SettingsStore::bendRangeIndex (e.bendRangeSemis) + 1, quiet);
     dynamicsBox.setSelectedId ((int) e.dynamics + 1, quiet);
@@ -894,6 +955,11 @@ void MainComponent::pushSettings()
     e.pentaSustain = selectedSegment (holdButtons, 2) == 1;
     e.triad = selectedSegment (triadButtons, 2) == 1;
     e.harmonyMode = selectedSegment (harmonyModeButtons, 2) == 1 ? vm::HarmonyMode::Chromatic : vm::HarmonyMode::Diatonic;
+    e.pentaFilter = selectedSegment (pentaButtons, 2) == 1;
+    e.harmonySource = sourceBox.getSelectedId() == 2 ? vm::HarmonySource::ExternalChords : vm::HarmonySource::FixedKey;
+    e.chordMode = (vm::ChordMode) juce::jlimit (0, 3, chordModeBox.getSelectedId() - 1);
+    const bool chords = e.harmonySource == vm::HarmonySource::ExternalChords;
+    harmonyModeSlot.show (chords ? 1 : 0);   // Diatonisch | Chromatisch, or the chord modes
 
     e.bendRangeSemis = SettingsStore::kBendRanges[juce::jlimit (0, SettingsStore::kNumBendRanges - 1, bendRangeBox.getSelectedId() - 1)];
     e.dynamics = (vm::DynamicsMode) juce::jlimit (0, 2, dynamicsBox.getSelectedId() - 1);
@@ -929,7 +995,7 @@ void MainComponent::pushSettings()
         }
         else
         {
-            openPanel->setDiatonic (e.harmonyMode == vm::HarmonyMode::Diatonic);
+            openPanel->setDiatonic (chords || e.harmonyMode == vm::HarmonyMode::Diatonic);   // chord modes count in the chord's scale
         }
     }
 
@@ -975,9 +1041,9 @@ void MainComponent::pushSettings()
     dim (continuous, dynSmoothingSlider, dynSmoothingName, &dynSmoothingValue);
     dim (e.bendMode != vm::BendMode::Quantized && ! e.mpe, bendRangeBox, bendRangeName);
     dim (e.bendMode == vm::BendMode::Smoothed, smoothingSlider, smoothingName, &smoothingValue);
-    dim (e.keyFilter && vm::scale::noteCount (e.scaleMode) < 7, holdRow, holdName);
+    dim (e.keyFilter || e.pentaFilter, holdRow, holdName);   // 2.1: "Ton halten" works with every filter
     dim (e.triad, voicingRow, voicingName);
-    dim (e.triad, harmonyModeRow, harmonyModeName);
+    dim (e.triad, harmonyModeSlot, harmonyModeName);
     dim (e.triad, triadChannelBox, triadChannelName);
     dim (e.triad, offsetSlider, offsetName, &offsetValue);
     voicingEditButton.setEnabled (e.triad);
@@ -1071,13 +1137,15 @@ void MainComponent::remoteControl (int paramIndex, bool isNote, int value)
         presetBar->step (1);
     else if (param.id == "presetPrevious")
         presetBar->step (-1);
+    else if (param.id == "chordReset")
+        host.requestChordReset();
     else if (param.id == "profileNext")
         stepProfile (1);
     else if (param.id == "profilePrevious")
         stepProfile (-1);
     else if (param.id == "panic")
         allNotesOff();
-    // The triggers of 2.1 still to come (chordReset, padZero, padCentre) act once their parts are in.
+    // The triggers of 2.1 still to come (padZero, padCentre) act once their parts are in.
 }
 
 bool MainComponent::keyPressed (const juce::KeyPress& key)
@@ -1171,7 +1239,7 @@ void MainComponent::showVoicingPanel()
     const bool isFree = voicing == vm::scale::kFreeVoicing;
 
     auto panel = std::make_unique<VoicingPanel> (voicingTitle (voicing), isFree, vm::voicingMask (e), vm::scale::presetMask (voicing),
-                                                 e.harmonyMode == vm::HarmonyMode::Diatonic);
+                                                 e.harmonySource == vm::HarmonySource::ExternalChords || e.harmonyMode == vm::HarmonyMode::Diatonic);
     juce::Component::SafePointer<MainComponent> safeThis (this);
 
     // The panel belongs to the type it was opened for; if the type changes meanwhile
@@ -1230,6 +1298,154 @@ void MainComponent::showTrackingPanel()
     };
     trackingPanel = panel.get();
     launchCallout (std::move (panel), octaveButton);
+}
+
+//==============================================================================
+// Externe Chords (2.1)
+
+ChordPanel::Values MainComponent::chordPanelValues() const
+{
+    ChordPanel::Values v;
+    v.input = settings.chordInputName;
+    v.inputs = chordInput.availableInputs();
+    v.inputOpen = chordInput.isInputOpen();
+    v.sameAsRemote = settings.chordInputName.isNotEmpty() && settings.chordInputName == settings.midiInputName;
+    v.split = settings.chordSplit;
+    v.wholeKeyboard = settings.chordWholeKeyboard;
+    v.latch = settings.chordLatch;
+    v.hybridLockMs = settings.engine.hybridLockMs;   // per preset
+    v.hybridB = settings.engine.chordMode == vm::ChordMode::HybridB;
+    return v;
+}
+
+void MainComponent::showChordPanel()
+{
+    auto panel = std::make_unique<ChordPanel> (chordPanelValues());
+    juce::Component::SafePointer<MainComponent> safeThis (this);
+
+    panel->onChange = [safeThis] (const ChordPanel::Values& v)
+    {
+        if (safeThis == nullptr)
+            return;
+        auto& self = *safeThis;
+        if (v.input != self.settings.chordInputName)
+        {
+            self.settings.chordInputName = v.input;
+            self.chordInput.setInput (v.input);
+        }
+        self.settings.chordSplit = juce::jlimit (24, 96, v.split);
+        self.settings.chordWholeKeyboard = v.wholeKeyboard;
+        self.settings.chordLatch = v.latch;
+        self.settings.engine.hybridLockMs = v.hybridLockMs;
+        self.pushSettings();   // the engine gets the rig through hostSettings(); saves
+    };
+    panel->onLearn = [safeThis]
+    {
+        if (safeThis == nullptr)
+            return;
+        auto& self = *safeThis;
+        if (self.chordLearning)
+        {
+            self.chordInput.learnNextKey (nullptr);   // clicked again: cancelled
+            self.chordLearning = false;
+        }
+        else
+        {
+            self.chordLearning = true;
+            self.chordInput.learnNextKey ([safeThis] (int note)
+            {
+                if (safeThis == nullptr)
+                    return;
+                auto& me = *safeThis;
+                me.chordLearning = false;
+                me.settings.chordSplit = juce::jlimit (24, 96, note);
+                me.pushSettings();
+                if (me.chordPanel != nullptr)
+                {
+                    me.chordPanel->setLearning (false);
+                    me.chordPanel->setValues (me.chordPanelValues());
+                }
+            });
+        }
+        if (self.chordPanel != nullptr)
+            self.chordPanel->setLearning (self.chordLearning);
+    };
+    panel->onReset = [safeThis]
+    {
+        if (safeThis != nullptr)
+            safeThis->host.requestChordReset();
+    };
+
+    chordPanel = panel.get();
+    launchCallout (std::move (panel), sourceRow);
+}
+
+void MainComponent::showChord (const AudioHost::Meters& m, LiveFrame& f)
+{
+    const auto& e = settings.engine;
+    const bool chords = e.harmonySource == vm::HarmonySource::ExternalChords;
+
+    // the chord in force as a symbol ("Am7", "F\xe2\x99\xaf" "m7\xe2\x99\xad" "5"); empty before the first one
+    std::string symbol;
+    if (m.chordRoot >= 0)
+    {
+        vm::chord::Chord c;
+        c.root = (int8_t) m.chordRoot;
+        c.quality = (vm::chord::Quality) m.chordQuality;
+        c.bass = (int8_t) m.chordBass;
+        symbol = vm::chord::symbol (c, vm::chord::usesFlats (m.keyTonic));
+    }
+
+    // the display's note panel names it ("Harmonie Am7: ..."), cut at a character boundary if ever needed
+    if (chords && ! symbol.empty())
+    {
+        size_t length = juce::jmin (symbol.size(), sizeof (f.chord) - 1);
+        while (length > 0 && length < symbol.size() && (static_cast<unsigned char> (symbol[length]) & 0xC0) == 0x80)
+            --length;
+        std::memcpy (f.chord, symbol.data(), length);
+        f.chord[length] = 0;
+    }
+
+    // the value of "Harmonie-Quelle": the chord, or what keeps it from coming
+    juce::String text;
+    bool problem = false;
+    if (chords)
+    {
+        problem = ! options.demo && (settings.chordInputName.isEmpty() || ! chordInput.isInputOpen());   // the demo plays its own chords
+        if (problem && settings.chordInputName.isEmpty())
+            text = "kein MIDI";
+        else if (problem)
+            text = "getrennt";
+        else
+            text = symbol.empty() ? U ("\xe2\x80\x93") : juce::String::fromUTF8 (symbol.c_str());
+    }
+    if (sourceValue.getText() != text)
+        sourceValue.setText (text, juce::dontSendNotification);
+    const auto colourWanted = problem ? colour::problem : colour::text;
+    if (sourceValue.findColour (juce::Label::textColourId) != colourWanted)
+        sourceValue.setColour (juce::Label::textColourId, colourWanted);
+
+    // the open callout: what is recognised, the held keys, the activity dot
+    if (auto* panel = chordPanel.getComponent())
+    {
+        ChordPanel::Live live;
+        live.root = m.chordRoot;
+        live.quality = m.chordQuality;
+        live.bass = m.chordBass;
+        live.scaleRoot = m.chordScaleRoot;
+        live.scaleType = m.chordScaleType;
+        live.keyTonic = m.keyTonic;
+        live.active = m.chordActive;
+        std::copy (std::begin (m.chordKeys), std::end (m.chordKeys), live.keys);
+        live.messages = chordInput.messagesReceived();
+        panel->setLive (live);
+    }
+    else if (chordLearning)
+    {
+        // the callout was closed while "Lernen" waited for a key: nothing is learned (critique 2.14)
+        chordInput.learnNextKey (nullptr);
+        chordLearning = false;
+    }
 }
 
 juce::String MainComponent::audioOutputInfo (bool& isProblem) const
@@ -2159,6 +2375,12 @@ void MainComponent::changeListenerCallback (juce::ChangeBroadcaster* source)
         refreshAudioPanelOutput();
         reconcileLater();   // devices come and go: the chosen ones again where they are back
     }
+    else if (source == &chordInput)
+    {
+        // the device list or the connection changed (the status line follows in the timer)
+        if (chordPanel != nullptr)
+            chordPanel->setValues (chordPanelValues());
+    }
     else if (source == &remote)
     {
         settings.midiInputName = remote.inputName();
@@ -2197,6 +2419,12 @@ AudioHost::Meters MainComponent::demoMeters()
     m.blockSize = 128;
     const auto& step = steps[index];
     const auto& e = settings.engine;
+
+    // no chord keyboard in the demo: the start key, as the engine reports it before the first chord
+    const auto key = vm::chord::startKey (e.keyRoot, e.scaleMode);
+    m.chordScaleRoot = key.scaleRoot;
+    m.chordScaleType = (int) key.scaleType;
+    m.keyTonic = key.keyTonic;
     if (step.note < 0 || ! e.enabled)
     {
         m.levelDb = m.levelMinDb = m.levelMaxDb = -80.0f;
@@ -2216,10 +2444,38 @@ AudioHost::Meters MainComponent::demoMeters()
     m.levelMaxDb = m.levelDb + 1.0f;
     m.midiMessages = ++demoMessages;
 
+    const bool sharedChannel = ! e.mpe && e.triadChannel == e.midiChannel;
+    if (e.harmonySource == vm::HarmonySource::ExternalChords)
+    {
+        // Externe Chords: a keyboard plays C - Am - F - G7 under the phrase
+        static const uint16_t pitchClasses[] = { 0x091, 0x091, 0x091, 0x211, 0x211, 0x221, 0x221, 0x8A4, 0x8A4, 0x8A4 };   // C E G | A C E | F A C | G B D F
+        static const int basses[] = { 0, 0, 0, 9, 9, 5, 5, 7, 7, 7 };
+        const auto chord = vm::chord::recognise (pitchClasses[index], basses[index], 0x0AB5, {});
+        auto context = vm::chord::scaleFor (chord, 0);
+        context.active = context.hasChord = chord.valid();
+        m.chordRoot = chord.root;
+        m.chordQuality = (int) chord.quality;
+        m.chordBass = chord.bass;
+        m.chordScaleRoot = context.scaleRoot;
+        m.chordScaleType = (int) context.scaleType;
+        m.keyTonic = context.keyTonic;
+        m.chordActive = true;
+
+        if (e.triad)
+        {
+            const bool chordTone = ((context.chordMask >> (step.note % 12)) & 1) != 0;
+            const auto voices = vm::chord::voices (step.note, context, vm::voicingMask (e), e.chordMode, chordTone, sharedChannel);
+            m.triadCount = voices.count;
+            for (int i = 0; i < voices.count; ++i)
+                m.triad[i] = voices.notes[i];
+        }
+        return m;
+    }
+
     if (e.triad)
     {
         const auto chord = vm::scale::voices (step.note, e.keyRoot, e.scaleMode, vm::voicingMask (e), e.harmonyMode == vm::HarmonyMode::Diatonic,
-                                              ! e.mpe && e.triadChannel == e.midiChannel);
+                                              sharedChannel);
         m.triadCount = chord.count;
         for (int i = 0; i < chord.count; ++i)
             m.triad[i] = chord.notes[i];
@@ -2259,6 +2515,7 @@ void MainComponent::timerCallback()
     for (int i = 0; i < vm::scale::kMaxVoices; ++i)
         f.triad[i] = m.triad[i];
 
+    showChord (m, f);
     display.push (f, e.a4Hz, e.gateDb, e.gateOffDb);
     levelMeter.update (f.levelDb, e.gateDb, e.gateOffDb, clipTicks > 0);
 
@@ -2320,6 +2577,11 @@ void MainComponent::updateStatus (const AudioHost::Meters& m)
         text = outputProblem;
     else if (options.openAudio && ! midiPortOk)
         text = U ("Der MIDI-Ausgang lie\xc3\x9f sich nicht anlegen.");
+    else if (options.openAudio && e.harmonySource == vm::HarmonySource::ExternalChords && settings.chordInputName.isEmpty())
+        text = U ("Externe Chords: Kein MIDI-Eingang gew\xc3\xa4hlt \xe2\x80\x93 die Harmonie folgt der Start-Tonart.");
+    else if (options.openAudio && e.harmonySource == vm::HarmonySource::ExternalChords && ! chordInput.isInputOpen())
+        text = U ("Externe Chords: MIDI-Eingang ") + quoted (settings.chordInputName)
+             + U (" nicht verbunden \xe2\x80\x93 Harmonie folgt der Start-Tonart.");
     else
         problem = false;
 
