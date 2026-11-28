@@ -13,6 +13,8 @@
 namespace
 {
     constexpr double kSecondsBetweenAnalyses = 1.0 / 16.0;   // about 15 per second are plenty for a hand and a head
+    constexpr double kSecondsBetweenBowAnalyses = 1.0 / 40.0; // 2.1, bow hand on: every frame of a 30 fps camera
+    constexpr double kSecondsBetweenPreviews = 1.0 / 16.0;   // the preview stays at about 15 per second
     constexpr int    kPreviewWidth = 320;
 
     juce::String text (const char* utf8) { return juce::String::fromUTF8 (utf8); }
@@ -79,6 +81,16 @@ struct CameraTracker::Native
 
     juce::CriticalSection lock;
     juce::String errorText;
+
+    // 2.1: what the camera queue looks for besides the body (copied once per frame)
+    juce::SpinLock trackingLock;
+    Tracking tracking;
+    std::atomic<std::atomic<uint64_t>*> cueSink { nullptr };
+    cam::MarkerFinder finder;           // camera queue only, like the rest below
+    int finderCells = 0;
+    cam::BowTracker bow;
+    bool bowWasOn = false;
+    double lastPreview = 0.0;
 };
 
 @implementation ArchetFrameReceiver
@@ -167,13 +179,20 @@ void CameraTracker::Native::close()
 
     if (queue != nil && receiver != nil)
     {
-        // Whatever frame is being looked at right now is finished first.
+        // Whatever frame is being looked at right now is finished first; then no bow window stays
+        // announced, and nothing writes to the cue any more.
         ArchetFrameReceiver* r = receiver;
         AVCaptureSession* s = session;
+        Native* const me = this;
         dispatch_sync (queue, ^{
             r->native = nullptr;
             if (s != nil && [s isRunning])
                 [s stopRunning];
+            if (auto* sink = me->cueSink.load())
+                sink->store (0, std::memory_order_release);
+            me->bow.reset();
+            me->finder.reset();
+            me->bowWasOn = false;
         });
     }
 
@@ -188,8 +207,14 @@ void CameraTracker::Native::handle (CMSampleBufferRef sample)
     if (! running.load())
         return;
 
+    Tracking want;
+    {
+        const juce::SpinLock::ScopedLockType sl (trackingLock);
+        want = tracking;
+    }
+
     const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
-    if (now - lastAnalysis < kSecondsBetweenAnalyses)
+    if (now - lastAnalysis < (want.bow ? kSecondsBetweenBowAnalyses : kSecondsBetweenAnalyses))
         return;
     lastAnalysis = now;
 
@@ -198,7 +223,6 @@ void CameraTracker::Native::handle (CMSampleBufferRef sample)
         return;
 
     cam::Pose pose;
-    pose.timeSec = now;
 
     @autoreleasepool
     {
@@ -232,7 +256,30 @@ void CameraTracker::Native::handle (CMSampleBufferRef sample)
         }
     }
 
-    // The small mirrored picture for the window.
+    // 2.1: the result is known now; the frame was taken `age` before (both on the host clock).
+    pose.readySec = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    const CMTime taken = CMSampleBufferGetPresentationTimeStamp (sample);
+    const double hostNow = CMTimeGetSeconds (CMClockGetTime (CMClockGetHostTimeClock()));
+    pose.timeSec = pose.readySec - cam::frameAge (hostNow, CMTIME_IS_VALID (taken) ? CMTimeGetSeconds (taken) : -1.0);
+
+    // The bow hand first: its window goes straight to the audio thread.
+    auto* sink = cueSink.load();
+    if (want.bow)
+    {
+        const auto window = bow.update (pose, want.bowSettings);
+        if (sink != nullptr)
+            sink->store (cam::packCue (window), std::memory_order_release);
+        pose.bow = bow.report();
+    }
+    else if (bowWasOn)
+    {
+        if (sink != nullptr)
+            sink->store (0, std::memory_order_release);
+        bow.reset();
+    }
+    bowWasOn = want.bow;
+
+    // The colour marker and the small mirrored picture for the window, from one lock of the buffer.
     juce::Image preview;
     if (CVPixelBufferGetPixelFormatType (pixels) == kCVPixelFormatType_32BGRA
         && CVPixelBufferLockBaseAddress (pixels, kCVPixelBufferLock_ReadOnly) == kCVReturnSuccess)
@@ -240,10 +287,26 @@ void CameraTracker::Native::handle (CMSampleBufferRef sample)
         const auto* base = (const juce::uint8*) CVPixelBufferGetBaseAddress (pixels);
         const int width = (int) CVPixelBufferGetWidth (pixels), height = (int) CVPixelBufferGetHeight (pixels);
         const size_t stride = CVPixelBufferGetBytesPerRow (pixels);
+        const int step = juce::jmax (1, width / kPreviewWidth);
 
-        if (base != nullptr && width > 0 && height > 0)
+        if (! want.marker)
+            finder.reset();
+        else if (base != nullptr && width > 0 && height > 0)
         {
-            const int step = juce::jmax (1, width / kPreviewWidth);
+            const int cells = (width / step) * (height / step);
+            if (cells != finderCells)   // its buffers are made only when the frame size changes
+            {
+                finder.prepare (cells);
+                finderCells = cells;
+            }
+
+            const cam::PixelView view { base, width, height, (int) stride, 4, 2, 1, 0, true };   // BGRA; the picture is its mirror image
+            pose.marker = finder.find (view, step, want.colour, want.tolerance, pose.timeSec);
+        }
+
+        if (base != nullptr && width > 0 && height > 0 && pose.readySec - lastPreview >= kSecondsBetweenPreviews)
+        {
+            lastPreview = pose.readySec;
             const int w = width / step, h = height / step;
             preview = juce::Image (juce::Image::RGB, w, h, false);
             juce::Image::BitmapData dest (preview, juce::Image::BitmapData::writeOnly);
@@ -365,7 +428,14 @@ juce::String CameraTracker::error() const
 }
 
 //==============================================================================
-// 2.1: the colour marker and the bow hand on the camera queue (not yet used).
-void CameraTracker::setTracking (const Tracking&) {}
+// 2.1: the colour marker and the bow hand on the camera queue.
+void CameraTracker::setTracking (const Tracking& t)
+{
+    const juce::SpinLock::ScopedLockType sl (native->trackingLock);
+    native->tracking = t;
+}
 
-void CameraTracker::setBowCueSink (std::atomic<uint64_t>*) noexcept {}
+void CameraTracker::setBowCueSink (std::atomic<uint64_t>* sink) noexcept
+{
+    native->cueSink.store (sink);
+}
