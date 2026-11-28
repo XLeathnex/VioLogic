@@ -2,9 +2,13 @@
 
 Der Abschnitt einer Version erscheint in der App unter Einstellungen, wenn man die Version auswählt.
 
+## 2.1.2
+
+- Behoben: Im Vollbild ließ sich 2.1 nicht bedienen (schwarzer Bildschirm, das Fenster in normaler Größe davor, keine Klicks), auch beim Start, wenn das Vollbild zuletzt an war. Das Vollbild benutzt jetzt nicht mehr den Vollbildmodus von macOS: Das Fenster füllt den Bildschirm zwischen Menüleiste und Dock, und alles wird größer. Knopf oben rechts oder Ctrl + Cmd + F, ESC beendet es. Die App startet immer im Fenster.
+
 ## 2.1.1
 
-- Behoben: Im Vollbild ließ sich 2.1.0 nicht bedienen (schwarzer Bildschirm, das Fenster in normaler Größe davor, keine Klicks), auch beim Start, wenn das Vollbild zuletzt an war. Das Vollbild benutzt jetzt nicht mehr den Vollbildmodus von macOS: Das Fenster füllt den Bildschirm zwischen Menüleiste und Dock, und alles wird größer. Knopf oben rechts oder Ctrl + Cmd + F, ESC beendet es. Die App startet immer im Fenster.
+- Behoben: Startete 2.1.0 im Vollbild (weil es zuletzt an war), ließ sich das Fenster nicht mehr bedienen. Das Vollbild ist jetzt das von macOS selbst: das grüne Fenster-Symbol (oder Ctrl + Cmd + F, ESC beendet es). Der eigene Vollbild-Knopf oben rechts entfällt, und die App startet immer im Fenster.
 
 ## 2.1.0
 
