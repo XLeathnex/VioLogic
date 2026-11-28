@@ -2448,6 +2448,7 @@ void MainComponent::applyCameraSettings (const CameraSettings& next)
         // Switching on: where the violin rests now is the zero point (spec 6). The values stay where they were.
         pad.recalibrate();
         gestures.reset();
+        lastGestureSec = -1.0;
         cameraHasPicture = false;
         bowChangesSeen = 0;                    // the bow tab counts from here
         bowStrokesAtStart = bowStrokesNow;
@@ -2617,7 +2618,14 @@ void MainComponent::cameraFrame (const juce::Image& preview, const cam::Pose& po
     cameraFlick (pad.takeFlick());   // 2.1: a quick jerk of the scroll (taken out of the pad values)
     bowChangesSeen = pose.bow.changes;
 
-    const auto gesture = gestures.update (pose, cameraSettings.gestures);
+    // Head gestures at 2.0's rate (about 17 frames per second): at the camera's 30 a musical head
+    // movement would be taken for a nod more often. The pad and the flick use every frame.
+    auto gesture = cam::Gesture::None;
+    if (lastGestureSec < 0.0 || pose.timeSec < lastGestureSec || pose.timeSec - lastGestureSec >= 1.0 / 17.0)
+    {
+        lastGestureSec = pose.timeSec;
+        gesture = gestures.update (pose, cameraSettings.gestures);
+    }
     if (gesture == cam::Gesture::Nod)         cameraAction (cameraSettings.nodAction);
     else if (gesture == cam::Gesture::Shake)  cameraAction (cameraSettings.shakeAction);
 
@@ -2746,12 +2754,24 @@ CameraPanel& MainComponent::ensureCameraPanel()
         pose.rightElbow = at (0.30f, 0.66f);
         pose.rightWrist = at (0.46f, 0.62f);
 
+        // 2.1: the bow hand on a down-bow, a change just announced (drawn with "Bogenhand" on)
+        pose.bow.tracked = true;
+        pose.bow.direction = 1;
+        pose.bow.x = 0.46f;
+        pose.bow.y = 0.62f;
+        pose.bow.axisX = -0.89f;
+        pose.bow.axisY = 0.45f;
+        pose.bow.armed = true;
+        pose.bow.changes = 3;
+        pose.marker = at (0.84f, 0.33f);   // a sticker on the scroll (drawn with "Farb-Marker" on)
+
         cam::PadTracker demoPad;
         demoPad.update (pose, cameraSettings.pad);        // zero point
         for (int i = 1; i <= 8; ++i)
         {
             pose.timeSec = i / 15.0;
             pose.leftWrist = at (0.82f + 0.012f * (float) i, 0.38f - 0.012f * (float) i);
+            pose.marker = at (0.84f + 0.012f * (float) i, 0.33f - 0.012f * (float) i);
             demoPad.update (pose, cameraSettings.pad);
         }
         panel->showFrame (picture, pose, demoPad, cam::Gesture::Nod);

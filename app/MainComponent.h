@@ -357,6 +357,7 @@ private:
     float cameraMix = 1.0f;          // 0..1 from an axis of the pad, for the target "Harmonie-Mix"
     int   padSent[AudioHost::kControllerSlots] = { -1, -1 };   // the last value each axis sent, -1 = none yet
     bool  cameraHasPicture = false;  // a frame arrived since the camera was switched on
+    double lastGestureSec = -1.0;    // the time of the last frame the head gestures saw (they run at 2.0's rate)
     int   bowChangesSeen = 0;        // the camera's changes of bow since it was switched on (pose.bow.changes)
     unsigned bowStrokesNow = 0, bowStrokesAtStart = 0;   // the audio's new strokes (cumulative meter), and where they stood at switch-on
 
