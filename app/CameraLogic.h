@@ -4,7 +4,9 @@
 // The camera part proper (CameraTracker) finds a few points of the body in each
 // frame. Everything after that is here, in plain C++ without JUCE or Apple
 // frameworks, so it runs in the tests: zero point, dead zone and response
-// curves of the pad, and the recognition of the two gestures.
+// curves of the pad, and the recognition of the two gestures. 2.1: the zero
+// point in the middle of the picture, the colour marker as the scroll point,
+// the scroll flick (Chord Freeze) taken out of the pad, and the frame's age.
 #pragma once
 
 namespace cam
@@ -70,6 +72,29 @@ public:
     /** A movement that may become a flick is under way. */
     bool fastMovement() const noexcept;
     void reset() noexcept;
+
+private:
+    struct Sample { double t = 0.0; float x = 0.0f, y = 0.0f; };
+    static constexpr int kRaw = 8, kHistory = 64;   // up to 160 frames per second fit
+
+    const Sample& at (int i) const noexcept   { return history[(head + kHistory - count + i) % kHistory]; }   // 0 = oldest
+    void clearHistory() noexcept;
+    void updateChecking (float speed, float minTravel) noexcept;
+
+    Sample raw[kRaw];            // the frames of the last 50 ms, oldest first (smoothing)
+    int    rawCount = 0;
+    Sample history[kHistory];    // the smoothed samples of the last 0.6 s (a ring)
+    int    head = 0, count = 0;
+    Sample newest;               // the last frame as it came
+    double lastTime = 0.0;
+    bool   haveLast = false;
+    double blockedUntil = -1.0e9;
+
+    bool   checking = false;     // fastMovement()
+    int    checkDir = 0;
+    double checkStart = 0.0;
+    float  checkExtreme = 0.0f;
+    int    slowFrames = 0;
 };
 
 //==============================================================================
@@ -99,7 +124,7 @@ public:
     struct Settings
     {
         bool  rightHand = false;   ///< the violin is held with the right hand (left-handed instrument)
-        float deadZone = 0.06f;    ///< radius of the dead zone, share of the picture, 0.03 .. 0.15 (2.1: .. 0.25)
+        float deadZone = 0.06f;    ///< radius of the dead zone, share of the picture, 0.03 .. 0.25 (2.0: .. 0.15)
         int   responseX = linear, responseY = linear;
         float speed = 0.8f;        ///< full deflection sweeps a value through its whole range in 1 / speed s, 0.1 .. 4
 
@@ -172,13 +197,40 @@ public:
 
 private:
     static int toValue (float v) noexcept;
+    void endFlickHold (bool apply) noexcept;
 
     bool   needZero = true, moving = false, haveTime = false, haveBody = false;
-    float  zeroX = 0.0f, zeroY = 0.0f;     // the hand against the shoulders at rest
+    float  zeroX = 0.0f, zeroY = 0.0f;     // the hand against the shoulders at rest (centre: 0.5, 0.5)
     float  px = 0.5f, py = 0.5f;           // the two values
     float  midX = 0.0f, midY = 0.0f;       // the shoulders, last frame
-    float  handX = 0.0f, handY = 0.0f;     // the hand, last frame
+    float  handX = 0.0f, handY = 0.0f;     // the scroll point (hand or marker), last frame
     double lastTime = 0.0;
+
+    // 2.1: anchor
+    int    lastAnchor = posture;
+    bool   needInside = false;             // centre: not inside the zone since the zero point was set
+    bool   lastRightHand = false;
+
+    // 2.1: the reference (shoulders) and the scroll point's source
+    bool   haveRef = false, refHeldUsed = false;
+    float  refX = 0.0f, refY = 0.0f, refW = 0.2f;
+    double refSeen = 0.0;                  // when the shoulders were last seen
+    Source src = Source::none, lastUsed = Source::none;
+    bool   haveMarkerTime = false;
+    double markerSeen = 0.0;
+    bool   offsetKnown = false;
+    float  offX = 0.0f, offY = 0.0f;       // marker minus violin wrist, learned
+    bool   haveD = false;
+    float  lastDx = 0.0f, lastDy = 0.0f;   // the scroll point against its reference, last frame that had one
+    bool   haveOffset = false;             // lastOffset(): the last frame had one
+
+    // 2.1: flicks
+    FlickDetector flicks;
+    bool   checking = false, episode = false;
+    float  heldX = 0.5f, heldY = 0.5f;     // while checking: where the values would be without the check
+    bool   insideKnown = false;
+    double insideSince = 0.0;              // episode: since when the scroll is back in the zone
+    Flick  newFlick = Flick::none;
 };
 
 //==============================================================================

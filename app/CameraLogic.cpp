@@ -21,6 +21,33 @@ namespace
     constexpr float  kOtherAxisShare = 0.8f;    // the other direction may move at most this much of it
     constexpr float  kSecondSideShare = 0.4f;   // shaking: the weaker side, relative to the threshold
 
+    // 2.1: the pad's sources and the scroll flick. Flick sizes in shoulder widths, up positive.
+    constexpr float  kDefaultShoulderWidth = 0.2f;  // no shoulders ever seen (marker only)
+    constexpr double kRefHoldSec = 0.1;         // shoulders held longer than this: their return is a jump
+    constexpr float  kOffsetFollow = 0.2f;      // the marker-hand offset follows this share per frame
+    constexpr double kEpisodeRestSec = 0.15;    // after a flick: this long back in the zone, then the pad moves again
+    constexpr double kLongestFrameAge = 0.5;    // s: older is not the host clock
+
+    constexpr float  kMinFlickSpeed = 0.6f, kMaxFlickSpeed = 4.0f;
+    constexpr float  kMinFlickCooldownMs = 300.0f, kMaxFlickCooldownMs = 3000.0f;
+    constexpr double kFlickGapSec = 0.2;        // a longer gap between frames starts afresh
+    constexpr double kFlickSmoothSec = 0.05;
+    constexpr double kFlickHistorySec = 0.6;
+    constexpr double kFlickMinSpan = 0.06, kFlickMaxSpan = 0.25;
+    constexpr float  kFlickMinTravel = 0.15f;   // shoulder widths ...
+    constexpr float  kFlickMinPicture = 0.03f;  // ... and at least this share of the picture
+    constexpr float  kFlickSideShare = 0.6f;    // sideways at most this share of the vertical travel (about 31 degrees)
+    constexpr float  kFlickHoldShare = 0.7f;    // confirmation: the newest frame still holds this much
+    constexpr float  kFlickStepShare = 0.25f;   // ... or every step went this share of the mean step the same way,
+    constexpr float  kFlickLargestStep = 0.75f; // and none carried more than this share (a jump of one frame is a glitch)
+    constexpr double kFlickPriorSec = 0.15;     // the start must not have been reached by a jump the other way ...
+    constexpr float  kFlickPriorShare = 0.5f;   // ... of this share of the flick, within this time
+    constexpr double kCheckWindowSec = 0.12;    // a possible flick is checked: within this time ...
+    constexpr float  kCheckShare = 0.5f;        // ... this share of the speed and the travel
+    constexpr float  kCheckSlowShare = 0.3f;    // slower than this share for two frames: not a flick
+    constexpr double kCheckLongestSec = 0.4;
+    constexpr double kSlowBaseSec = 0.1;
+
     inline float clampf (float v, float lo, float hi) noexcept { return std::min (hi, std::max (lo, v)); }
     inline bool  seen (const Point& p) noexcept                { return p.confidence >= kMinConfidence; }
 
@@ -72,51 +99,262 @@ int PadTracker::toValue (float v) noexcept
 
 bool PadTracker::update (const Pose& p, const Settings& s) noexcept
 {
-    float dx = 0.0f, dy = 0.0f;
-    if (! measure (p, s.rightHand, dx, dy))
+    newFlick = Flick::none;
+    const int beforeX = valueX(), beforeY = valueY();
+    const auto changed = [&] { return valueX() != beforeX || valueY() != beforeY; };
+
+    // A different anchor acts like recalibrate(); another violin hand makes the learned marker offset stale.
+    const int anchor = s.anchor == centre ? centre : posture;
+    if (anchor != lastAnchor)
+    {
+        lastAnchor = anchor;
+        needZero = true;
+    }
+    if (s.rightHand != lastRightHand)
+    {
+        lastRightHand = s.rightHand;
+        offsetKnown = false;
+    }
+    if (! s.flick && (checking || episode))
+    {
+        endFlickHold (true);   // switched off: what was held back is applied, as 2.0 would have moved
+        episode = false;
+        flicks.reset();
+    }
+
+    // Centre: the zero point is the middle of the picture at once, with or without a body.
+    if (needZero && anchor == centre)
+    {
+        zeroX = zeroY = 0.5f;
+        needZero = false;
+        needInside = true;
+        moving = false;
+        endFlickHold (false);
+    }
+
+    const double t = p.timeSec;
+
+    // 1. The reference: the shoulders, or the last ones seen (only the marker is measured against held ones).
+    float seenX = 0.0f, seenY = 0.0f, seenW = 0.0f;
+    const bool shouldersSeen = shoulders (p, seenX, seenY, seenW);
+    const float oldRefX = haveRef ? refX : 0.0f, oldRefY = haveRef ? refY : 0.0f;
+    const float refNowX = shouldersSeen ? seenX : oldRefX;
+    const float refNowY = shouldersSeen ? seenY : oldRefY;
+    const float width = shouldersSeen ? seenW : (haveRef ? refW : kDefaultShoulderWidth);
+    const bool refReturned = shouldersSeen && refHeldUsed && (! haveRef || t - refSeen > kRefHoldSec);
+
+    // 2. The scroll point: the marker, the violin hand (plus the learned offset), or nothing.
+    const Point& wrist = s.rightHand ? p.rightWrist : p.leftWrist;
+    const bool wristSeen = p.valid && seen (wrist);
+    const bool markerSeenNow = s.useMarker && p.marker.confidence >= kMarkerConfidence;
+    const bool offsetWasKnown = offsetKnown;
+    float sx = 0.0f, sy = 0.0f;
+    Source now = Source::none;
+
+    if (markerSeenNow)
+    {
+        sx = p.marker.x;
+        sy = p.marker.y;
+        now = Source::marker;
+        haveMarkerTime = true;
+        markerSeen = t;
+
+        if (wristSeen && shouldersSeen)
+        {
+            const float ox = p.marker.x - wrist.x, oy = p.marker.y - wrist.y;
+            if (offsetKnown)
+            {
+                offX += kOffsetFollow * (ox - offX);
+                offY += kOffsetFollow * (oy - offY);
+            }
+            else
+            {
+                offX = ox;
+                offY = oy;
+                offsetKnown = true;
+            }
+        }
+    }
+    else if (s.useMarker && haveMarkerTime && t >= markerSeen && t - markerSeen <= kMarkerGraceSec)
+    {
+        // Gone for a frame or two: hold everything, the source stays the marker.
+        moving = false;
+        haveTime = false;
+        haveOffset = false;
+        return changed();
+    }
+    else if (wristSeen && shouldersSeen)
+    {
+        const bool withOffset = s.useMarker && offsetKnown;
+        sx = wrist.x + (withOffset ? offX : 0.0f);
+        sy = wrist.y + (withOffset ? offY : 0.0f);
+        now = Source::body;
+    }
+    else
     {
         moving = false;
         haveTime = false;   // a gap: the next frame starts the clock afresh
         haveBody = false;
-        return false;
+        haveOffset = false;
+        src = Source::none;
+        return changed();
     }
 
-    const Point& wrist = s.rightHand ? p.rightWrist : p.leftWrist;
-    handX = wrist.x;
-    handY = wrist.y;
-    midX = handX - dx;
-    midY = handY - dy;
-    haveBody = true;
+    // 3. The deflection: against the shoulders (posture), or the picture position (centre).
+    const auto deflection = [&] (float x, float y, float rx, float ry, float& dx, float& dy)
+    {
+        dx = anchor == posture ? x - rx : x;
+        dy = anchor == posture ? y - ry : y;
+    };
+    float dx = 0.0f, dy = 0.0f;
+    deflection (sx, sy, refNowX, refNowY, dx, dy);
 
-    const double step = haveTime ? p.timeSec - lastTime : 0.0;
-    lastTime = p.timeSec;
+    // 4. Continuity: a switch between marker and hand without a known offset, or shoulders back after
+    // the marker was measured against held ones, must not make the values jump.
+    bool continuous = true;
+    if (haveD && lastUsed != Source::none && now != lastUsed && ! (s.useMarker && offsetWasKnown))
+    {
+        continuous = false;
+        float prevX = lastDx, prevY = lastDy;   // the old source in this frame where available, else the last frame
+        if (lastUsed == Source::body && wristSeen)
+            deflection (wrist.x, wrist.y, refNowX, refNowY, prevX, prevY);
+        else if (lastUsed == Source::marker && p.marker.confidence >= kMarkerConfidence)
+            deflection (p.marker.x, p.marker.y, refNowX, refNowY, prevX, prevY);
+
+        if (anchor == posture)
+        {
+            zeroX += dx - prevX;
+            zeroY += dy - prevY;
+        }
+        else
+        {
+            needInside = true;   // the zero stays in the middle; the values wait for the scroll there
+        }
+    }
+    else if (refReturned && now == Source::marker && lastUsed == Source::marker && anchor == posture)
+    {
+        continuous = false;
+        float prevX = 0.0f, prevY = 0.0f;
+        deflection (sx, sy, oldRefX, oldRefY, prevX, prevY);
+        zeroX += dx - prevX;
+        zeroY += dy - prevY;
+    }
+
+    if (shouldersSeen)
+    {
+        refX = seenX;
+        refY = seenY;
+        refW = seenW;
+        refSeen = t;
+        haveRef = true;
+        refHeldUsed = false;
+    }
+    else
+    {
+        refHeldUsed = true;
+    }
+
+    midX = refNowX;
+    midY = refNowY;
+    handX = sx;
+    handY = sy;
+    haveBody = true;
+    src = now;
+    lastUsed = now;
+    lastDx = dx;
+    lastDy = dy;
+    haveD = true;
+    haveOffset = true;
+
+    const double step = haveTime ? t - lastTime : 0.0;
+    lastTime = t;
     haveTime = true;
 
-    if (needZero)
+    // 5. Flicks: found, being checked, or not.
+    if (s.flick)
+    {
+        FlickDetector::Params fp;
+        fp.speed = s.flickSpeed;
+        fp.cooldownMs = s.flickCooldownMs;
+        const Flick found = flicks.update (t, dx / width, -dy / width, width, continuous, fp);
+
+        if (found != Flick::none)
+        {
+            newFlick = found;
+            endFlickHold (false);   // what the movement would have done is dropped: the values are those from before
+            episode = true;
+            insideKnown = false;
+        }
+        else if (flicks.fastMovement() != checking)
+        {
+            if (checking)
+            {
+                endFlickHold (true);   // not a flick: the held-back movement arrives now, at once
+            }
+            else
+            {
+                checking = true;
+                heldX = px;
+                heldY = py;
+            }
+        }
+    }
+
+    if (needZero)   // posture: this frame is the new zero point
     {
         zeroX = dx;
         zeroY = dy;
         needZero = false;
+        needInside = false;
         moving = false;
-        return false;
+        endFlickHold (false);
+        return changed();
     }
 
-    // Away from the zero point, in units of the dead zone's radius.
-    const float zone = clampf (s.deadZone, 0.03f, 0.15f);
+    // 6. The dead zone around the zero point.
+    const float zone = clampf (s.deadZone, kMinDeadZone, kMaxDeadZone);
     const float ox = dx - zeroX, oy = dy - zeroY;
     const float r = std::sqrt (ox * ox + oy * oy) / zone;
+    const bool inside = r <= 1.0f;
 
-    if (r <= 1.0f)
+    if (needInside)
     {
+        needInside = ! inside;
         moving = false;
-        return false;
+        return changed();
     }
 
-    moving = true;
+    if (episode)
+    {
+        if (! inside)
+        {
+            insideKnown = false;
+        }
+        else if (! insideKnown)
+        {
+            insideKnown = true;
+            insideSince = t;
+        }
+
+        if (! (inside && t - insideSince >= kEpisodeRestSec))
+        {
+            moving = false;
+            return changed();
+        }
+        episode = false;   // back at rest: normal again from here
+    }
+
+    if (inside)
+    {
+        moving = false;
+        return changed();
+    }
+
+    moving = ! checking;
 
     // A step back in time or a long pause moves nothing.
     if (! (step > 0.0) || step > kLongestStep)
-        return false;
+        return changed();
 
     // Only what lies beyond the edge of the zone counts, so the values set off from zero.
     const float beyond = 1.0f - 1.0f / r;
@@ -124,16 +362,37 @@ bool PadTracker::update (const Pose& p, const Settings& s) noexcept
     const float ey = clampf (-oy * beyond / kReach, -1.0f, 1.0f);   // up is more
 
     const float rate = clampf (s.speed, 0.1f, 4.0f) * (float) step;
-    const int beforeX = valueX(), beforeY = valueY();
-    px = clampf (px + shape (ex, s.responseX) * rate, 0.0f, 1.0f);
-    py = clampf (py + shape (ey, s.responseY) * rate, 0.0f, 1.0f);
+    float& x = checking ? heldX : px;
+    float& y = checking ? heldY : py;
+    x = clampf (x + shape (ex, s.responseX) * rate, 0.0f, 1.0f);
+    y = clampf (y + shape (ey, s.responseY) * rate, 0.0f, 1.0f);
 
-    return valueX() != beforeX || valueY() != beforeY;
+    return changed();
+}
+
+void PadTracker::endFlickHold (bool apply) noexcept
+{
+    if (checking && apply)
+    {
+        px = heldX;
+        py = heldY;
+    }
+    checking = false;
 }
 
 bool PadTracker::zeroPoint (float& x, float& y) const noexcept
 {
-    if (needZero || ! haveBody)
+    if (needZero)
+        return false;
+
+    if (lastAnchor == centre)   // the middle of the picture, also without a body
+    {
+        x = zeroX;
+        y = zeroY;
+        return true;
+    }
+
+    if (! haveBody)
         return false;
     x = midX + zeroX;
     y = midY + zeroY;
@@ -152,6 +411,42 @@ bool PadTracker::handPoint (float& x, float& y) const noexcept
 void PadTracker::reset() noexcept
 {
     *this = PadTracker();
+}
+
+bool PadTracker::waitingForZone() const noexcept
+{
+    return lastAnchor == centre && needInside;
+}
+
+PadTracker::Source PadTracker::source() const noexcept
+{
+    return src;
+}
+
+bool PadTracker::markerOffsetKnown() const noexcept
+{
+    return offsetKnown;
+}
+
+bool PadTracker::lastOffset (float& dx, float& dy) const noexcept
+{
+    if (! haveOffset)
+        return false;
+    dx = lastDx;
+    dy = lastDy;
+    return true;
+}
+
+bool PadTracker::flickHeld() const noexcept
+{
+    return checking || episode;
+}
+
+Flick PadTracker::takeFlick() noexcept
+{
+    const Flick f = newFlick;
+    newFlick = Flick::none;
+    return f;
 }
 
 void PadTracker::setValues (float x, float y) noexcept
@@ -251,51 +546,198 @@ void GestureDetector::reset() noexcept
 //==============================================================================
 // 2.1
 
-double frameAge (double, double) noexcept
+double frameAge (double hostNowSec, double presentationSec) noexcept
 {
-    return kFallbackAgeSec;
+    const double age = hostNowSec - presentationSec;
+    return age >= 0.0 && age <= kLongestFrameAge ? age : kFallbackAgeSec;   // also NaN
 }
 
-Flick FlickDetector::update (double, float, float, float, bool, const Params&) noexcept
+//==============================================================================
+void FlickDetector::clearHistory() noexcept
 {
-    return Flick::none;
+    rawCount = 0;
+    count = 0;
+    head = 0;
+    checking = false;
+    slowFrames = 0;
+}
+
+void FlickDetector::reset() noexcept
+{
+    *this = FlickDetector();
 }
 
 bool FlickDetector::fastMovement() const noexcept
 {
-    return false;
+    return checking;
 }
 
-void FlickDetector::reset() noexcept {}
-
-bool PadTracker::waitingForZone() const noexcept
+Flick FlickDetector::update (double t, float x, float y, float width, bool continuous, const Params& params) noexcept
 {
-    return false;
-}
+    const float speed = clampf (params.speed, kMinFlickSpeed, kMaxFlickSpeed);
+    const double cooldown = (double) clampf (params.cooldownMs, kMinFlickCooldownMs, kMaxFlickCooldownMs) * 0.001;
 
-PadTracker::Source PadTracker::source() const noexcept
-{
-    return haveBody ? Source::body : Source::none;
-}
+    // A source switch, a gap or time going back: the movement so far means nothing.
+    if (! continuous || ! haveLast || ! (t > lastTime) || t - lastTime > kFlickGapSec)
+        clearHistory();
+    haveLast = true;
+    lastTime = t;
+    newest = { t, x, y };
 
-bool PadTracker::markerOffsetKnown() const noexcept
-{
-    return false;
-}
+    // Smoothing: the mean of the frames of the last 50 ms (2 at 30 fps, 1 at 15 fps).
+    if (rawCount == kRaw)
+    {
+        for (int i = 1; i < kRaw; ++i)
+            raw[i - 1] = raw[i];
+        --rawCount;
+    }
+    raw[rawCount++] = newest;
+    int drop = 0;
+    while (drop < rawCount - 1 && t - raw[drop].t > kFlickSmoothSec)
+        ++drop;
+    if (drop > 0)
+    {
+        for (int i = drop; i < rawCount; ++i)
+            raw[i - drop] = raw[i];
+        rawCount -= drop;
+    }
 
-bool PadTracker::lastOffset (float&, float&) const noexcept
-{
-    return false;
-}
+    Sample smooth;
+    for (int i = 0; i < rawCount; ++i)
+    {
+        smooth.t += raw[i].t;
+        smooth.x += raw[i].x;
+        smooth.y += raw[i].y;
+    }
+    smooth.t /= rawCount;
+    smooth.x /= (float) rawCount;
+    smooth.y /= (float) rawCount;
 
-bool PadTracker::flickHeld() const noexcept
-{
-    return false;
-}
+    history[head] = smooth;
+    head = (head + 1) % kHistory;
+    count = std::min (count + 1, kHistory);
+    while (count > 2 && smooth.t - at (0).t > kFlickHistorySec)
+        --count;
 
-Flick PadTracker::takeFlick() noexcept
-{
+    if (t < blockedUntil)
+    {
+        checking = false;
+        return Flick::none;
+    }
+
+    // Far enough: a share of the shoulder width, and of the picture (so noise far from the camera stays out).
+    const float minTravel = std::max (kFlickMinTravel, kFlickMinPicture / std::max (width, kMinShoulderWidth));
+
+    if (count >= 3)
+    {
+        const Sample& prev = at (count - 2);
+        for (int i = 0; i + 2 < count; ++i)
+        {
+            const Sample& a = at (i);
+            const double span = prev.t - a.t;
+            if (span > kFlickMaxSpan)
+                continue;
+            if (span < kFlickMinSpan)
+                break;
+
+            const float dy = prev.y - a.y, dx = prev.x - a.x, size = std::abs (dy);
+            if (size < minTravel || (double) size < (double) speed * span || std::abs (dx) > kFlickSideShare * size)
+                continue;
+
+            // It starts from rest: no jump the other way just before it (the way back from a one-frame
+            // glitch would otherwise look like a jerk that holds).
+            const float sign = dy > 0.0f ? 1.0f : -1.0f;
+            bool fromRest = true;
+            for (int k = i - 1; fromRest && k >= 0 && a.t - at (k).t <= kFlickPriorSec; --k)
+                fromRest = (a.y - at (k).y) * sign > -kFlickPriorShare * size;
+            if (! fromRest)
+                continue;
+
+            // Confirmed: the newest frame still holds most of it (and is as vertical), or every step went
+            // the same way. A one-frame glitch fails both.
+            const bool still = (newest.y - a.y) * sign >= kFlickHoldShare * size
+                            && std::abs (newest.x - a.x) <= kFlickSideShare * std::abs (newest.y - a.y);
+            const int steps = count - 2 - i;
+            bool steady = steps >= 2;
+            for (int k = i; steady && k < count - 2; ++k)
+            {
+                const float stepY = (at (k + 1).y - at (k).y) * sign;
+                steady = stepY >= kFlickStepShare * size / (float) steps && stepY <= kFlickLargestStep * size;
+            }
+
+            if (! still && ! steady)
+                continue;
+
+            blockedUntil = t + cooldown;
+            clearHistory();
+            return dy > 0.0f ? Flick::up : Flick::down;
+        }
+    }
+
+    updateChecking (speed, minTravel);
     return Flick::none;
+}
+
+void FlickDetector::updateChecking (float speed, float minTravel) noexcept
+{
+    if (count < 2)
+    {
+        checking = false;
+        return;
+    }
+
+    const Sample& now = at (count - 1);
+
+    if (! checking)
+    {
+        // A movement that may become a flick: half as fast and half as far within 0.12 s. The newest
+        // frame as it came, so the check starts before the pad could move.
+        for (int i = count - 2; i >= 0; --i)
+        {
+            const Sample& a = at (i);
+            const double dt = newest.t - a.t;
+            if (dt > kCheckWindowSec)
+                break;
+            if (! (dt > 0.0))
+                continue;
+
+            const float dy = newest.y - a.y;
+            if (std::abs (dy) >= kCheckShare * minTravel && (double) std::abs (dy) >= (double) (kCheckShare * speed) * dt)
+            {
+                checking = true;
+                checkDir = dy > 0.0f ? 1 : -1;
+                checkStart = newest.t;
+                checkExtreme = now.y;
+                slowFrames = 0;
+                return;
+            }
+        }
+        return;
+    }
+
+    // Not a flick after all: too long, back again, or slow for two frames.
+    if ((now.y - checkExtreme) * (float) checkDir > 0.0f)
+        checkExtreme = now.y;
+
+    int base = 0;   // the newest sample at least 0.1 s older than now (the speed over a shorter time is noise)
+    for (int i = count - 2; i >= 0; --i)
+    {
+        if (now.t - at (i).t >= kSlowBaseSec)
+        {
+            base = i;
+            break;
+        }
+    }
+    const double dt = now.t - at (base).t;
+    const double v = dt > 0.0 ? std::abs ((double) (now.y - at (base).y)) / dt : 0.0;
+    slowFrames = v < (double) (kCheckSlowShare * speed) ? slowFrames + 1 : 0;
+
+    if (newest.t - checkStart > kCheckLongestSec
+        || (checkExtreme - now.y) * (float) checkDir >= kCheckShare * minTravel
+        || slowFrames >= 2)
+    {
+        checking = false;
+    }
 }
 
 } // namespace cam

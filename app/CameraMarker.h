@@ -11,6 +11,7 @@
 #include "CameraLogic.h"
 
 #include <cstdint>
+#include <vector>
 
 namespace cam
 {
@@ -69,6 +70,20 @@ public:
 
     /** Forget where it was. */
     void reset() noexcept;
+
+private:
+    struct Blob { int area = 0; double sx = 0.0, sy = 0.0; };
+    static constexpr int kMaxLabels = 4096;   // more provisional labels: the colour is everywhere
+
+    int root (int label) noexcept;
+
+    std::vector<int32_t> labels, parent;   // grid cells; provisional labels (capacity kMaxLabels)
+    std::vector<Blob> blobs;
+    Point  last;                // where it was, picture coordinates
+    double lastTime = -1.0;     // -1: never seen
+    float  lastArea = 0.0f;
+    Point  pending;             // a far jump waits for one confirmation (the frame before)
+    bool   hasPending = false;
 };
 
 } // namespace cam
