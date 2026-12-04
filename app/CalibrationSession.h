@@ -70,13 +70,14 @@ public:
     /** The live values back to the saved ones. */
     virtual void endDraft() = 0;
     /** The live state (the draft shown) becomes the saved one: the first step of "Speichern",
-        before the presets, saveSound and saveDetection (critique 2.7). */
+        before the presets, saveDetection and saveSound (critique 2.7). */
     virtual void commitDraft() = 0;
 
     // --- saving (message thread); each returns false and leaves everything as it was on failure
-    /** Into the active profile and the settings file (old keys). */
+    /** Into the active profile (2.2: with the level per string) and the settings file (old keys). */
     virtual bool saveDetection (const vm::calib::DetectionValues&) = 0;
-    /** The current preset (PresetStore::patch) and the settings file. */
+    /** The current preset (PresetStore::patch; 2.2: not the level per string, the Geigen-Preset keeps
+        it) and the settings file. */
     virtual bool saveSound (const vm::calib::SoundValues&) = 0;
     /** Every preset (critique 2.11): with `measuredVoices` > 0 the level is adapted to each preset's
         voice count and clamped to -24 .. +6; with 0 the values are copied as they are (the
@@ -258,6 +259,7 @@ private:
     bool   examplesOn = true;
     int    examplePending = -1;                        ///< the take that records once the example has ended
     double exampleUntil = 0.0;                         ///< ms counter
+    bool   exampleMuted = false;                       ///< 2.2: an example was due, but no output is open
     std::vector<float> exampleBuffer;                  ///< rendered here, copied by AudioHost::playOneShot
 
     // --- analysis and report

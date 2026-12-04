@@ -208,7 +208,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
 
     // 2.1: the automatic calibration (spec 6, word for word)
     calibrateButton.setButtonText (U ("Einmessen \xe2\x80\xa6"));
-    calibrateButton.setTooltip (U ("F\xc3\xbchrt dich durch 7 Spielschritte zur Kalibrierung von Geige und Harmonizer. Der Normalmodus stellt alle "
+    calibrateButton.setTooltip (U ("F\xc3\xbchrt dich durch 7 Spielschritte (im Profimodus 8) zur Kalibrierung von Geige und Harmonizer. Der Normalmodus stellt alle "
                                    "Regler automatisch ein; der Profimodus erstellt zus\xc3\xa4tzlich eine Diagnose-Aufnahme f\xc3\xbcr Claude."));
     calibrateButton.setWantsKeyboardFocus (false);
     calibrateButton.onClick = [this] { showCalibration(); };
@@ -1836,6 +1836,14 @@ void MainComponent::reconcileAudio()
         }
     }
 
+    // 2.2: while the calibration runs, its sound examples need an output: with Automatisch and none
+    // open, the macOS default on Out 1/2 (a chosen device is opened anyway, on its pair)
+    if (calibrating && ! wish.harmonizerOn && wish.output.empty() && inUse.output.empty())
+    {
+        wish.harmonizerOn = true;
+        wish.pair = 0;
+    }
+
     routing::Present present;
     present.inputs = toStd (inputs);
     present.outputs = toStd (outputs);
@@ -2138,7 +2146,7 @@ void MainComponent::adoptOutsideValues()
     store->flush();
 
     if (const auto* active = profiles.list.activeProfile())
-        showNotice (U ("Werte aus Version ") + outsideVersion + U (" ins Profil ")
+        showNotice (U ("Werte aus Version ") + outsideVersion + U (" ins Geigen-Preset ")
                         + quoted (juce::String::fromUTF8 (active->name.c_str())) + U (" \xc3\xbc" "bernommen."),
                     6);
 }
@@ -2262,6 +2270,11 @@ void MainComponent::setCalibrating (bool on)
 {
     calibrating = on;
     profileBar.setEnabled (! on);   // no profile changes while the wizard runs (the status line says why)
+    if (on)
+    {
+        lastReconcile = {};
+        reconcileAudio();   // 2.2: the sound examples need an open output (see reconcileAudio)
+    }
 }
 
 // --- the draft: live, never on disk (calibration.md 5.2, critique 2.7 and 2.8)
@@ -2448,8 +2461,12 @@ juce::StringArray MainComponent::calibrationSelfTest()
         after.bridgeMs = 45.0f;
         after.deadZone = 0.09f;
         auto sound = vm::calib::SoundValues::of (view.settings.engine);
+        const auto soundBefore = sound;
         sound.harmonyGainDb = -6.0f;
         sound.formant = vm::curve::make ({ { 60.0f, 0.3f }, { 80.0f, 0.6f } });
+        // 2.2: the measured level per string; the analysis puts it into the profile values as well
+        sound.level = vm::curve::make ({ { 55.0f, -2.0f }, { 62.0f, -0.5f }, { 69.0f, 0.5f }, { 76.0f, 4.0f } });
+        after.levelCurve = sound.level;
 
         // the draft: live everywhere, never on disk
         host.showDraft (after, sound);
@@ -2463,6 +2480,7 @@ juce::StringArray MainComponent::calibrationSelfTest()
                 "a draft reached the settings file");
         expect (same (disk.profile.inputGainDb, saved.inputGainDb) && same (disk.profileZone, saved.deadZone),
                 "a draft reached the instrument profile");
+        expect (disk.profile.harmonyLevelCurve == saved.levelCurve, "a draft level per string reached the Geigen-Preset");   // 2.2
         expect (same (disk.zone, saved.deadZone), "a draft dead zone reached the settings file");
 
         // Vorher: the saved values again
@@ -2492,8 +2510,8 @@ juce::StringArray MainComponent::calibrationSelfTest()
         host.commitDraft();
         PresetUndo undo;
         expect (host.applySoundToAllPresets (sound, 3, undo), "applySoundToAllPresets failed");
+        expect (host.saveDetection (after), "saveDetection failed");   // 2.2: the session's order
         expect (host.saveSound (sound), "saveSound failed");
-        expect (host.saveDetection (after), "saveDetection failed");
         host.setCalibrating (false);
         disk = readDisk();
         expect (same (disk.engine.inputGainDb, after.inputGainDb) && same (disk.engine.gateOffDb, after.gateOffDb)
@@ -2502,6 +2520,10 @@ juce::StringArray MainComponent::calibrationSelfTest()
         expect (same (disk.profile.inputGainDb, after.inputGainDb) && same (disk.profileZone, 0.09f),
                 "the instrument profile does not hold the saved values");
         expect (same (disk.zone, 0.09f), "the settings file does not hold the saved dead zone");
+        // 2.2: the level per string lives on in the engine, the settings file and the Geigen-Preset
+        expect (view.settings.engine.harmonyLevelCurve == sound.level, "the engine lost the measured level per string");
+        expect (disk.engine.harmonyLevelCurve == sound.level && disk.profile.harmonyLevelCurve == sound.level,
+                "the Geigen-Preset does not hold the measured level per string");
         expect (same (presetGain (1), sound.harmonyGainDb), "the current preset does not hold the measured level");
         expect (same (presetGain (2), vm::calib::detail::levelForVoices (sound.harmonyGainDb, 3, vm::calib::detail::voicesAt69 (four))),
                 "the other preset's level is not adapted to its voices");
@@ -2515,6 +2537,10 @@ juce::StringArray MainComponent::calibrationSelfTest()
         // "Zuruecksetzen" after saving: the presets as they were
         expect (host.undoPresets (undo), "undoPresets failed");
         expect (same (presetGain (1), two.harmonyGainDb) && same (presetGain (2), four.harmonyGainDb), "undoPresets does not restore the presets");
+        expect (host.saveDetection (saved) && host.saveSound (soundBefore), "saving the values from before failed");
+        disk = readDisk();
+        expect (disk.profile.harmonyLevelCurve == saved.levelCurve && same (disk.profile.inputGainDb, saved.inputGainDb),
+                "Zuruecksetzen does not bring the Geigen-Preset's level per string back");   // 2.2
     }
 
     folder.deleteRecursively();

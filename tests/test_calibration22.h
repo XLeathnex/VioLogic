@@ -51,7 +51,7 @@ void calib22Example()
                 continue;
             }
             const std::string name = cal::takeName (id, in);
-            check (length >= (int) (2.0 * fs) && length <= (int) (cal::kExampleMaxSec * fs), "%s: example of %.2f s (2 .. 4 s)",
+            check (length >= (int) (2.0 * fs) && length <= (int) (cal::kExampleMaxSec * fs), "%s: example of %.2f s (2 .. 4.5 s)",
                    name.c_str(), length / fs);
             std::vector<float> out ((size_t) length + 100, 0.0f);
             const int n = cal::renderExample (id, in, fs, out.data(), (int) out.size());
@@ -69,6 +69,29 @@ void calib22Example()
             check (peak < 1.0f && peak <= cal::kExamplePeak + 1.0e-4f && peak > 0.02f, "%s: peak %.3f (audible, below the limit)",
                    name.c_str(), (double) peak);
             check (std::sqrt (energy / std::max (n, 1)) > 0.005, "%s: the example sounds", name.c_str());
+
+            // fix round 2.2: the example plays what the take wants - the strokes or notes it counts and the
+            // sustain it waits for - and played as heard it completes the take
+            const cal::Goal goal = cal::goalFor (id, in);
+            const auto plan = cal::examplePlan (id, in);
+            double held = 0.0;
+            for (const auto& note : plan.notes)
+                held = std::max (held, note.off - note.on);
+            if (id.step == cal::Step::doubleStop && ! plan.notes.empty())
+                held = plan.notes.back().off - plan.notes.front().on;   // one double stop after the other
+            check ((int) plan.notes.size() >= goal.notes && (goal.sustainSec <= 0.0f || held >= (double) goal.sustainSec + 0.2),
+                   "%s: %zu notes for %d wanted, %.2f s held for %.1f s", name.c_str(), plan.notes.size(), goal.notes, held,
+                   (double) goal.sustainSec);
+            out.resize ((size_t) n + (size_t) fs, 0.0f);   // then a second of silence
+            for (float noise : { -120.0f, -80.0f })
+            {
+                cal::LiveCounter counter;
+                counter.begin (id, in, fs, noise);
+                counter.push (out.data(), (int) out.size());
+                const auto& p = counter.progress();
+                check (p.done && p.wrongNotes == 0, "%s: the example completes its take (noise %.0f: %d of %d notes, %.2f of %.1f s, %d wrong)",
+                       name.c_str(), (double) noise, p.notes, p.needed, (double) p.sustainSec, (double) goal.sustainSec, p.wrongNotes);
+            }
         }
     }
 
@@ -298,4 +321,130 @@ void calib22Restrikes()
     const auto d = cal::detail::evaluateDetail (take, refs, candidate, nullptr);
     check (d.pitchDropouts == 0 && d.m.dropouts == 0, "re-strikes are no dropouts: %d dropouts, %d re-strikes, %d missed re-bows",
            d.m.dropouts, d.restrikes, d.m.missedRetriggers);
+}
+
+/** Fix round 2.2: the calibrated level per string reaches the Geigen-Preset and stays there (save ->
+    settings file -> profile -> reload -> a Sound-Preset load), report.json files it under the profile,
+    and a Sound-Preset with Double-String on does not change what the calibration measures. */
+void calib22LevelCurve()
+{
+    namespace sf = vm::settingsfile;
+    const auto sameNear = [] (const vm::Curve& a, const vm::Curve& b)
+    {
+        bool same = a.count == b.count;
+        for (int i = 0; same && i < a.count; ++i)
+            same = std::abs (a.x[i] - b.x[i]) < 1.0e-4f && std::abs (a.y[i] - b.y[i]) < 1.0e-4f;
+        return same;
+    };
+
+    // neutralised and the probes switch Double-String off (its restrictions would hide what is measured)
+    vm::Settings ds;
+    ds.doubleString = true;
+    ds.jumpGuard = true;
+    check (! cal::neutralised (ds).doubleString && ! cal::detail::probeBase (ds, 55).doubleString,
+           "neutralised and probeBase: doubleString off");
+    check (cal::neutralised (ds).jumpGuard, "neutralised keeps the jump guard the search starts from");
+
+    // G and D with the harmony on; the loaded Sound-Preset has Double-String on and the Geigen-Preset an
+    // old level curve; a double stop is recorded too (Profimodus step 8, only stored)
+    vm::Settings before;
+    before.triad = true;
+    before.doubleString = true;
+    const vm::Curve old = vm::curve::make ({ { 55.0f, 6.0f }, { 62.0f, -5.0f } });
+    before.harmonyLevelCurve = old;
+    auto in = calSoundSession (false, before);
+    {
+        cal::Take dsTake;
+        dsTake.id.step = cal::Step::doubleStop;
+        dsTake.id.variant = 2;
+        dsTake.sampleRate = 48000.0;
+        dsTake.audio.assign ((size_t) cal::exampleLength (dsTake.id, in.instrument, 48000.0), 0.0f);
+        cal::renderExample (dsTake.id, in.instrument, 48000.0, dsTake.audio.data(), (int) dsTake.audio.size());
+        in.takes.push_back (dsTake);
+    }
+    const auto r = calRun (in);
+    check (r.ok && r.soundMeasured, "the session is analysed");
+
+    // Double-String in the Sound-Preset changes nothing: the same values as without it
+    cal::Inputs inOff = in;
+    inOff.before.doubleString = false;
+    const auto rOff = calRun (inOff);
+    check (r.soundVoices == 2 && rOff.soundVoices == 2, "the harmonizer is measured with its 2 voices, not the octave shifter (%d / %d)",
+           r.soundVoices, rOff.soundVoices);
+    check (vm::sameProfileValues (r.detectionAfter, rOff.detectionAfter) && r.soundAfter.level == rOff.soundAfter.level
+               && r.soundAfter.formant == rOff.soundAfter.formant && std::abs (r.soundAfter.harmonyGainDb - rOff.soundAfter.harmonyGainDb) < 1.0e-6f
+               && r.after.notes == rOff.after.notes && r.findings.size() == rOff.findings.size(),
+           "Double-String in the Sound-Preset: the same result as without it");
+
+    // the measured curve: one point per played string, carried by the profile values too
+    const auto* g = calChange (r, "harmonyLevelCurve@55");
+    const auto* d = calChange (r, "harmonyLevelCurve@62");
+    check (g != nullptr && g->measured && d != nullptr && d->measured && r.soundAfter.level.count == 2,
+           "the level is measured on G and D (%d points)", r.soundAfter.level.count);
+    check (! sameNear (r.soundAfter.level, old), "the measured curve differs from the old one (G %.1f, D %.1f dB)",
+           (double) vm::curve::value (r.soundAfter.level, 55.0f), (double) vm::curve::value (r.soundAfter.level, 62.0f));
+    check (r.detectionAfter.levelCurve == r.soundAfter.level && r.detectionBefore.levelCurve == old,
+           "detectionAfter (the Geigen-Preset) carries the measured curve, detectionBefore the old one");
+
+    // "Speichern": saveDetection, then saveSound (and the old order gives the same curve now)
+    vm::Settings live = before;
+    r.detectionAfter.applyTo (live);
+    r.soundAfter.applyTo (live);
+    vm::Settings oldOrder = before;
+    r.soundAfter.applyTo (oldOrder);
+    r.detectionAfter.applyTo (oldOrder);
+    check (live.harmonyLevelCurve == r.soundAfter.level && oldOrder.harmonyLevelCurve == r.soundAfter.level,
+           "after saving the engine has the measured curve, in either order");
+
+    // the settings file and the Geigen-Preset written from it (MainComponent::saveSettings)
+    vm::Settings disk;
+    check (sf::fromText (sf::toText (live), disk) && sameNear (disk.harmonyLevelCurve, r.soundAfter.level), "the settings file holds the curve");
+    vm::ProfileList profiles;
+    const int id = profiles.add ("Meine Geige", vm::ProfileValues::of (before, 0.06f));
+    profiles.setActive (id);
+    profiles.updateActive (vm::ProfileValues::of (disk, 0.06f));
+    check (profiles.activeProfile() != nullptr && sameNear (profiles.activeProfile()->values.levelCurve, r.soundAfter.level),
+           "the Geigen-Preset holds the measured curve");
+
+    // the next start: the profile applied to the engine; then a Sound-Preset is loaded
+    vm::Settings next;
+    profiles.activeProfile()->values.clamped().applyTo (next);
+    check (sameNear (next.harmonyLevelCurve, r.soundAfter.level), "after a reload the engine has the measured curve");
+    vm::Settings preset;
+    preset.harmonyLevelCurve = vm::curve::flat (-3.0f);
+    vm::keepOnPresetLoad (preset, next);
+    check (sameNear (preset.harmonyLevelCurve, r.soundAfter.level), "a Sound-Preset load keeps the Geigen-Preset's curve");
+
+    // "Zuruecksetzen": the values from before bring the old curve back
+    vm::Settings reverted = live;
+    r.detectionBefore.applyTo (reverted);
+    r.soundBefore.applyTo (reverted);
+    check (reverted.harmonyLevelCurve == old, "Zuruecksetzen brings the old curve back");
+
+    // report.json: the level per string is filed under the profile, the double stop names its variant
+    const std::string dir = cal::detail::temporaryFolder ("viologic-calib22-level");
+    cal::ExportInfo info;
+    check (cal::writeReportJson (dir, in, r, info, "saved"), "report.json written");
+    const std::string json = calReadFile (dir + "/report.json");
+    CalJson parsed (json);
+    check (parsed.parse(), "report.json is valid JSON");
+    int levelRows = 0, levelInProfile = 0, soundInPreset = 0;
+    for (size_t at = json.find ("{\"key\":\""); at != std::string::npos; at = json.find ("{\"key\":\"", at + 1))
+    {
+        const std::string row = json.substr (at, json.find ('}', at) - at);
+        const bool profileScope = row.find ("\"scope\":\"profile\"") != std::string::npos;
+        if (row.find ("\"key\":\"harmonyLevelCurve@") != std::string::npos)
+        {
+            ++levelRows;
+            levelInProfile += profileScope ? 1 : 0;
+        }
+        if (row.find ("\"key\":\"formantCurve@") != std::string::npos || row.find ("\"key\":\"harmonyGainDb\"") != std::string::npos)
+            soundInPreset += profileScope ? 0 : 1;
+    }
+    check (levelRows == 4 && levelInProfile == levelRows, "the level per string has scope profile (%d of %d)", levelInProfile, levelRows);
+    check (soundInPreset >= 2, "formant and harmony level stay scope preset (%d)", soundInPreset);
+    check (json.find ("\"id\":\"s8-doppel-terz-sexte\",\"step\":8") != std::string::npos
+               && json.find ("\"variant\":2,\"file\":\"audio/s8-doppel-terz-sexte.wav\"") != std::string::npos,
+           "the double stop has its variant in report.json");
+    check (cal::detail::removeFolder (dir), "the temporary folder is gone");
 }

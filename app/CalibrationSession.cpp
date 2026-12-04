@@ -243,7 +243,10 @@ juce::String CalibrationSession::hint() const
         return U ("Die Aufnahme hat L\xc3\xbc" "cken \xe2\x80\x93 bitte \xe2\x80\x9eWiederholen\xe2\x80\x9c.");
     if (! demo && ! lastMeters.running)
         return U ("Das Audio-Interface liefert kein Signal.");
-    return juce::String::fromUTF8 (calib::hintText (progress(), takes[(size_t) t], strings).c_str());
+    const auto text = juce::String::fromUTF8 (calib::hintText (progress(), takes[(size_t) t], strings).c_str());
+    if (text.isEmpty() && exampleMuted && examplesOn)   // 2.2
+        return U ("Kein Audio-Ausgang \xe2\x80\x93 H\xc3\xb6rbeispiel nicht h\xc3\xb6rbar.");
+    return text;
 }
 
 bool CalibrationSession::canGoOn() const noexcept
@@ -366,7 +369,8 @@ int CalibrationSession::stepCount() const noexcept
 bool CalibrationSession::hasExample() const
 {
     const int t = flow.current();
-    return started && ! demo && t > 0 && t < (int) takes.size() && calib::exampleLength (takes[(size_t) t], strings, 48000.0) > 0;
+    return started && ! demo && t > 0 && t < (int) takes.size() && calib::exampleLength (takes[(size_t) t], strings, 48000.0) > 0
+        && audioHost != nullptr && audioHost->hasOutput();   // 2.2: no output, nothing to hear
 }
 
 void CalibrationSession::replayExample()
@@ -386,7 +390,10 @@ void CalibrationSession::requestWithExample (int index)
 {
     cancelExample();
     const double rate = liveRate.load() > 1000.0 ? liveRate.load() : lastMeters.sampleRate;
-    if (examplesOn && index > 0 && index < (int) takes.size() && audioHost != nullptr && lastMeters.running && rate > 1000.0)
+    // 2.2: without an open output the example would play into nothing: the take records at once
+    exampleMuted = examplesOn && index > 0 && audioHost != nullptr && ! audioHost->hasOutput();
+    if (examplesOn && index > 0 && index < (int) takes.size() && audioHost != nullptr && lastMeters.running && rate > 1000.0
+        && ! exampleMuted)
     {
         const int length = calib::exampleLength (takes[(size_t) index], strings, rate);
         if (length > 0)
@@ -981,8 +988,10 @@ bool CalibrationSession::save (bool allPresets)
         appliedToAll = host.applySoundToAllPresets (r->soundAfter, r->soundVoices, undo);
         ok = appliedToAll;
     }
-    ok = host.saveSound (r->soundAfter) && ok;
+    // 2.2: detection first, then the sound, as showDraft applies them: the last one sets the level
+    // per string (both carry the measured curve; the Geigen-Preset keeps it)
     ok = host.saveDetection (r->detectionAfter) && ok;
+    ok = host.saveSound (r->soundAfter) && ok;
     host.setLastCalibration (lastCalibrationJson (allPresets));
 
     saved = true;

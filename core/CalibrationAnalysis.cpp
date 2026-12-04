@@ -55,6 +55,7 @@ Settings neutralised (const Settings& before) noexcept
     s.bowAssist = false;
     s.mpe = false;
     s.enabled = true;
+    s.doubleString = false;   // 2.2: its restrictions (no jump guard, octave voices only) would hide what is measured
     return s;
 }
 
@@ -1976,6 +1977,9 @@ Result Analyzer::run (const Inputs& in, Control& ctl, int threadCount)
         detail::analyseSound (si, r);
         if (a.cancelled()) { r.cancelled = true; return r; }
     }
+    // 2.2: the level per string belongs to the Geigen-Preset: the profile carries the measured curve,
+    // so saving the detection values never writes the old one back
+    r.detectionAfter.levelCurve = r.soundAfter.level;
 
     ctl.phase.store (2);
     a.progress (1.0f);

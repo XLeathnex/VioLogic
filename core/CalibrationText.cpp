@@ -218,7 +218,7 @@ std::string instruction (const TakeId& id, const Instrument& in)
         case Step::openStaccato:
             return "Spiele auf der leeren " + saite + " 8 kurze, knackige Staccato-Striche. Nur die leere Saite, keine gegriffenen T\xc3\xb6ne.";
         case Step::runLegato:
-            return "Spiele auf der " + saite + " in der ersten Lage einen Lauf hinauf und hinunter, gebunden (mehrere T\xc3\xb6ne pro Bogen), leise.";
+            return "Spiele auf der " + saite + " in der ersten Lage einen Lauf zweimal hinauf und hinunter, gebunden (mehrere T\xc3\xb6ne pro Bogen), leise.";
         case Step::runDetache:
             return "Derselbe Lauf auf der " + saite + " mit einem Bogenwechsel pro Ton, normale Lautst\xc3\xa4rke.";
         case Step::runStaccato:
@@ -226,7 +226,7 @@ std::string instruction (const TakeId& id, const Instrument& in)
         case Step::eHigh:
         {
             static const char* const how[3] = { "legato", "normal (d\xc3\xa9tach\xc3\xa9)", "staccato" };
-            return std::string ("Spiele auf der E-Saite in der 3. Lage (A5 bis E6) einen Lauf \xe2\x80\x93 ")
+            return std::string ("Spiele auf der E-Saite in der 3. Lage (A5 bis E6) einen Lauf zweimal hinauf und hinunter \xe2\x80\x93 ")
                    + how[std::min (std::max (id.variant, 0), 2)] + ".";
         }
         case Step::doubleStop:

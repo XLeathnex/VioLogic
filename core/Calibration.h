@@ -170,7 +170,8 @@ private:
 //==============================================================================
 // The values the calibration sets
 
-/** The 13 detection values and the dead zone: the instrument profile's values (profiles A.2). */
+/** The 13 detection values and the dead zone: the instrument profile's values (profiles A.2).
+    2.2: also the level per string; Result::detectionAfter carries the measured curve (= soundAfter.level). */
 using DetectionValues = ProfileValues;
 
 struct SoundValues
@@ -264,7 +265,7 @@ struct Inputs
 
 /** Probe, candidate and render settings derived from `before`: everything the calibration does not
     measure is neutral - key filter, pentaFilter, harmonySource FixedKey, both freezes off
-    (critique 2.9). */
+    (critique 2.9), and (2.2) doubleString off. */
 Settings neutralised (const Settings& before) noexcept;
 
 class Analyzer
