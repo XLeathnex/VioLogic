@@ -1,8 +1,11 @@
 #include "Widgets.h"
 
 #include "Brand.h"
+#include "Chord.h"
 #include "Theme.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <iterator>
@@ -99,6 +102,8 @@ namespace
 
     const char* const kNoteTip =
         "Die gespielte Note: rot, solange sie als MIDI gesendet wird, grau, wenn sie nur geh\xc3\xb6rt wird. "
+        "Rechts daneben, solange Harmonien klingen, der Akkord, den alle klingenden T\xc3\xb6ne zusammen bilden, und "
+        "darunter seine einzelnen T\xc3\xb6ne. "
         "Darunter die Stimmung von \xe2\x88\x92" "50 bis +50 Cent und die Frequenz, ganz unten, was gerade hinausgeht.";
 
     // spec 6, verbatim: over the pitch graph and over the loudness lane, then the part's own text
@@ -107,10 +112,12 @@ namespace
         "inklusive Schwellenwert-Linien. Zoome Zeit (X-Achse) und Tonh\xc3\xb6he/Pegel (Y-Achse) unabh\xc3\xa4ngig voneinander.";
 
     const char* const kPitchTip =
-        "Tonh\xc3\xb6henverlauf, ganz rechts ist jetzt. Die silberwei\xc3\x9f" "e Linie mit rotem Schein ist die erkannte "
-        "Melodie, solange sie als MIDI gesendet wird; grau ist, was nur geh\xc3\xb6rt, aber nicht gesendet wird. Die roten "
-        "Balken sind die gesendeten MIDI-Noten, ihre Kante links ist der Notenbeginn. Die d\xc3\xbcnnen silbernen Linien "
-        "sind die Harmoniestimmen.";
+        "Tonh\xc3\xb6henverlauf als Notenrolle, ganz rechts ist jetzt. Silberne Balken: die gesendete Hauptnote "
+        "(Kanal der Melodie), am Anfang mit ihrem Namen; mit Double-String zwei Balken. Gr\xc3\xbcne Balken: die "
+        "MIDI-Harmonien auf dem Harmonie-Kanal. Rote Balken: die Stimmen des Audio-Harmonizers. Spielen beide dieselbe "
+        "Note, ist der Balken halb gr\xc3\xbcn, halb rot. Gestrichelte Balken zeigen, wo der Sprungschutz (\xe2\x80\x9eSprung\xe2\x80\x9c) "
+        "oder die Glissando-Sperre (\xe2\x80\x9eGliss\xe2\x80\x9c) etwas zur\xc3\xbc" "ckgehalten hat. Die d\xc3\xbcnne Linie ist die roh "
+        "erkannte Tonh\xc3\xb6he.";
 
     // {range}: the dB range of the lane at the current zoom ("von -72 bis 0 dB")
     const char* const kLevelTip =
@@ -143,6 +150,52 @@ juce::String noteName (int midiNote)
     static const char* names[] = { "C", "C\xe2\x99\xaf", "D", "D\xe2\x99\xaf", "E", "F",
                                    "F\xe2\x99\xaf", "G", "G\xe2\x99\xaf", "A", "A\xe2\x99\xaf", "B" };
     return text (names[((midiNote % 12) + 12) % 12]) + juce::String (midiNote / 12 - 1);
+}
+
+std::vector<int> soundingNotes (const LiveFrame& f)
+{
+    std::vector<int> notes;
+    if (! f.enabled)
+        return notes;
+
+    const auto add = [&notes] (int n)
+    {
+        if (n >= 0 && n <= 127 && std::find (notes.begin(), notes.end(), n) == notes.end())
+            notes.push_back (n);
+    };
+    if (f.active)
+    {
+        add (f.note);
+        add (f.note2);
+    }
+    add (f.frozenNote);
+    for (int i = 0; i < juce::jmin (f.triadCount, vm::scale::kMaxVoices); ++i)
+        add (f.triad[i]);
+    for (int i = 0; i < juce::jmin (f.audioVoiceCount, vm::scale::kMaxVoices); ++i)
+        add (juce::roundToInt (f.audioVoice[i]));
+    std::sort (notes.begin(), notes.end());
+    return notes;
+}
+
+juce::String chordName (const std::vector<int>& notes, int keyTonic)
+{
+    uint16_t pitchClasses = 0;
+    for (const int n : notes)
+        pitchClasses |= vm::chord::pcBit (n);
+    if (notes.empty() || vm::chord::count (pitchClasses) < 2)
+        return {};
+
+    const int tonic = ((keyTonic % 12) + 12) % 12;
+    const auto c = vm::chord::recognise (pitchClasses, notes.front() % 12, vm::chord::collection (tonic), vm::chord::Chord());
+    return c.valid() ? juce::String::fromUTF8 (vm::chord::symbol (c, vm::chord::usesFlats (tonic)).c_str()) : juce::String();
+}
+
+juce::String noteList (const std::vector<int>& notes)
+{
+    juce::StringArray names;
+    for (const int n : notes)
+        names.add (noteName (n));
+    return names.joinIntoString (text (" \xc2\xb7 "));
 }
 
 //==============================================================================
@@ -502,6 +555,7 @@ void LiveDisplay::paintNote (juce::Graphics& g, juce::Rectangle<float> r)
 
     // the note, large: what is sent in crimson, what is only heard in grey
     const float baseline = r.getY() + 74.0f;
+    float noteRight = r.getX();   // 2.2: the chord goes right of it
     if (! f.enabled)
     {
         g.setColour (colour::tertiary);
@@ -522,7 +576,13 @@ void LiveDisplay::paintNote (juce::Graphics& g, juce::Rectangle<float> r)
         g.drawSingleLineText (letter, juce::roundToInt (r.getX()) - 3, juce::roundToInt (baseline));
         g.setFont (small);
         g.drawSingleLineText (octave, juce::roundToInt (r.getX() + wBig + 1.0f), juce::roundToInt (baseline));
+        noteRight = r.getX() + wBig + 1.0f + juce::GlyphArrangement::getStringWidth (small, octave);
     }
+
+    // 2.2: the chord all sounding notes form, large, with its notes under it
+    const bool harmonySounds = f.enabled && (f.triadCount > 0 || f.audioVoiceCount > 0);
+    if (harmonySounds)
+        paintChord (g, juce::Rectangle<float> (noteRight + 14.0f, r.getY(), r.getRight() - noteRight - 14.0f, baseline - r.getY() + 6.0f), f);
 
     // tuning: a plain scale from -50 to +50 cent, the ticks in silver
     const float y = baseline + 34.0f;
@@ -577,10 +637,26 @@ void LiveDisplay::paintNote (juce::Graphics& g, juce::Rectangle<float> r)
     g.setColour (f.active || f.frozenNote >= 0 ? colour::secondary : colour::tertiary);
     g.drawText (f.frozenNote >= 0 ? "Solo eingefroren: " + noteName (f.frozenNote)
                 : ! f.active      ? text ("Keine MIDI-Note")
+                : f.note2 >= 0    ? "MIDI-Noten " + juce::String (f.note) + " + " + juce::String (f.note2)   // 2.2: double-string
                                   : "MIDI-Note " + juce::String (f.note) + (f.held ? ", gehalten" : ""),
                 out, juce::Justification::centredLeft);
 
-    if (f.triadCount > 0)
+    if (harmonySounds)
+    {
+        // 2.2: the notes are in the chord display above; here what the harmony follows
+        int length = 0;
+        while (length < (int) sizeof (f.chord) && f.chord[length] != 0)
+            ++length;
+        const auto symbol = juce::String::fromUTF8 (f.chord, length);
+        juce::String line = f.harmonyFrozen ? "Harmonie eingefroren" : "Harmonie";
+        if (symbol.isNotEmpty())
+            line << text (" \xc2\xb7 Akkord extern ") << symbol;
+        if (f.audioVoiceCount > 0)
+            line << text (" \xc2\xb7 Audio");
+        g.setColour (colour::secondary);
+        g.drawText (line, out.translated (0.0f, 17.0f), juce::Justification::centredLeft, true);
+    }
+    else if (f.triadCount > 0)
     {
         // with external chords the chord symbol: "Harmonie Am7: A4 C5 E5"
         int length = 0;
@@ -596,6 +672,43 @@ void LiveDisplay::paintNote (juce::Graphics& g, juce::Rectangle<float> r)
             line << " " << noteName (f.triad[i]);
         g.setColour (colour::secondary);
         g.drawText (line, out.translated (0.0f, 17.0f), juce::Justification::centredLeft, true);
+    }
+}
+
+void LiveDisplay::paintChord (juce::Graphics& g, juce::Rectangle<float> free, const LiveFrame& f)
+{
+    // Right-aligned beside the note: the name as large as fits (34 down to 20 px), the notes under it
+    // on the note's baseline (14 down to 10 px). Nothing is drawn where it would not fit.
+    if (free.getWidth() < 40.0f)
+        return;
+
+    const auto notes = soundingNotes (f);
+    const auto name = chordName (notes, f.keyTonic);
+    const auto list = noteList (notes);
+
+    const auto fitted = [&free] (const juce::String& s, float largest, float smallest, bool bold)
+    {
+        for (float size = largest; size >= smallest; size -= 1.0f)
+            if (juce::GlyphArrangement::getStringWidth (font (size, bold), s) <= free.getWidth())
+                return size;
+        return 0.0f;
+    };
+
+    const float baseline = free.getBottom() - 6.0f;
+    if (const float size = fitted (list, 14.0f, 10.0f, false); size > 0.0f)
+    {
+        g.setColour (colour::silver);
+        g.setFont (font (size));
+        g.drawText (list, free.withTop (baseline - 16.0f).withHeight (20.0f), juce::Justification::centredRight, false);
+    }
+
+    const auto shownName = name.isNotEmpty() ? name : text ("\xe2\x80\x93");
+    if (const float size = fitted (shownName, 34.0f, 20.0f, true); size > 0.0f)
+    {
+        g.setColour (name.isNotEmpty() ? colour::text : colour::tertiary);
+        g.setFont (font (size, true));
+        g.drawText (shownName, free.withTop (baseline - 22.0f - size * 1.25f).withHeight (size * 1.25f),
+                    juce::Justification::centredRight, false);
     }
 }
 
@@ -723,88 +836,39 @@ void LiveDisplay::paintPitch (juce::Graphics& g, const Layout& l)
     juce::Graphics::ScopedSaveState state (g);
     g.reduceClipRegion (plot.withTrimmedRight (-7.0f).toNearestInt());
 
-    // the MIDI notes sent, as plain bars; the left edge of each is its note-on
-    const float barH = juce::jmin (rowH, 18.0f);
-    g.saveState();
-    g.reduceClipRegion (plot.toNearestInt());
-    for (int age = 0; age <= frameSpan;)
-    {
-        const auto& f = frameAt (age);
-        if (! f.active || f.note < 0)
-        {
-            ++age;
-            continue;
-        }
-
-        int end = age;
-        while (end + 1 <= frameSpan)
-        {
-            const auto& next = frameAt (end + 1);
-            if (! next.active || next.note != f.note)
-                break;
-            ++end;
-        }
-
-        const float x0 = xFor (end), x1 = xFor (age);
-        const auto bar = juce::Rectangle<float> (x0, yFor ((float) f.note) - barH * 0.5f, juce::jmax (2.0f, x1 - x0), barH);
-        g.setColour (colour::crimson.withAlpha (0.16f));
-        g.fillRect (bar);
-        if (end < frameSpan)
-        {
-            g.setColour (colour::crimson.withAlpha (0.55f));
-            g.fillRect (bar.withWidth (1.5f));
-        }
-        age = end + 1;
-    }
-    g.restoreState();
-
+    // 2.2, a piano roll: the harmony voices (green: MIDI on the harmony channel, red: the audio
+    // harmonizer), the main note(s) as silver bars with their names, dashed ghost bars where the
+    // jump guard or the glissando lock held something back, and over it all the raw pitch as a thin line.
     paintVoices (g, l);
+    paintMainNotes (g, l);
+    paintGhosts (g, l);
 
-    // The detected melody: while it is sent, a crisp silver-white line with a
-    // soft crimson glow; while it is only heard, a plain grey one.
-    juce::Path sent, heard;
-    std::vector<juce::Point<float>> points;
-    points.reserve ((size_t) frameSpan + 2);
-    bool runSent = false;
-    const auto flush = [&]
+    juce::Path raw;
+    for (int which = 0; which < 2; ++which)
     {
-        if (points.size() > 1)
-            addSmooth (runSent ? sent : heard, points);
-        points.clear();
-    };
-
-    for (int age = frameSpan; age >= 0; --age)
-    {
-        const auto& f = frameAt (age);
-        if (! f.heard)
+        std::vector<juce::Point<float>> points;
+        points.reserve ((size_t) frameSpan + 2);
+        const auto flush = [&]
         {
-            flush();
-            continue;
-        }
-
-        const bool sentNow = melodySent (f);
-        if (! points.empty() && runSent != sentNow)
+            if (points.size() > 1)
+                addSmooth (raw, points);
+            points.clear();
+        };
+        for (int age = frameSpan; age >= 0; --age)
         {
-            // the next colour starts where the last one ended, so the line has no gap
-            const auto last = points.back();
-            flush();
-            points.push_back (last);
+            const auto& f = frameAt (age);
+            const float p = which == 0 ? f.pitch : (f.note2 >= 0 ? f.pitch2 : 0.0f);
+            if (! f.heard || p <= 0.0f)
+            {
+                flush();
+                continue;
+            }
+            points.push_back ({ xFor (age), yFor (p) });
         }
-        runSent = sentNow;
-        points.push_back ({ xFor (age), yFor (f.pitch) });
+        flush();
     }
-    flush();
-
-    const juce::PathStrokeType::JointStyle joint = juce::PathStrokeType::curved;
-    const juce::PathStrokeType::EndCapStyle cap = juce::PathStrokeType::rounded;
-    g.setColour (colour::tertiary);
-    g.strokePath (heard, juce::PathStrokeType (1.5f, joint, cap));
-    g.setColour (colour::crimson.withAlpha (0.1f));
-    g.strokePath (sent, juce::PathStrokeType (8.0f, joint, cap));
-    g.setColour (colour::crimson.withAlpha (0.24f));
-    g.strokePath (sent, juce::PathStrokeType (3.5f, joint, cap));
-    g.setColour (colour::text);
-    g.strokePath (sent, juce::PathStrokeType (1.5f, joint, cap));
+    g.setColour (colour::text.withAlpha (0.55f));
+    g.strokePath (raw, juce::PathStrokeType (1.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
     // the live end of the line
     const auto& now = frameAt (0);
@@ -845,49 +909,254 @@ void LiveDisplay::paintPitch (juce::Graphics& g, const Layout& l)
 
 void LiveDisplay::paintVoices (juce::Graphics& g, const Layout& l)
 {
-    // The harmony voices as thin bars: per voice slot, runs of the same note. A voice on the
-    // played note itself is left out (the melody shows it), and so is a voice outside the view.
+    // 2.2: the harmony voices as bars, one row per note: green where the harmony channel plays it
+    // (MIDI), red where the audio harmonizer does, the upper half green and the lower half red where
+    // both do. On the row of a main note they are a strip along the lower edge of its silver bar.
     const auto plot = l.pitch;
     const float span = spanSemitones();
     const float top = centre + span * 0.5f;
     const int frameSpan = spanFrames();
+    const float rowH = plot.getHeight() / span;
+    const float barH = juce::jlimit (4.0f, 16.0f, rowH * 0.72f);
     const auto yFor = [plot, top, span] (float pitch) { return plot.getY() + (top - pitch) / span * plot.getHeight(); };
     const auto xFor = [plot, frameSpan] (int age) { return plot.getRight() - (float) age / (float) frameSpan * plot.getWidth(); };
-    const auto voiceAt = [this] (int age, int slot)
+
+    // per frame: the notes of each kind as a 128-bit set
+    struct Sets { uint64_t midi[2] = {}, audio[2] = {}, main[2] = {}; };
+    std::vector<Sets> sets ((size_t) frameSpan + 1);
+    bool any = false;
+    const auto put = [] (uint64_t* set, int n)
+    {
+        if (n >= 0 && n < 128)
+            set[n >> 6] |= uint64_t (1) << (n & 63);
+    };
+    for (int age = 0; age <= frameSpan; ++age)
     {
         const auto& f = frameAt (age);
-        if (slot >= juce::jmin (f.triadCount, vm::scale::kMaxVoices))
-            return -1;
-        const int note = f.triad[slot];
-        return note >= 0 && note != f.note ? note : -1;
-    };
+        auto& s = sets[(size_t) age];
+        for (int i = 0; i < juce::jmin (f.triadCount, vm::scale::kMaxVoices); ++i)
+            put (s.midi, f.triad[i]);
+        for (int i = 0; i < juce::jmin (f.audioVoiceCount, vm::scale::kMaxVoices); ++i)
+            put (s.audio, juce::roundToInt (f.audioVoice[i]));
+        if (f.active)
+        {
+            put (s.main, f.note);
+            put (s.main, f.note2);
+        }
+        any = any || f.triadCount > 0 || f.audioVoiceCount > 0;
+    }
+    if (! any)
+        return;
 
     juce::Graphics::ScopedSaveState state (g);
     g.reduceClipRegion (plot.toNearestInt());
-    g.setColour (colour::silver.withAlpha (0.22f));
+    const auto has = [] (const uint64_t* set, int n) { return ((set[n >> 6] >> (n & 63)) & 1) != 0; };
 
-    for (int slot = 0; slot < vm::scale::kMaxVoices; ++slot)
+    for (int n = juce::jmax (0, (int) std::floor (top - span) - 1); n <= juce::jmin (127, (int) std::ceil (top) + 1); ++n)
     {
+        const float y = yFor ((float) n);
+        if (y < plot.getY() - barH || y > plot.getBottom() + barH)
+            continue;
+
+        // 1 = MIDI, 2 = audio, 4 = on a main note's row
+        const auto stateAt = [&] (int age)
+        {
+            const auto& s = sets[(size_t) age];
+            int v = (has (s.midi, n) ? 1 : 0) | (has (s.audio, n) ? 2 : 0);
+            if (v != 0 && has (s.main, n))
+                v |= 4;
+            return v;
+        };
+
         for (int age = 0; age <= frameSpan;)
         {
-            const int note = voiceAt (age, slot);
+            const int v = stateAt (age);
+            if (v == 0)
+            {
+                ++age;
+                continue;
+            }
+            int end = age;
+            while (end + 1 <= frameSpan && stateAt (end + 1) == v)
+                ++end;
+
+            const float x0 = xFor (end), x1 = xFor (age);
+            const auto bar = juce::Rectangle<float> (x0, y - barH * 0.5f, juce::jmax (2.0f, x1 - x0), barH);
+            const bool midi = (v & 1) != 0, audio = (v & 2) != 0;
+            if ((v & 4) != 0)
+            {
+                // under the silver bar: a strip at its lower edge, green and red side by side in height
+                auto strip = bar.withTop (bar.getBottom() - juce::jmin (4.0f, barH * 0.4f));
+                if (midi && audio)
+                {
+                    g.setColour (colour::emerald);
+                    g.fillRect (strip.removeFromTop (strip.getHeight() * 0.5f));
+                    g.setColour (colour::crimson);
+                    g.fillRect (strip);
+                }
+                else
+                {
+                    g.setColour (midi ? colour::emerald : colour::crimson);
+                    g.fillRect (strip);
+                }
+            }
+            else if (midi && audio)
+            {
+                auto upper = bar;
+                const auto lower = upper.removeFromBottom (barH * 0.5f);
+                g.setColour (colour::emerald.withAlpha (0.85f));
+                g.fillRect (upper);
+                g.setColour (colour::crimson.withAlpha (0.85f));
+                g.fillRect (lower);
+            }
+            else
+            {
+                g.setColour ((midi ? colour::emerald : colour::crimson).withAlpha (0.85f));
+                g.fillRect (bar);
+            }
+            age = end + 1;
+        }
+    }
+}
+
+void LiveDisplay::paintMainNotes (juce::Graphics& g, const Layout& l)
+{
+    // 2.2: the note(s) sent on the main channel as strong silver bars; where a bar begins inside the
+    // view, its name ("A4") at its start. With double-string a second bar for the second note.
+    const auto plot = l.pitch;
+    const float span = spanSemitones();
+    const float top = centre + span * 0.5f;
+    const int frameSpan = spanFrames();
+    const float rowH = plot.getHeight() / span;
+    const float barH = juce::jlimit (4.0f, 16.0f, rowH * 0.72f);
+    const auto yFor = [plot, top, span] (float pitch) { return plot.getY() + (top - pitch) / span * plot.getHeight(); };
+    const auto xFor = [plot, frameSpan] (int age) { return plot.getRight() - (float) age / (float) frameSpan * plot.getWidth(); };
+
+    juce::Graphics::ScopedSaveState state (g);
+    g.reduceClipRegion (plot.toNearestInt());
+    const auto labelFont = font (juce::jlimit (9.0f, 11.0f, barH - 2.0f), true);
+
+    for (int which = 0; which < 2; ++which)
+    {
+        const auto noteAt = [this, which] (int age)
+        {
+            const auto& f = frameAt (age);
+            return f.active ? (which == 0 ? f.note : f.note2) : -1;
+        };
+
+        for (int age = 0; age <= frameSpan;)
+        {
+            const int note = noteAt (age);
             if (note < 0)
             {
                 ++age;
                 continue;
             }
-
             int end = age;
-            while (end + 1 <= frameSpan && voiceAt (end + 1, slot) == note)
+            while (end + 1 <= frameSpan && noteAt (end + 1) == note)
                 ++end;
 
+            const float x0 = xFor (end), x1 = xFor (age);
             const float y = yFor ((float) note);
-            if (y >= plot.getY() - 1.0f && y <= plot.getBottom() + 1.0f)
+            const auto bar = juce::Rectangle<float> (x0, y - barH * 0.5f, juce::jmax (2.0f, x1 - x0), barH);
+            g.setColour (colour::silver.withAlpha (0.78f));
+            g.fillRect (bar);
+
+            if (end < frameSpan)   // the note-on is inside the view: a bright edge and the name
             {
-                const float x0 = xFor (end), x1 = xFor (age);
-                g.fillRect (juce::Rectangle<float> (x0, std::round (y) - 1.0f, juce::jmax (1.0f, x1 - x0), 2.0f));
+                g.setColour (colour::text);
+                g.fillRect (bar.withWidth (2.0f));
+
+                const auto name = noteName (note);
+                const float w = juce::GlyphArrangement::getStringWidth (labelFont, name);
+                g.setFont (labelFont);
+                if (barH >= 11.0f && bar.getWidth() >= w + 8.0f)
+                {
+                    g.setColour (colour::display);
+                    g.drawText (name, bar.withTrimmedLeft (4.0f), juce::Justification::centredLeft, false);
+                }
+                else
+                {
+                    g.setColour (colour::silver);
+                    g.drawText (name, juce::Rectangle<float> (bar.getX(), bar.getY() - 13.0f, w + 4.0f, 12.0f),
+                                juce::Justification::centredLeft, false);
+                }
             }
             age = end + 1;
+        }
+    }
+}
+
+void LiveDisplay::paintGhosts (juce::Graphics& g, const Layout& l)
+{
+    // 2.2: where the jump guard kept a leap back ("Sprung") or the glissando lock kept the harmony
+    // ("Gliss"): a dashed, empty bar on the note the pitch went to, the word at the start of each run.
+    const auto plot = l.pitch;
+    const float span = spanSemitones();
+    const float top = centre + span * 0.5f;
+    const int frameSpan = spanFrames();
+    const float rowH = plot.getHeight() / span;
+    const float barH = juce::jlimit (4.0f, 16.0f, rowH * 0.72f) + 4.0f;
+    const auto yFor = [plot, top, span] (float pitch) { return plot.getY() + (top - pitch) / span * plot.getHeight(); };
+    const auto xFor = [plot, frameSpan] (int age) { return plot.getRight() - (float) age / (float) frameSpan * plot.getWidth(); };
+
+    juce::Graphics::ScopedSaveState state (g);
+    g.reduceClipRegion (plot.toNearestInt());
+    g.setFont (font (10.5f, true));
+    const float dashes[] = { 4.0f, 3.0f };
+
+    for (int kind = 0; kind < 2; ++kind)
+    {
+        const auto rowAt = [this, kind] (int age)
+        {
+            const auto& f = frameAt (age);
+            const bool held = kind == 0 ? f.jumpBlocked : f.glissHeld;
+            return held && f.heard && f.pitch > 0.0f ? juce::roundToInt (f.pitch) : -1;
+        };
+
+        for (int age = 0; age <= frameSpan;)
+        {
+            if (rowAt (age) < 0)
+            {
+                ++age;
+                continue;
+            }
+
+            // one run of the flag; within it a segment per note the pitch was on
+            int runEnd = age;
+            while (runEnd + 1 <= frameSpan && rowAt (runEnd + 1) >= 0)
+                ++runEnd;
+
+            juce::Rectangle<float> all;   // the run's segments together
+            for (int a = age; a <= runEnd;)
+            {
+                const int row = rowAt (a);
+                int end = a;
+                while (end + 1 <= runEnd && rowAt (end + 1) == row)
+                    ++end;
+                const float x0 = xFor (end), x1 = xFor (a);
+                const auto box = juce::Rectangle<float> (x0, yFor ((float) row) - barH * 0.5f, juce::jmax (4.0f, x1 - x0), barH);
+                juce::Path outline, dashed;
+                outline.addRectangle (box.reduced (0.5f));
+                juce::PathStrokeType (1.0f).createDashedStroke (dashed, outline, dashes, (int) std::size (dashes));
+                g.setColour (colour::silver.withAlpha (0.07f));
+                g.fillRect (box);
+                g.setColour (colour::silver.withAlpha (0.8f));
+                g.fillPath (dashed);
+                all = all.isEmpty() ? box : all.getUnion (box);
+                a = end + 1;
+            }
+
+            // the word under the run at its start (above it at the bottom of the graph), on a dark
+            // backing so it stays readable over bars; the note names sit above the bars
+            const auto word = kind == 0 ? juce::String ("Sprung") : juce::String ("Gliss");
+            const float y = all.getBottom() + 14.0f <= plot.getBottom() ? all.getBottom() + 1.0f : all.getY() - 13.0f;
+            const auto label = juce::Rectangle<float> (all.getX(), y, juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), word) + 6.0f, 12.0f);
+            g.setColour (colour::display.withAlpha (0.8f));
+            g.fillRect (label);
+            g.setColour (colour::silver);
+            g.drawText (word, label.withTrimmedLeft (3.0f), juce::Justification::centredLeft, false);
+            age = runEnd + 1;
         }
     }
 }
@@ -1122,6 +1391,24 @@ void IconButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
         return;
 
     const auto c = r.getCentre();
+
+    // 2.2, the performance view: a gauge (an arc with its needle) over a short base line
+    if (shown == Icon::performance)
+    {
+        juce::Path gauge;
+        const auto centre = c.translated (0.0f, half * 0.45f);
+        gauge.addCentredArc (centre.x, centre.y, half, half, 0.0f, -juce::MathConstants<float>::halfPi * 1.15f,
+                             juce::MathConstants<float>::halfPi * 1.15f, true);
+        gauge.startNewSubPath (centre);
+        gauge.lineTo (centre.x + half * 0.55f, centre.y - half * 0.62f);
+        gauge.startNewSubPath (c.x - half, centre.y + half * 0.45f);
+        gauge.lineTo (c.x + half, centre.y + half * 0.45f);
+        g.setColour (colour::silver.withMultipliedAlpha (isEnabled() ? (highlighted ? 1.0f : 0.85f) : 0.4f));
+        g.strokePath (gauge, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.fillEllipse (juce::Rectangle<float> (3.5f, 3.5f).withCentre (centre));
+        return;
+    }
+
     const float head = juce::jmax (2.5f, half * 0.55f);
     const bool out = shown == Icon::enterFullscreen;
 

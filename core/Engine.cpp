@@ -1,6 +1,7 @@
 #include "Engine.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <type_traits>
 
@@ -71,6 +72,7 @@ void Engine::prepare (double sampleRate)
     chords.prepare (fs / (double) hop);   // timing only: the chord and its key stay
     lastRevoices = stage.revoiceCount();
     harmonizer.prepare (fsIn);
+    harmonizerSec = 0.0;   // 2.2
     harmonizerOn = false;
     frame = Harmonizer::Frame();
     frameFrozen = false;
@@ -194,7 +196,9 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
 
             if (audio)
             {
+                const auto started = std::chrono::steady_clock::now();   // 2.2: harmonizerSeconds()
                 harmonizer.process (input + spanStart, left + spanStart, right + spanStart, i + 1 - spanStart, settings);
+                harmonizerSec += std::chrono::duration<double> (std::chrono::steady_clock::now() - started).count();
                 spanStart = i + 1;
                 updateHarmonizerFrame (settings);
                 harmonizer.setFrame (frame);
@@ -203,7 +207,11 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
     }
 
     if (audio && spanStart < numSamples)
+    {
+        const auto started = std::chrono::steady_clock::now();   // 2.2: harmonizerSeconds()
         harmonizer.process (input + spanStart, left + spanStart, right + spanStart, numSamples - spanStart, settings);
+        harmonizerSec += std::chrono::duration<double> (std::chrono::steady_clock::now() - started).count();
+    }
 }
 
 void Engine::updateHarmonizerFrame (const Settings& s) noexcept

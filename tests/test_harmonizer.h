@@ -1116,3 +1116,38 @@ void harmonizerGlideAttack()
         check (n == 0, "%lld allocations in setFrame/process with glides and attacks", n);
     }
 }
+
+//==============================================================================
+// 2.2: the engine counts the time it spends in the harmonizer (the performance view's CPU figures):
+// only while the harmonizer plays, and from zero again after prepare().
+void harmonizerTimeCounted()
+{
+    const double fs = 48000.0;
+    Synth synth (fs, 41);
+    const Signal sig = synth.render ({ tone (69, 0.6, -20.0, 0.0) }, Timbre());
+
+    for (const bool audio : { false, true })
+    {
+        vm::Engine engine;
+        engine.prepare (fs);
+        vm::Settings s;
+        s.audioHarmony = audio;
+        s.triad = true;
+        vm::MidiEventList events;
+        events.reserve (4096);
+        std::vector<float> left (256), right (256);
+        for (size_t pos = 0; pos + 256 <= sig.samples.size(); pos += 256)
+        {
+            events.clear();
+            engine.process (sig.samples.data() + pos, 256, s, events, left.data(), right.data());
+        }
+        const double seconds = engine.harmonizerSeconds();
+        if (audio)
+            check (seconds > 0.0 && seconds < 0.6, "harmonizer on: %.6f s counted for 0.6 s of audio", seconds);
+        else
+            check (seconds <= 0.0, "harmonizer off: %.6f s counted", seconds);
+
+        engine.prepare (fs);
+        check (engine.harmonizerSeconds() <= 0.0, "prepare() does not start the count again");
+    }
+}

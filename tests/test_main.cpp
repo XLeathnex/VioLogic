@@ -1216,6 +1216,7 @@ const TestCase kTests[] = {
     { "chord stage random", chordStageRandom },
     { "chord engine", chordEngine },
     { "harmonizer: chord glide and attack", harmonizerGlideAttack },
+    { "harmonizer time counted (2.2)", harmonizerTimeCounted },
     // 2.1: the camera's bow cue and the calibration's telemetry in the engine
     { "bow cue", bowCue },
     { "engine telemetry", engineTelemetry },

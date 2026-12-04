@@ -526,22 +526,26 @@ MainComponent::MainComponent (const Options& o) : options (o)
                         "Dur-, Moll- oder 7er-Akkorde, sodass kein Ton schief klingt."),
                      U ("Chromatisch (Starr): Verschiebt die Akkord-Intervalle immer um exakt dieselben Halbtonschritte "
                         "(z. B. f\xc3\xbcr parallele Powerchords oder experimentelle Effekte au\xc3\x9f" "erhalb der Tonart).") });
-    // 2.1: with Externe Chords the slot holds the four chord modes instead
+    // 2.1: with Externe Chords the slot holds the four chord modes instead (2.2: each with its use)
     addDescribedItem (chordModeBox, 1, "Pentatonik", "Nur Pentatonik",
-                      U ("Stimmen nur auf der zum Akkord passenden Pentatonik \xe2\x80\x93 offen, ohne Reibungst\xc3\xb6ne."));
+                      U ("Nur die f\xc3\xbcnf T\xc3\xb6ne der zum Akkord passenden Pentatonik: offen, ohne Reibung. F\xc3\xbcr Improvisation und schnelle L\xc3\xa4ufe."));
     addDescribedItem (chordModeBox, 2, "Diatonisch", U ("T\xc3\xb6ne der Tonart halten (Diatonisch)"),
-                      U ("Die Stimmen bleiben in der Skala des aktuellen Akkords."));
+                      U ("Die Stimmen bleiben in der Skala des aktuellen Akkords (\xc3\xbc" "ber Dm7 z. B. D-Dorisch). F\xc3\xbcr Melodien in der Tonart."));
     addDescribedItem (chordModeBox, 3, "Hybrid A", U ("Hybrid A \xe2\x80\x93 beim Tonanfang"),
-                      U ("Akkordton gespielt: Stimmen auf Akkordt\xc3\xb6nen, sonst in der Skala. Ohne Verz\xc3\xb6gerung, kein Umspringen im Ton."));
+                      U ("Akkordton gespielt: Stimmen auf Akkordt\xc3\xb6nen, sonst in der Skala. Entscheidet beim Tonanfang, kein Umspringen."));
     addDescribedItem (chordModeBox, 4, "Hybrid B", U ("Hybrid B \xe2\x80\x93 Halteton rastet ein"),
-                      U ("Wie A; ein gehaltener Nicht-Akkordton l\xc3\xa4sst die Stimmen nach etwa einer Drittelsekunde auf Akkordt\xc3\xb6ne springen."));
-    setupBox (chordModeBox, U ("Legt fest, welchen T\xc3\xb6nen die Stimmen folgen: \xe2\x80\x9aNur Pentatonik\xe2\x80\x98 filtert auf pentatonische Intervalle, "
-                               "\xe2\x80\x9aT\xc3\xb6ne der Tonart halten\xe2\x80\x98 bleibt strikt diatonisch in der Skala, und \xe2\x80\x9aHybrid\xe2\x80\x98 verbindet "
-                               "Akkord-Zielt\xc3\xb6ne mit flie\xc3\x9f" "enden Skalen-Durchg\xc3\xa4ngen.\n\n"
+                      U ("Wie A; ein gehaltener Nicht-Akkordton springt nach etwa einer Drittelsekunde auf Akkordt\xc3\xb6ne. F\xc3\xbcr lange T\xc3\xb6ne."));
+    setupBox (chordModeBox, U ("Legt fest, welchen T\xc3\xb6nen die Harmoniestimmen \xc3\xbc" "ber den Akkorden des Keyboards folgen.\n\n"
+                               "Nur Pentatonik: nur die f\xc3\xbcnf T\xc3\xb6ne der zum Akkord passenden Pentatonik \xe2\x80\x93 offen und ohne "
+                               "Reibungst\xc3\xb6ne. Gut f\xc3\xbcr Improvisation, schnelle L\xc3\xa4ufe und wenn nichts schief klingen darf.\n\n"
+                               "T\xc3\xb6ne der Tonart halten (Diatonisch): die Stimmen bleiben streng in der Skala des aktuellen Akkords "
+                               "(\xc3\xbc" "ber Dm7 z. B. D-Dorisch) und gehen mit jeder Melodienote mit. Gut f\xc3\xbcr ruhige Melodien und Satzklang.\n\n"
                                "Hybrid A \xe2\x80\x93 beim Tonanfang: Ist der gespielte Ton ein Akkordton, nehmen die Stimmen Akkordt\xc3\xb6ne; sonst laufen sie in der "
-                               "Skala des Akkords mit. Entschieden wird beim Tonanfang \xe2\x80\x93 ohne Verz\xc3\xb6gerung und ohne Umspringen im Ton.\n\n"
+                               "Skala des Akkords mit. Entschieden wird beim Tonanfang \xe2\x80\x93 ohne Verz\xc3\xb6gerung und ohne Umspringen im Ton. "
+                               "Gut f\xc3\xbcr die meisten St\xc3\xbc" "cke.\n\n"
                                "Hybrid B \xe2\x80\x93 Halteton rastet ein: wie Hybrid A; h\xc3\xa4ltst du einen Nicht-Akkordton l\xc3\xa4nger (etwa eine Drittelsekunde), "
-                               "springen die Stimmen danach auf die Akkordt\xc3\xb6ne. Schnelle Durchgangst\xc3\xb6ne bleiben in der Skala."));
+                               "springen die Stimmen danach auf die Akkordt\xc3\xb6ne. Schnelle Durchgangst\xc3\xb6ne bleiben in der Skala. Gut f\xc3\xbcr "
+                               "lange Halte- und Schlusst\xc3\xb6ne."));
     harmonyModeSlot.set (harmonyModeRow, chordModeBox);
     addAndMakeVisible (harmonyModeSlot);
     addItem (harmonyModeName, harmonyModeSlot);
@@ -714,6 +718,8 @@ MainComponent::MainComponent (const Options& o) : options (o)
             if (safeThis->options.showMenuAtStart == 2) safeThis->voicingBox.showPopup();
         });
     }
+
+    setupPerformance();   // 2.2: after every other child, so it lies over them
 
     startTimerHz (kTimerHz);
 
@@ -1205,6 +1211,8 @@ void MainComponent::remoteControl (int paramIndex, bool isNote, int value)
         stepProfile (-1);
     else if (param.id == "panic")
         allNotesOff();
+    else if (param.id == "performanceView")   // 2.2
+        showPerformance (! performance.isVisible());
 }
 
 // 2.2: the state the MIDI status feedback sends for a bound parameter: its value, whatever
@@ -1224,7 +1232,8 @@ std::optional<double> MainComponent::feedbackState (int paramIndex) const
         return cameraSettings.nodAction != CameraSettings::actionNone ? 1.0 : 0.0;
     if (param.id == "gestureShake")
         return cameraSettings.shakeAction != CameraSettings::actionNone ? 1.0 : 0.0;
-    // "performanceView": its on/off state is reported here by the performance view (2.2)
+    if (param.id == "performanceView")
+        return performance.isVisible() ? 1.0 : 0.0;
 
     return std::nullopt;
 }
@@ -1246,6 +1255,11 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
         if (cameraPanel != nullptr && cameraPanel->isDocked() && cameraPanel->isPicking())
         {
             cameraPanel->cancelPipette();
+            return true;
+        }
+        if (performance.isVisible())   // 2.2: then the performance view
+        {
+            showPerformance (false);
             return true;
         }
         if (plan.fullscreen)
@@ -3003,6 +3017,30 @@ AudioHost::Meters MainComponent::demoMeters()
     m.levelMaxDb = m.levelDb + 1.0f;
     m.midiMessages = ++demoMessages;
 
+    // 2.2: what the timeline shows besides: the audio harmonizer's voices, a second string, an
+    // outlier the jump guard keeps back and the glissando lock on the slide (after the harmony)
+    const auto extras = [&]
+    {
+        if (e.doubleString && (index == 3 || index == 8))
+        {
+            m.note2 = step.note - 12;
+            m.pitch2 = (float) (pitch - 12.0);
+        }
+        if (e.jumpGuard && ! e.doubleString && index == 6 && t < 0.15)
+        {
+            m.pitch = (float) (step.note + 12) + 0.1f;
+            m.note = steps[5].note;
+            m.outputPitch = (float) m.note;
+            m.jumpBlocked = true;
+        }
+        if (e.glissLock && step.slide && t < 0.22)
+            m.glissHeld = true;
+        if (e.audioHarmony && e.triad)
+            for (int i = 0; i < m.triadCount && m.audioVoiceCount < vm::scale::kMaxVoices; ++i)
+                if (m.triad[i] != m.note)
+                    m.audioVoice[m.audioVoiceCount++] = (float) m.triad[i] + (float) (pitch - std::round (pitch)) * 0.3f;
+    };
+
     const bool sharedChannel = ! e.mpe && e.triadChannel == e.midiChannel;
     if (e.harmonySource == vm::HarmonySource::ExternalChords)
     {
@@ -3028,6 +3066,7 @@ AudioHost::Meters MainComponent::demoMeters()
             for (int i = 0; i < voices.count; ++i)
                 m.triad[i] = voices.notes[i];
         }
+        extras();   // 2.2
         return m;
     }
 
@@ -3039,6 +3078,7 @@ AudioHost::Meters MainComponent::demoMeters()
         for (int i = 0; i < chord.count; ++i)
             m.triad[i] = chord.notes[i];
     }
+    extras();   // 2.2
     return m;
 }
 
@@ -3076,14 +3116,26 @@ void MainComponent::timerCallback()
     for (int i = 0; i < vm::scale::kMaxVoices; ++i)
         f.triad[i] = m.triad[i];
 
-    showChord (m, f);
+    // 2.2: the timeline's fields and the chord the sounding notes form
+    f.note2 = f.active ? m.note2 : -1;
+    f.pitch2 = m.pitch2;
+    f.audioVoiceCount = e.enabled && e.audioHarmony ? juce::jlimit (0, vm::scale::kMaxVoices, m.audioVoiceCount) : 0;
+    for (int i = 0; i < f.audioVoiceCount; ++i)
+        f.audioVoice[i] = m.audioVoice[i];
+    f.jumpBlocked = e.enabled && m.jumpBlocked;
+    f.glissHeld = e.enabled && m.glissHeld;
+    f.keyTonic = m.keyTonic;
 
+    showChord (m, f);
     // 2.2: minimised or hidden, the main window draws nothing; the meters were still taken above,
     // so peaks, clip and silence counters stay right. Other windows (camera, harmonizer) go on.
     const bool mainShown = isShowing();
     ++uiTicks;
     if (mainShown)
+    {
         display.push (f, e.a4Hz, e.gateDb, e.gateOffDb);
+        updatePerformance (m, f);   // 2.2
+    }
 
     // 2.1: Chord Freeze, whatever switched it, and the bow tab's counters
     const bool frozen = e.enabled && e.triad && e.freezeHarmony;
@@ -3304,6 +3356,9 @@ void MainComponent::resized()
     }
     layoutDock();
 
+    // 2.2: the performance view covers the display and the columns (not a docked camera panel)
+    performance.setBounds (area);
+
     auto band = area.removeFromBottom (plan.paged ? layout::kPagedColumnsBand : kColumnsBand);
     displayBottom = area.getBottom();
     layoutDisplay (area);
@@ -3319,6 +3374,8 @@ void MainComponent::layoutHeader (juce::Rectangle<int> header)
     headerRow.removeFromLeft (kBrandWidth + 16);   // the emblem and the word mark, painted
     fullscreenButton.setBounds (headerRow.removeFromRight (kFullscreenButtonSize));
     headerRow.removeFromRight (8);
+    performanceButton.setBounds (headerRow.removeFromRight (kFullscreenButtonSize));   // 2.2
+    headerRow.removeFromRight (8);                                                     // 2.2
     cameraButton.setBounds (headerRow.removeFromRight (108));
     headerRow.removeFromRight (8);
     audioButton.setBounds (headerRow.removeFromRight (176));
@@ -3565,4 +3622,148 @@ AppSettings MainComponent::forDisk() const
 float MainComponent::diskDeadZone() const
 {
     return draftSaved.has_value() ? draftSavedDeadZone : cameraSettings.pad.deadZone;
+}
+
+//==============================================================================
+// 2.2: the performance view
+
+void MainComponent::setupPerformance()
+{
+    performanceButton.setIcon (IconButton::Icon::performance);
+    performanceButton.setTooltip (U ("Performance-Ansicht f\xc3\xbcr die B\xc3\xbchne: Ton, Akkord und externer Akkord gro\xc3\x9f, die wichtigen Schalter, "
+                                     "CPU-Last und Latenz auf einen Blick. Noch ein Klick oder ESC f\xc3\xbchrt zur\xc3\xbc" "ck."));
+    performanceButton.setWantsKeyboardFocus (false);
+    performanceButton.onClick = [this] { showPerformance (! performance.isVisible()); };
+    setSwitchStyle (performanceButton, SwitchStyle::latch);
+    addAndMakeVisible (performanceButton);
+
+    // Every switch takes the path of the MIDI control (remoteControl): the same settings, the same
+    // controls and windows updated, the same status sent out. Its state is read from the settings.
+    const auto toggle = [this] (const char* id)
+    {
+        return [this, id]
+        {
+            remoteControl (params::indexOf (id), true, 127);
+            performance.refreshSwitches();
+        };
+    };
+    const auto state = [this] (const char* id)
+    {
+        return [this, id]
+        {
+            const int index = params::indexOf (id);
+            return index >= 0 && params::all()[(size_t) index].get (settings) >= 0.5;
+        };
+    };
+    const auto& e = settings.engine;
+
+    std::vector<PerformanceView::Switch> list;
+    list.push_back ({ "Erkennung", U ("Hauptschalter der Tonh\xc3\xb6henerkennung und damit der MIDI-Hauptstimme. Aus beendet sofort alle Noten: "
+                                     "Hauptstimme, MIDI-Harmonien und Audio-Harmonizer (wie die Leertaste)."),
+                      state ("enabled"), toggle ("enabled"), nullptr });
+    list.push_back ({ "MIDI-Harmonien", U ("Die Harmoniestimmen auf dem Harmonie-Kanal (Harmonie an/aus). Der Audio-Harmonizer spielt dieselben "
+                                          "Stimmen: aus schaltet auch seine Stimmen ab, die Geige selbst klingt weiter."),
+                      state ("triad"), toggle ("triad"), nullptr });
+    list.push_back ({ "Audio-Harmonizer", U ("Spielt die Harmoniestimmen mit dem eigenen Klang der Geige \xc3\xbc" "ber den Audio-Ausgang."),
+                      state ("audioHarmony"), toggle ("audioHarmony"), nullptr });
+    list.push_back ({ "Grundton in Harmonien", U ("Ob der unver\xc3\xa4nderte Ton (0 Halbt\xc3\xb6ne) in den Harmonien mitklingt: auf dem Harmonie-Kanal "
+                                                 "und im Audio-Harmonizer. Aus: nur die echten Intervalle."),
+                      state ("rootInHarmony"), toggle ("rootInHarmony"), nullptr });
+    list.push_back ({ "Glissando-Sperre", U ("Gleitest du ohne neuen Bogenstrich, bleibt die Harmonie (MIDI und Audio) auf der zuletzt angestrichenen "
+                                            "Note. Ein sauberer Griffwechsel nimmt sie sofort mit, Vibrato bleibt."),
+                      state ("glissLock"), toggle ("glissLock"), nullptr });
+    list.push_back ({ "Harmonie halten", U ("Friert die Harmonie ein (Freeze): die Stimmen klingen weiter, w\xc3\xa4hrend du dar\xc3\xbc" "ber spielst."),
+                      state ("freezeHarmony"), toggle ("freezeHarmony"), [&e] { return e.enabled && e.triad; } });
+    list.push_back ({ "Double-String (Beta)", U ("Erkennt zwei gleichzeitig gestrichene Saiten (Doppelgriffe). Der Sprungschutz ist dann aus, "
+                                                "als Harmonien gehen nur Oktaven."),
+                      state ("doubleString"), toggle ("doubleString"), nullptr });
+    list.push_back ({ "Kopfgesten", U ("Kopfnicken und Kopfsch\xc3\xbctteln der Kamera-Steuerung an oder aus (beide zusammen; einzeln im Kamera-Fenster)."),
+                      [this] { return gestureOn (true) || gestureOn (false); },
+                      [this]
+                      {
+                          // both end in the same state: on if neither was, off if one or both were
+                          const bool any = gestureOn (true) || gestureOn (false);
+                          if (gestureOn (true) == any)
+                              remoteControl (params::indexOf ("gestureNod"), true, 127);
+                          if (gestureOn (false) == any)
+                              remoteControl (params::indexOf ("gestureShake"), true, 127);
+                          performance.refreshSwitches();
+                      },
+                      nullptr });
+    list.push_back ({ "Alle Noten aus", panicButton.getTooltip(), nullptr, toggle ("panic"), nullptr });
+    performance.setSwitches (std::move (list));
+    performance.onClose = [this] { showPerformance (false); };
+    addChildComponent (performance);
+
+    if (juce::JUCEApplicationBase::getCommandLineParameterArray().contains ("--show-performance"))
+    {
+        juce::Component::SafePointer<MainComponent> safeThis (this);
+        juce::Timer::callAfterDelay (600, [safeThis] { if (safeThis != nullptr) safeThis->showPerformance (true); });
+    }
+}
+
+bool MainComponent::gestureOn (bool nod) const
+{
+    // a head gesture counts as on while it has something to do
+    return (nod ? cameraSettings.nodAction : cameraSettings.shakeAction) != CameraSettings::actionNone;
+}
+
+void MainComponent::showPerformance (bool show)
+{
+    performanceButton.setToggleState (show, juce::dontSendNotification);
+    if (show == performance.isVisible())
+        return;
+
+    performance.setVisible (show);
+    if (show)
+    {
+        performance.toFront (false);
+        if (splash != nullptr)
+            splash->toFront (false);
+        performanceTicks = 0;
+        performance.refreshSwitches();
+    }
+}
+
+void MainComponent::updatePerformance (const AudioHost::Meters& m, const LiveFrame& f)
+{
+    if (! performance.isVisible())
+        return;
+
+    // the chord keyboard's chord and how it is connected
+    const auto& e = settings.engine;
+    PerformanceView::ExternalChord external;
+    external.used = e.harmonySource == vm::HarmonySource::ExternalChords;
+    if (m.chordRoot >= 0)
+    {
+        vm::chord::Chord c;
+        c.root = (int8_t) m.chordRoot;
+        c.quality = (vm::chord::Quality) m.chordQuality;
+        c.bass = (int8_t) m.chordBass;
+        external.symbol = juce::String::fromUTF8 (vm::chord::symbol (c, vm::chord::usesFlats (m.keyTonic)).c_str());
+    }
+    if (external.used)
+    {
+        const bool noInput = settings.chordInputName.isEmpty();
+        external.problem = ! options.demo && (noInput || ! chordInput.isInputOpen());
+        external.state = options.demo ? U ("Demo-Akkorde")
+                       : noInput      ? U ("Kein MIDI-Eingang gew\xc3\xa4hlt")
+                       : external.problem ? U ("MIDI-Eingang getrennt: ") + settings.chordInputName
+                                          : U ("MIDI-Eingang: ") + settings.chordInputName;
+    }
+    performance.update (f, e, external);
+
+    // the figures ten times a second
+    if (performanceTicks++ % 3 != 0)
+        return;
+    PerformanceView::Driver driver;
+    if (auto* device = deviceManager.getCurrentAudioDevice(); device != nullptr && device->isPlaying() && ! options.demo)
+    {
+        driver.running = true;
+        driver.sampleRate = device->getCurrentSampleRate();
+        driver.inputLatency = device->getInputLatencyInSamples();
+        driver.outputLatency = device->getOutputLatencyInSamples();
+        driver.xruns = device->getXRunCount();
+    }
+    performance.measure (host.takeLoad(), driver, cameraSettings.enabled);
 }

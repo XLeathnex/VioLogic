@@ -30,9 +30,28 @@ struct LiveFrame
     // 2.1
     float levelMinDb = -120.0f, levelMaxDb = -120.0f;   ///< lowest / highest level since the previous frame
     char  chord[24] = {};      ///< chord symbol (UTF-8, chord::symbol), empty = none
+
+    // 2.2: the timeline (a piano roll) and the chord the sounding notes form
+    int   note2 = -1;          ///< the second note sent (double-string beta), -1 if none
+    float pitch2 = 0.0f;       ///< its detected pitch
+    int   audioVoiceCount = 0; ///< voices the audio harmonizer plays
+    float audioVoice[vm::scale::kMaxVoices] = {};   ///< their pitches, fractional MIDI notes
+    bool  jumpBlocked = false; ///< the jump guard held a leap back ("Sprung")
+    bool  glissHeld = false;   ///< the glissando lock kept the harmony ("Gliss")
+    int   keyTonic = 0;        ///< the key context, for naming the chord
 };
 
 juce::String noteName (int midiNote);
+
+/** 2.2: the notes that sound now, lowest first, each once: the main note(s), the notes of the
+    harmony channel and the audio harmonizer's voices (rounded). */
+std::vector<int> soundingNotes (const LiveFrame&);
+
+/** 2.2: the chord these notes form, as a symbol ("Dm7", "G/B"); empty if they form none. */
+juce::String chordName (const std::vector<int>& notes, int keyTonic);
+
+/** 2.2: "D4 · F4 · A4" */
+juce::String noteList (const std::vector<int>& notes);
 
 //==============================================================================
 /** Buttons side by side as one segmented control. Each segment is as wide as
@@ -128,6 +147,9 @@ private:
     void paintTimeGrid (juce::Graphics&, const Layout&);
     void paintPitch (juce::Graphics&, const Layout&);
     void paintVoices (juce::Graphics&, const Layout&);
+    void paintMainNotes (juce::Graphics&, const Layout&);   // 2.2: silver bars with the note's name
+    void paintGhosts (juce::Graphics&, const Layout&);      // 2.2: what the jump guard or the glissando lock held back
+    void paintChord (juce::Graphics&, juce::Rectangle<float> free, const LiveFrame&);   // 2.2: right of the note
     void paintLevel (juce::Graphics&, const Layout&);
     void paintWatermark (juce::Graphics&, juce::Rectangle<float>);
 
@@ -160,7 +182,7 @@ private:
 class IconButton final : public juce::Button
 {
 public:
-    enum class Icon { enterFullscreen, exitFullscreen };
+    enum class Icon { enterFullscreen, exitFullscreen, performance /* 2.2: a gauge */ };
 
     explicit IconButton (const juce::String& name = {});
     void setIcon (Icon);
