@@ -211,7 +211,6 @@ private:
     void  trackSlide (float pitch, bool restart) noexcept;
     void  fillAudioMeter (bool audio) noexcept;
     void  crossfadeModes (const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept;
-    void  octaveClipMeter (const float* input, const float* left, const float* right, int numSamples, const Settings& s) noexcept;
     int   audioRoot = -1;
     int   audioCount = 0;
     int   audioNotes[scale::kMaxVoices] = {};
@@ -227,7 +226,6 @@ private:
     std::vector<float> fadeL, fadeR;
     int  modeFadePos = 0, modeFadeLen = 0;   // modeFadePos < modeFadeLen: a crossfade runs
     bool fadeFromOctaves = false;            // the outgoing processor: OctaveShifter (else Harmonizer)
-    int  octaveClipHold = 0;                 // 2.2: the clip LED in double-string mode, in samples
 
     // 2.2: the MIDI outputs (Settings::midiMain "MIDI-Hauptstimme", midiHarmony "MIDI-Harmonien").
     // At the end of process() (and shutdown()) the events of a switched-off output are dropped:

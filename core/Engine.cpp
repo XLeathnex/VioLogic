@@ -30,8 +30,6 @@ namespace
     constexpr float  kVibratoSemis = 0.6f;       // glissando lock: the coupled vibrato moves the voices at most this far,
     constexpr double kVibratoRampMs = 60.0;      // ... and comes and goes over this (a rest found, a slide again)
     constexpr double kModeFadeMs = 20.0;         // double-string mode switched mid-note: crossfade of the two processors
-    constexpr double kClipHoldSec = 0.3;         // the clip LED in double-string mode (as Harmonizer)
-    constexpr float  kClipLevel = 0.999f;
 
 
     inline double noteToHz (double note, double a4) noexcept
@@ -103,7 +101,6 @@ void Engine::prepare (double sampleRate)
     fadeL.assign (512, 0.0f);   // 2.2: the double-string mode crossfade
     fadeR.assign (512, 0.0f);
     modeFadePos = modeFadeLen = 0;
-    octaveClipHold = 0;
     midiOutputsReset();   // 2.2
     hopEvents.clear();
     hopEvents.reserve (64);
@@ -219,10 +216,7 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
         // 2.2: only the incoming processor starts from silence; while the audio harmony stays on, the
         // outgoing one plays on and is crossfaded out (a toggle mid-note must not click)
         if (octaveAudio)
-        {
             octaves.reset();
-            octaveClipHold = 0;
-        }
         else
         {
             harmonizer.reset();
@@ -267,7 +261,6 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
                 const auto started = std::chrono::steady_clock::now();   // 2.2: harmonizerSeconds(), the OctaveShifter too
                 octaves.process (input + spanStart, left + spanStart, right + spanStart, i + 1 - spanStart, settings);
                 spanStart = i + 1;
-                currentMeter.harmonyClip = octaves.clipping();
                 octaves.setState (DoubleString::octaveShifts (settings), DoubleString::rootVoice (settings),
                                   stage.isSounding() && (tracker.isActive() || currentMeter.levelDb >= settings.gateOffDb),
                                   tracker.isActive() ? tracker.trackedPitch() : (float) std::max (stage.note(), 0),
@@ -308,7 +301,7 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
     if (! octaveAudio)   // 2.2: the double-string path fills its own voices in analyseHop
         fillAudioMeter (audio);
     else
-        octaveClipMeter (input, left, right, numSamples, settings);   // 2.2
+        currentMeter.harmonyClip = octaves.clipping();   // 2.2: trimmed input or output at full scale, held 300 ms
 
     filterMidiOutputs (settings, midiFrom, out);   // 2.2: MIDI-Hauptstimme / MIDI-Harmonien
 }
@@ -336,25 +329,6 @@ void Engine::crossfadeModes (const float* input, float* left, float* right, int 
         modeFadePos += n;
         start += n;
     }
-}
-
-// 2.2: the clip LED in double-string mode, as Harmonizer::clipping(): the trimmed input or the
-// output reached full scale within the last ~300 ms
-void Engine::octaveClipMeter (const float* input, const float* left, const float* right, int numSamples,
-                              const Settings& s) noexcept
-{
-    const float trim = (float) std::pow (10.0, (double) std::min (std::max (s.harmonyTrimDb, -24.0f), 12.0f) / 20.0);
-    float peakIn = 0.0f, peakOut = 0.0f;
-    for (int i = 0; i < numSamples; ++i)
-    {
-        peakIn = std::max (peakIn, std::abs (input[i]));
-        peakOut = std::max (peakOut, std::max (std::abs (left[i]), std::abs (right[i])));
-    }
-    if (peakIn * trim >= kClipLevel || peakOut >= kClipLevel)
-        octaveClipHold = (int) (kClipHoldSec * fsIn);
-    else
-        octaveClipHold = std::max (0, octaveClipHold - numSamples);
-    currentMeter.harmonyClip = octaveClipHold > 0;
 }
 
 // 2.2: the clip LED and the voices of the audio harmonizer, for the display (0 while it is off)
