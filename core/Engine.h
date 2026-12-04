@@ -201,22 +201,30 @@ private:
     OctaveShifter octaves;           // the audio voices in that mode: whole octaves of everything played
     bool octaveOn = false;
 
-    // 2.2: the notes the audio voices aim at. They follow the tracked note (and so the jump guard),
-    // change at once on a new attack or a step, after kRetargetMs otherwise (flutter), and stay
-    // during a slide with Settings::glissLock. The slide detector is local (see trackSlide).
+    // 2.2: the notes the audio voices aim at: the stage's chord, taken at once (it holds through the
+    // jump guard and, with Settings::glissLock, through a slide: OutputStage::harmonyHeld(), the one
+    // hold decision for MIDI and audio). trackSlide only finds where the pitch rests (vibrato).
     void  audioAnchorReset() noexcept;
     void  trackSlide (float pitch, bool restart) noexcept;
     void  fillAudioMeter (bool audio) noexcept;
+    void  crossfadeModes (const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept;
+    void  octaveClipMeter (const float* input, const float* left, const float* right, int numSamples, const Settings& s) noexcept;
     int   audioRoot = -1;
     int   audioCount = 0;
     int   audioNotes[scale::kMaxVoices] = {};
-    int   pendingRoot = -1, pendingHops = 0;
     unsigned audioAttacks = 0;
     float lastTracked = 0.0f;
     float slideFast = 0.0f, slideCentre = 0.0f, plateauPitch = 0.0f, stillRef = 0.0f;
     int   movingHops = 0, stillHops = 0;
     bool  sliding = false, glissLocked = false;
     float lockBend = 0.0f;
+    float vibWeight = 0.0f;                  // 2.2: share of the coupled vibrato while locked (0 while sliding)
+    // 2.2: switching double-string mode while the audio harmony sounds: the outgoing processor plays
+    // on for a short crossfade (no click); its output goes through these buffers (allocated in prepare)
+    std::vector<float> fadeL, fadeR;
+    int  modeFadePos = 0, modeFadeLen = 0;   // modeFadePos < modeFadeLen: a crossfade runs
+    bool fadeFromOctaves = false;            // the outgoing processor: OctaveShifter (else Harmonizer)
+    int  octaveClipHold = 0;                 // 2.2: the clip LED in double-string mode, in samples
 
     // configuration cache
     bool   configured = false;
