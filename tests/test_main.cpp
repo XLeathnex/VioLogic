@@ -1307,6 +1307,8 @@ const TestCase kTests[] = {
     { "double string: octave voices", doubleStringOctaveVoices },
     { "double string: off and switching", doubleStringOffAndSwitching },
     { "double string: real time", doubleStringRealtime },
+    { "double string: second note through the stage, nothing stale", doubleStringThroughStage },   // 2.2 fix
+    { "double string: octave limiter, clip LED, freeze", octaveShifterLimiterFreeze },                // 2.2 fix
     { "octave shifter", octaveShifter },
     // 2.2: audio harmonizer
     { "harmonizer 2.2: level, tone per voice, root, freeze, limiter", harmonizer22 },

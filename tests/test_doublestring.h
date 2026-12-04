@@ -352,3 +352,163 @@ void octaveShifter()
         check (jump < 2.5 * maxSlope + 0.01, "shift %+d: a click (step %.4f)", vm::OctaveShifter::kShiftSemis[v], jump);
     }
 }
+
+//==============================================================================
+// 2.2 fix round: the second note goes through the output stage (R10), nothing stale after switching.
+
+/** Note-ons on a channel (0-based) from `from` seconds on. */
+inline std::set<int> dsStarted (const DsRun& r, double sampleRate, int channel, double from = 0.0)
+{
+    std::set<int> on;
+    for (const TimedEvent& te : r.events)
+        if ((double) te.sample / sampleRate >= from && (te.event.bytes[0] & 0x0F) == channel
+            && (te.event.bytes[0] & 0xF0) == 0x90 && te.event.bytes[2] > 0)
+            on.insert (te.event.bytes[1]);
+    return on;
+}
+
+/** Signal of segments: (start, length, notes). */
+struct DsSeg { double start, length; std::vector<double> notes; };
+inline Signal dsSegments (std::initializer_list<DsSeg> segs, double total)
+{
+    Signal sig;
+    sig.sampleRate = 48000.0;
+    sig.samples.assign ((size_t) (total * sig.sampleRate), 0.0f);
+    sig.truePitch.assign (sig.samples.size(), -1.0f);
+    for (const auto& seg : segs)
+    {
+        const Signal part = seg.notes.size() == 1 ? dsSignal ({ seg.notes[0] }, seg.length) : dsSignal ({ seg.notes[0], seg.notes[1] }, seg.length);
+        const size_t at = (size_t) ((seg.start - 0.1) * sig.sampleRate);
+        for (size_t i = 0; i < part.samples.size() && at + i < sig.samples.size(); ++i)
+            sig.samples[at + i] += part.samples[i];
+    }
+    return sig;
+}
+
+void doubleStringThroughStage()
+{
+    const double fs = 48000.0;
+    vm::Settings s = dsSettings();
+    s.triad = true;
+    s.voicing = 9;   // octave below and above
+
+    // E4 alone, then A3 + E4: E4 must come as the second note also after the mode or the master
+    // switch was off while E4 sounded (the second note once kept a stale copy of the stage's notes).
+    const Signal sig = dsSegments ({ { 0.1, 1.0, { 64.0 } }, { 1.6, 1.5, { 57.0, 64.0 } } }, 3.4);
+    const auto count64 = [] (const DsRun& r) {
+        int n = 0;
+        for (size_t i = 0; i < r.time.size(); ++i)
+            n += r.time[i] >= 1.9 && r.time[i] <= 3.1 && r.note2[i] == 64 ? 1 : 0;
+        return n;
+    };
+    const DsRun ref = dsRun (sig, s);
+    const DsRun mode = dsRun (sig, s, [] (double t, vm::Settings& x) { x.doubleString = ! (t > 0.6 && t < 1.4); });
+    const DsRun master = dsRun (sig, s, [] (double t, vm::Settings& x) { x.enabled = ! (t > 0.6 && t < 1.4); });
+    const DsRun mpe = dsRun (sig, s, [] (double t, vm::Settings& x) { x.mpe = t < 1.3; });
+    info ("E4 as the second note: %d blocks, after mode off/on %d, after master off/on %d, after MPE %d",
+          count64 (ref), count64 (mode), count64 (master), count64 (mpe));
+    check (count64 (ref) > 150, "reference: E4 as the second note in only %d blocks", count64 (ref));
+    check (count64 (mode) >= count64 (ref) - 10, "after mode off/on: E4 in %d blocks", count64 (mode));
+    check (count64 (master) >= count64 (ref) - 10, "after master off/on: E4 in %d blocks", count64 (master));
+    check (count64 (mpe) >= count64 (ref) - 10, "after MPE: E4 in %d blocks", count64 (mpe));
+    check (ref.unbalanced + mode.unbalanced + master.unbalanced + mpe.unbalanced == 0, "unbalanced note-on/off");
+
+    // The meter shows the second note's octave voices with the main note's.
+    {
+        const Signal ds = dsSignal ({ 55.0, 62.0 });
+        vm::Engine engine;
+        engine.prepare (fs);
+        vm::MidiEventList out;
+        out.reserve (4096);
+        std::set<int> triad;
+        for (size_t pos = 0; pos + 256 <= ds.samples.size(); pos += 256)
+        {
+            out.clear();
+            engine.process (ds.samples.data() + pos, 256, s, out, nullptr, nullptr);
+            if (std::abs ((double) pos / fs - 1.0) < 0.003)
+                for (int i = 0; i < engine.meter().triadCount; ++i)
+                    triad.insert (engine.meter().triad[i]);
+        }
+        check (triad == std::set<int> { 43, 50, 67, 74 }, "meter triad %s, expected 43 50 67 74",
+               toString (std::vector<int> (triad.begin(), triad.end())).c_str());
+    }
+
+    // "Nur Toene der Tonart", C major: A3 + F#4 sends no F#4 and no octave of it.
+    {
+        vm::Settings k = s;
+        k.keyFilter = true;
+        k.keyRoot = 0;
+        k.scaleMode = 0;
+        k.pentaSustain = false;
+        const DsRun r = dsRun (dsSignal ({ 57.0, 66.0 }), k);
+        const std::set<int> main = dsStarted (r, fs, 14), harmony = dsStarted (r, fs, 15);
+        check (main.count (66) == 0 && harmony.count (54) == 0 && harmony.count (78) == 0,
+               "key filter: F#4 or its octaves sent (main %s, harmony %s)",
+               toString (std::vector<int> (main.begin(), main.end())).c_str(), toString (std::vector<int> (harmony.begin(), harmony.end())).c_str());
+        const DsRun e = dsRun (dsSignal ({ 57.0, 64.0 }), k);
+        check (dsStarted (e, fs, 14).count (64) == 1, "key filter: E4 in the key is still sent");
+    }
+
+    // A double stop before the master or mode switch is not sent again when A4 plays after it.
+    {
+        const Signal x = dsSegments ({ { 0.2, 1.0, { 55.0, 62.0 } }, { 1.6, 1.9, { 69.0 } } }, 4.0);
+        for (int which = 0; which < 2; ++which)
+        {
+            const DsRun r = dsRun (x, s, [which] (double t, vm::Settings& v) {
+                (which == 0 ? v.enabled : v.doubleString) = ! (t >= 1.1 && t < 1.8); });
+            const std::set<int> late = dsStarted (r, fs, 14, 1.75);
+            check (late.count (55) == 0 && late.count (62) == 0, "%s off/on: the old double stop is sent again (%s)",
+                   which == 0 ? "master" : "mode", toString (std::vector<int> (late.begin(), late.end())).c_str());
+        }
+    }
+}
+
+void octaveShifterLimiterFreeze()
+{
+    const double fs = 48000.0;
+    std::vector<float> in ((size_t) (1.5 * fs)), left (in.size()), right (in.size());
+    for (size_t i = 0; i < in.size(); ++i)
+        in[i] = i < (size_t) fs ? (float) (0.9 * std::sin (2.0 * kPi * 220.0 * (double) i / fs)) : 0.0f;
+
+    // Root and all four octaves, +6 dB: the voices stay under full scale and the clip LED lights.
+    vm::Settings s;
+    s.dryKill = true;
+    s.stereoSpread = 0.0f;
+    s.harmonyGainDb = 6.0f;
+    vm::OctaveShifter shifter;
+    shifter.prepare (fs);
+    shifter.setState (15u, true, true, 57.0f);
+    float peak = 0.0f;
+    bool clipped = false;
+    for (size_t pos = 0; pos < (size_t) fs; pos += 64)
+    {
+        shifter.process (in.data() + pos, left.data() + pos, right.data() + pos, 64, s);
+        clipped = clipped || shifter.clipping();
+    }
+    for (size_t i = (size_t) (0.1 * fs); i < (size_t) fs; ++i)
+        peak = std::max (peak, std::max (std::abs (left[i]), std::abs (right[i])));
+    info ("octave shifter, root + 4 octaves at +6 dB: peak %.3f, clip LED %d", peak, (int) clipped);
+    check (peak <= 0.99f, "the limiter lets %.3f through", peak);
+    check (clipped, "no clip LED although the voices reached full scale");
+
+    // Freeze: the voices go on after the violin stops, without a click when it engages.
+    s.harmonyGainDb = -6.0f;
+    shifter.reset();
+    shifter.setState (4u, false, true, 57.0f);
+    double jump = 0.0;
+    for (size_t pos = 0; pos < in.size(); pos += 64)
+    {
+        const double t = (double) pos / fs;
+        s.freezeHarmony = t >= 0.5;
+        if (t >= 1.0)
+            shifter.setState (4u, false, false, 57.0f);
+        shifter.process (in.data() + pos, left.data() + pos, right.data() + pos, 64, s);
+    }
+    for (size_t i = (size_t) (0.45 * fs); i < (size_t) (0.7 * fs); ++i)
+        jump = std::max (jump, (double) std::abs (left[i] - left[i - 1]));
+    const double after = dsTone (left, (size_t) (1.2 * fs), fs, 440.0);
+    const double before = dsTone (std::vector<float> (left.begin(), left.begin() + (long) (0.45 * fs)), (size_t) (0.25 * fs), fs, 440.0);
+    info ("octave shifter freeze: 440 Hz %.3f before, %.3f after the violin stopped; largest step at the engage %.4f", before, after, jump);
+    check (after > 0.5 * before, "the frozen voice is gone (%.3f of %.3f)", after, before);
+    check (jump < 2.5 * 2.0 * kPi * 440.0 * before / fs + 0.01, "a click when the freeze engages (step %.4f)", jump);
+}

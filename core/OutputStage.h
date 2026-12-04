@@ -221,14 +221,17 @@
 //        ("Ton halten") for every filter (R1, R1c).
 //
 // R10 Second note (2.2 beta, doubleString, not with mpe). Before every
-//     process() call the Engine may hand over a second note the player sounds
-//     (setSecondNote; -1 = none). It sounds on midiChannel while a main note
+//     process() call the Engine hands over the second note the player sounds
+//     (setSecondNote with DoubleString::note2(); -1 = none). This is the only
+//     path a second note is sent on. It sounds on midiChannel while a main note
 //     sounds that is not held, if it is neither the main note nor the old one
 //     of a legato change, the key filter allows it and the solo track is not
-//     frozen. Its harmony (by R4h, so only octave voices) sounds on the
-//     harmony channel while the main note's harmony does, it is not frozen and
-//     the harmony has a channel of its own - without the notes the main note's
-//     harmony already has (never the same note twice on a channel). A note-on
+//     frozen, with the main note's velocity. Its harmony (by R4h, so only
+//     octave voices) sounds on the harmony channel while the main note's
+//     harmony does and the harmony has a channel of its own - without the
+//     notes the main note's harmony already has (never the same note twice on
+//     a channel). While the harmony is frozen its voices stay as they are (part
+//     of the frozen chord) until the freeze ends or releaseAll(). A note-on
 //     of the main tracks for a note the second note or its harmony has takes
 //     it over (off first, as R8d). Changes are made at the end of the hop:
 //     what goes ends on the channel it was started on, then what is new
@@ -312,7 +315,7 @@ public:
     }
     const GlissDetector& glissDetector() const noexcept { return gliss; }
 
-    /** R10 (2.2 beta): the second note the player sounds, -1 = none. Before process(). */
+    /** R10 (2.2 beta): the second note the player sounds, -1 = none; `vel` <= 0: the main note's. Before process(). */
     void setSecondNote (int note, int vel) noexcept      { secondWanted = note; secondWantedVel = vel; }
     /** R10: the second note sounding on the main channel, or -1. */
     int  secondNote() const noexcept                     { return second.note; }
