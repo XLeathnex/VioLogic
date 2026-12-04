@@ -338,6 +338,8 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
 
     hopEvents.clear();
     tracker.process (in, s, offset, hopEvents);
+    // 2.2: the glissando lock watches what the tracker plays (OutputStage R4g)
+    stage.setGlide (tracker.isActive() ? tracker.note() : -1, tracker.trackedPitch());
     stage.process (hopEvents.data(), (int) hopEvents.size(), levelDb, s, offset, out);
 
     currentMeter.levelDb = levelDb;
@@ -353,6 +355,7 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
     for (int i = 0; i < scale::kMaxVoices; ++i)
         currentMeter.triad[i] = i < stage.triadCount() ? stage.triadNote (i) : -1;
     currentMeter.frozenNote = stage.frozenNote();
+    currentMeter.glissHeld = stage.harmonyHeld();   // 2.2
     fillChordMeter();
 
     if (trace != nullptr || telemetry != nullptr)
@@ -406,6 +409,7 @@ void Engine::shutdown (MidiEventList& out)
     currentMeter.note = -1;
     currentMeter.triadCount = 0;
     currentMeter.frozenNote = -1;
+    currentMeter.glissHeld = false;   // 2.2
 }
 
 void Engine::silenceOutput (const Settings& s, int offset, MidiEventList& out)

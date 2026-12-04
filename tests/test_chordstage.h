@@ -280,6 +280,7 @@ void chordStage()
         t.start (in, 62, 100, 8192);
         c.hop (in);
         check (c.on (2) == "62 65 69", "%s: D over C (not a chord tone): D F A, found %s", c.rig.where().c_str(), c.on (2).c_str());
+        c.hops (40);   // 2.2: longer than 50 ms, so it rings on (R8g)
         in.clear();
         t.change (in, 60, 100, 8192);
         c.hop (in);

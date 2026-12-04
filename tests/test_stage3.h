@@ -18,6 +18,7 @@ inline StageRig s3Rig (const char* name, int releaseHops, int overlapHops)
     StageRig rig (name);
     rig.s.releaseMs = s3Ms (releaseHops);
     rig.s.overlapMs = s3Ms (overlapHops);
+    rig.stage.setShortNoteMs (0.0);   // 2.2: R8a-f for notes of any length (R8g: test_stage22.h)
     return rig;
 }
 
@@ -179,7 +180,7 @@ inline void ringOnRelease()
                 s3Out (rig, "fade steps on both channels, nothing else", s3Join ({ a, b }));
             else
                 s3Out (rig, "end on both channels, controllers and bends made up",
-                       s3Join ({ a, "-1:60", "c1:11=100", "b1=9000", b, "-2:60 -2:64 -2:67", "c2:11=" + std::to_string (s3Scaled (100, offset)), "b2=9000" }));
+                       s3Join ({ a, "-1:60", "c1:11=100", "b1=9000", b, "-2:60 -2:64 -2:67", "c2:11=" + std::to_string (s3Scaled (100, offset)) }));   // 2.2: no bend on 2
         }
         rig.soundingNow ("after", "");
         rig.hop();
@@ -211,6 +212,7 @@ inline void ringOnRelease()
     // --- mpe: the release fades on the note's own channel
     {
         StageRig rig = s2MpeRig ("release, mpe");
+        rig.stage.setShortNoteMs (0.0);   // 2.2: R8a-f for notes of any length
         rig.s.releaseMs = s3Ms (N);
         rig.hop();
         rig.hop ({ cc (1, 11, 80), noteOn (1, 60, 100) });
@@ -253,6 +255,7 @@ inline void ringOnOverlap()
     }
     {   // mpe: the old note fades on its own channel, the new one is untouched
         StageRig rig = s2MpeRig ("overlap, mpe");
+        rig.stage.setShortNoteMs (0.0);   // 2.2: R8a-f for notes of any length
         rig.s.overlapMs = s3Ms (N);
         rig.hop();
         rig.hop ({ cc (1, 11, 80), noteOn (1, 60, 90) });
@@ -425,6 +428,7 @@ inline void ringOnInterrupted()
     }
     {   // more than 8 ringing at once, mpe (each on its own channel) and harmony legato chains (two per change)
         StageRig rig = s2MpeRig ("many releases, mpe");
+        rig.stage.setShortNoteMs (0.0);   // 2.2: R8a-f for notes of any length
         rig.s.releaseMs = s3Ms (200);
         rig.s.triad = true;
         rig.s.triadChannel = 16;
@@ -709,6 +713,7 @@ inline void harmonyOffsetTests()
     }
     {   // mpe: harmony on its own channel inside the zone, scaled as well
         StageRig rig = s2MpeRig ("offset, mpe");
+        rig.stage.setShortNoteMs (0.0);   // 2.2: R8a-f for notes of any length
         rig.s.triad = true;
         rig.s.triadChannel = 16;
         rig.s.harmonyOffset = -0.5f;

@@ -246,7 +246,7 @@ inline void harmonyFollowsPitch()
         rig.soundingNow ("on 60", "1:60 2:60 2:64 2:67");
         rig.hop ({ bend (1, 16383) });
         rig.bendIs ("bend +2: main", 1, 16383);
-        rig.bendIs ("bend +2: harmony, still on root 60", 2, 16383);
+        rig.unbent ("bend +2: harmony, still on root 60, not bent (2.2)", 2);
         int exchangedAfter = -1;
         for (int i = 1; i <= 60 && exchangedAfter < 0; ++i)
         {
@@ -260,16 +260,16 @@ inline void harmonyFollowsPitch()
         rig.notes ("exchange: old off first, then D minor", "-2:60 -2:64 -2:67 +2:62 +2:65 +2:69");
         s2Silent (rig, "exchange: main channel untouched", 1);
         // 16383 is +1.99976 semitones, so the exact residual on root 62 is -1 (8191)
-        rig.bendIs ("exchange: harmony bend back at the centre", 2, 8191);
+        rig.unbent ("exchange: harmony not bent", 2);
         rig.bendIs ("exchange: main bend still at +2", 1, 16383);
-        s2Before (rig, "exchange: harmony bend before the new voices", "b2", "+2:62");
+        s2HasNot (rig, "exchange: no harmony bend", "b2");
         rig.soundingNow ("D minor", "1:60 2:62 2:65 2:69");
         check (rig.stage.triadCount() == 3 && rig.stage.triadNote (0) == 62, "%s: triadCount()/triadNote(0): expected 3 / 62, found %d / %d",
                rig.where().c_str(), rig.stage.triadCount(), rig.stage.triadNote (0));
         // residual bend on the harmony channel
         rig.hop ({ bend (1, 16000) });   // 61.90625: 0.09375 below D
         rig.bendIs ("residual", 1, 16000);
-        rig.bendIs ("residual on the harmony channel", 2, 7808);
+        rig.unbent ("no residual on the harmony channel (2.2)", 2);
         rig.hop ({ noteOff (1, 60) });
         rig.noteSet ("off", "-1:60 -2:62 -2:65 -2:69");
         rig.soundingNow ("after", "");
@@ -288,7 +288,7 @@ inline void harmonyFollowsPitch()
         for (int i = 0; i < 40; ++i) rig.hop();
         rig.soundingNow ("back on 60", "1:60 2:60 2:64 2:67");
     }
-    {   // vibrato +-0.5 semitone: no exchange, harmony bend = main bend
+    {   // vibrato +-0.5 semitone: no exchange, the harmony is not bent (2.2)
         StageRig rig = s2HarmonyRig ("vibrato");
         rig.hop ({ noteOn (1, 60, 90) });
         for (int i = 0; i < 400; ++i)
@@ -296,7 +296,7 @@ inline void harmonyFollowsPitch()
             const int v = bendValue (0.5 * std::sin (i * 2.0 * 3.14159265 * 6.0 / 750.0), 2.0);
             rig.hop ({ bend (1, v) });
             check (stNoteKeys (rig.last).empty(), "%s: vibrato: expected no note events, found %s", rig.where().c_str(), stList (rig.last).c_str());
-            check (rig.lastBend[1] == v, "%s: vibrato: expected harmony bend = main bend %d, found %d", rig.where().c_str(), v, rig.lastBend[1]);
+            check (rig.lastBend[1] == -1, "%s: vibrato: expected no harmony bend (2.2, main %d), found %d", rig.where().c_str(), v, rig.lastBend[1]);
             if (gFailuresInTest > 5) break;
         }
     }
@@ -310,7 +310,7 @@ inline void harmonyFollowsPitch()
         const int h = s2WaitForOn (rig, 60);
         check (h > 0 && s2Ms (h + 1) >= 28.0 && s2Ms (h + 1) <= 34.0, "%s: 60.70: expected an exchange after about 30 ms, found %d hops", rig.where().c_str(), h);
         rig.soundingNow ("60.70: C# (foreign: fixed sizes)", "1:60 2:61 2:65 2:68");
-        rig.bendIs ("60.70 on root 61", 2, bendValue (-0.30, 2.0), 1);
+        rig.unbent ("60.70 on root 61", 2);
         rig.hop ({ bend (1, bendValue (0.38, 2.0)) });   // 0.62 from 61
         for (int i = 0; i < 60; ++i) rig.hop();
         rig.soundingNow ("60.38: still root 61", "1:60 2:61 2:65 2:68");
@@ -322,8 +322,8 @@ inline void harmonyFollowsPitch()
         StageRig rig = s2HarmonyRig ("start at 60.4");
         rig.hop ({ bend (1, bendValue (0.4, 2.0)), noteOn (1, 60, 90) });
         rig.noteSet ("note-on at 60.4: harmony at once", "+1:60 +2:60 +2:64 +2:67");
-        rig.bendIs ("60.4", 2, bendValue (0.4, 2.0), 1);
-        s2Before (rig, "harmony bend before its notes", "b2", "+2:60");
+        rig.unbent ("60.4", 2);
+        s2HasNot (rig, "no harmony bend", "b2");
         for (int i = 0; i < 40; ++i) rig.hop();
         rig.soundingNow ("stays on 60", "1:60 2:60 2:64 2:67");
         rig.hop ({ noteOff (1, 60) });
@@ -333,7 +333,7 @@ inline void harmonyFollowsPitch()
         StageRig rig = s2HarmonyRig ("start at 60.6");
         rig.hop ({ bend (1, bendValue (0.6, 2.0)), noteOn (1, 60, 90) });
         rig.noteSet ("started on 61 at once", "+1:60 +2:61 +2:65 +2:68");
-        rig.bendIs ("residual -0.4", 2, bendValue (-0.4, 2.0), 1);
+        rig.unbent ("no residual -0.4 (2.2)", 2);
         for (int i = 0; i < 60; ++i) rig.hop();
         rig.soundingNow ("stays", "1:60 2:61 2:65 2:68");
     }
@@ -389,7 +389,7 @@ inline void harmonyFollowsPitch()
         s2WaitForOn (rig, 60);
         rig.hop ({ bend (1, 8192), noteOn (1, 64, 80), noteOff (1, 60) });
         rig.noteSet ("legato 60(62) -> 64", "-2:62 -2:65 -2:69 +1:64 -1:60 +2:64 +2:67 +2:71");
-        rig.bendIs ("harmony bend = main bend again", 2, 8192);
+        rig.unbent ("harmony not bent", 2);
         rig.hop ({ noteOff (1, 64) });
         rig.soundingNow ("after", "");
     }
@@ -454,13 +454,13 @@ inline void harmonySettings()
         rig.s.triadChannel = 3;
         rig.hop();
         rig.noteSet ("moved", "-2:62 -2:65 -2:69 +3:62 +3:65 +3:69");
-        rig.bendIs ("channel 2 handed back: bend", 2, 8192);
+        rig.unbent ("channel 2 handed back: bend", 2);
         s2Cc (rig, "channel 2 handed back: CC11", 2, 11, 127);
         s2Cc (rig, "channel 2 handed back: CC1", 2, 1, 0);
-        rig.bendIs ("channel 3: bend", 3, 9000);
+        rig.unbent ("channel 3: not bent", 3);
         s2Cc (rig, "channel 3: CC11", 3, 11, 80);
         s2Cc (rig, "channel 3: CC1", 3, 1, 50);
-        s2Before (rig, "channel 3 brought up before its notes: bend", "b3", "+3:62");
+        s2HasNot (rig, "channel 3: no bend", "b3");
         s2Before (rig, "channel 3 brought up before its notes: CC11", "c3:11", "+3:62");
         offsBeforeOns (rig, "channel change");
         rig.hop ({ noteOff (1, 62) });
@@ -471,7 +471,7 @@ inline void harmonySettings()
         rig.s.triad = false;
         rig.hop();
         rig.noteSet ("off", "-2:62 -2:65 -2:69");
-        rig.bendIs ("handed back: bend", 2, 8192);
+        rig.unbent ("handed back: bend", 2);
         s2Cc (rig, "handed back: CC11", 2, 11, 127);
         s2Cc (rig, "handed back: CC1", 2, 1, 0);
         rig.hop ({ bend (1, 9100) });
@@ -479,9 +479,9 @@ inline void harmonySettings()
         rig.s.triad = true;
         rig.hop();
         rig.noteSet ("on again", "+2:62 +2:65 +2:69");
-        rig.bendIs ("on again: bend", 2, 9100);
+        rig.unbent ("on again: not bent", 2);
         s2Cc (rig, "on again: CC11", 2, 11, 80);
-        s2Before (rig, "on again: bend first", "b2", "+2:62");
+        s2HasNot (rig, "on again: no bend", "b2");
         rig.hop ({ noteOff (1, 62) });
         rig.soundingNow ("after", "");
     }
@@ -490,12 +490,12 @@ inline void harmonySettings()
         rig.s.triadChannel = 1;
         rig.hop();
         rig.noteSet ("2 -> 1 (shared)", "-2:62 -2:65 -2:69 +1:65 +1:69");
-        rig.bendIs ("channel 2 handed back", 2, 8192);
+        rig.unbent ("channel 2 handed back", 2);
         s2Cc (rig, "channel 2 handed back: CC11", 2, 11, 127);
         rig.s.triadChannel = 2;
         rig.hop();
         rig.noteSet ("1 -> 2", "-1:65 -1:69 +2:62 +2:65 +2:69");
-        rig.bendIs ("channel 2 brought up", 2, 9000);
+        rig.unbent ("channel 2 brought up, not bent", 2);
         rig.hop ({ noteOff (1, 62) });
         rig.soundingNow ("after", "");
     }
@@ -840,10 +840,10 @@ inline void mpeTests()
         rig.hop ({ bend (1, 8500), cc (1, 11, 70), noteOn (1, 60, 90) });
         rig.soundingNow ("main on 3, harmony on 2", "2:60 2:64 2:67 3:60");
         rig.bendIs ("main", 3, 8500);
-        rig.bendIs ("harmony", 2, 8500);
+        rig.unbent ("harmony", 2);
         s2Cc (rig, "harmony CC11", 2, 11, 70);
         rig.hop ({ bend (1, 8600), cc (1, 1, 30) });
-        rig.bendIs ("harmony follows", 2, 8600);
+        rig.unbent ("harmony not bent", 2);
         s2Cc (rig, "CC1 mirrored", 2, 1, 30);
         rig.hop ({ bend (1, 8192), noteOn (1, 64, 90), noteOff (1, 60) });
         rig.soundingNow ("legato", "2:64 2:67 2:71 4:64");
@@ -1012,10 +1012,10 @@ inline void freezeTests()
         a.s.freezeHarmony = false;
         a.hop();
         a.soundingNow ("released during 67", "1:67 2:67 2:71 2:74");
-        a.bendIs ("harmony brought up to date: bend", 2, 9000);
+        a.unbent ("harmony brought up to date: not bent", 2);
         s2Cc (a, "harmony brought up to date: CC11", 2, 11, 99);
         s2Cc (a, "harmony brought up to date: CC1", 2, 1, 20);
-        s2Before (a, "bend before the notes", "b2", "+2:67");
+        s2HasNot (a, "no harmony bend", "b2");
         a.hop ({ noteOff (1, 67) });
         a.soundingNow ("after", "");
     }
@@ -1046,11 +1046,11 @@ inline void freezeTests()
         rig.s.freezeHarmony = false;
         rig.hop();
         rig.noteSet ("released: frozen notes end on 2, new on 3", "-2:60 -2:64 -2:67 +3:60 +3:64");
-        rig.bendIs ("channel 2 handed back", 2, 8192);
+        rig.unbent ("channel 2 handed back", 2);
         s2Cc (rig, "channel 2 handed back: CC11", 2, 11, 127);
-        rig.bendIs ("channel 3 brought up to date", 3, 8800);
+        rig.unbent ("channel 3 brought up to date, not bent", 3);
         s2Cc (rig, "channel 3 brought up to date: CC11", 3, 11, 80);
-        s2Before (rig, "channel 3: bend before its notes", "b3", "+3:60");
+        s2HasNot (rig, "channel 3: no bend", "b3");
         rig.hop ({ noteOff (1, 60) });
         rig.soundingNow ("after", "");
     }
@@ -1070,9 +1070,9 @@ inline void freezeTests()
         rig.s.freezeHarmony = false;
         rig.hop();
         rig.noteSet ("released", "-2:60 -2:64 -2:67 +9:60 +9:64 +9:67");
-        rig.bendIs ("channel 2 handed back", 2, 8192);
+        rig.unbent ("channel 2 handed back", 2);
         s2Cc (rig, "channel 2 handed back: CC11", 2, 11, 127);
-        rig.bendIs ("channel 9 brought up to date", 9, 8350);
+        rig.unbent ("channel 9 brought up to date, not bent", 9);
         s2Cc (rig, "channel 9 brought up to date: CC11", 9, 11, 80);
         rig.hop ({ noteOff (1, 60) });
         rig.releaseAll();
@@ -1090,7 +1090,7 @@ inline void freezeTests()
         rig.s.freezeHarmony = false;
         rig.hop();
         rig.noteSet ("released", "-2:60 -2:64 -2:67");
-        rig.bendIs ("channel 2 handed back", 2, 8192);
+        rig.unbent ("channel 2 handed back", 2);
         rig.hop ({ noteOff (1, 60) });
         rig.soundingNow ("after", "");
     }

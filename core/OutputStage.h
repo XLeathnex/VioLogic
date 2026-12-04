@@ -52,7 +52,8 @@
 // R4  Harmony (triad on). The voices are scale::voices (root, keyRoot,
 //     scaleMode, voicingMask (settings), harmonyMode == Diatonic) on triadChannel,
 //     with the velocity of the main note. They always include the played note
-//     where the voicing has it (1 - 3 - 5 sends all three).
+//     where the voicing has it (1 - 3 - 5 sends all three), unless rootInHarmony
+//     is off (R4h).
 //     a) The root is the semitone nearest to the pitch that sounds (tracker
 //        note + its bend), not the note number: a note bent a whole tone up
 //        is harmonised as the note it has become. This is what keeps a chord
@@ -68,14 +69,32 @@
 //        the voices are exchanged in that same hop if the root had moved.
 //     d) The voices end at the same sample offset as their main note: with
 //        its note-off, or - on a legato change - before the next ones start.
-//     e) Pitch bend on the harmony channel is the distance of the pitch from
-//        the root (the same value as on the main channel while the root is
-//        the main note). Dynamics controllers sent on the main channel are
+//     e) 2.2: the harmony channel is never bent - its voices are fixed
+//        semitones, also with BendMode::Continuous ("Stufenlos"). Its bend is
+//        brought to the centre when the harmony starts there (if it is not
+//        there already). Dynamics controllers sent on the main channel are
 //        repeated on the harmony channel.
 //     f) If triadChannel equals midiChannel (and mpe is off) the harmony is
 //        simpler: the root is the main note, the main note is not doubled,
 //        nothing is repeated, and on a legato change the old main note ends
 //        before the new one starts.
+//     g) 2.2, glissando lock (glissLock, harmony on its own channel). Before
+//        every process() call the Engine hands over what the tracker plays
+//        (setGlide: its note and its continuous pitch) to a GlissDetector; a
+//        new attack is a note-on in this hop while the tracker had no note (a
+//        fresh note, or a new stroke after its note-off), not a legato one. While it holds (a slide since the last attack or
+//        finger step, GlissDetector G2/G3) the harmony stays on the notes it
+//        has: no exchange by (c), and a legato change of the main note does
+//        not restart it - the voices carry on and belong to the new note. A
+//        finger step ends the hold, and the root moves to the nearest
+//        semitone in that hop (no 30 ms wait); a new attack starts the
+//        harmony anew as always (b). harmonyHeld() tells whether it holds.
+//     h) 2.2: the voicing template is reduced before the voices are made:
+//        without rootInHarmony the unshifted voice (0 semitones) is left out;
+//        with doubleString only the octave voices (-24, -12, +12, +24) and the
+//        unshifted one are kept. No voice is left out because the main note
+//        sounds it on its own channel; the voices themselves never repeat a
+//        note (scale::voices, chord::voices).
 //
 // R5  Changed settings, compared with the previous call:
 //     a) keyFilter, pentaFilter, keyRoot, scaleMode, pentatonic, pentaSustain,
@@ -161,6 +180,8 @@
 //     f) Nothing rings on from a frozen track (R7), from a held note (R1c), or
 //        across a change of key, harmony or channel settings (R5) and
 //        releaseAll(): there everything ringing ends at once.
+//     g) 2.2: nothing rings on from a note (or harmony root) that sounded less
+//        than 50 ms: a short stray note is not stretched into an audible one.
 //
 // R9  External chords (2.1, harmonySource == ExternalChords). Before every
 //     process() call the Engine hands over a chord::Context (setChord): the
@@ -199,6 +220,21 @@
 //        ("Nur Pentatonik-Toene", the pentatonic of the key) and pentaSustain
 //        ("Ton halten") for every filter (R1, R1c).
 //
+// R10 Second note (2.2 beta, doubleString, not with mpe). Before every
+//     process() call the Engine may hand over a second note the player sounds
+//     (setSecondNote; -1 = none). It sounds on midiChannel while a main note
+//     sounds that is not held, if it is neither the main note nor the old one
+//     of a legato change, the key filter allows it and the solo track is not
+//     frozen. Its harmony (by R4h, so only octave voices) sounds on the
+//     harmony channel while the main note's harmony does, it is not frozen and
+//     the harmony has a channel of its own - without the notes the main note's
+//     harmony already has (never the same note twice on a channel). A note-on
+//     of the main tracks for a note the second note or its harmony has takes
+//     it over (off first, as R8d). Changes are made at the end of the hop:
+//     what goes ends on the channel it was started on, then what is new
+//     starts. No ringing on (R8), no bend or controllers of its own: the
+//     channels' bend and controllers are the main note's and the harmony's.
+//
 // Settings::harmonyOffset (-0.5 .. 0) makes the harmony softer: the velocity
 // of the voices and the dynamics controllers repeated on the harmony channel
 // are multiplied by (1 + harmonyOffset). Neutral values are not scaled.
@@ -208,8 +244,12 @@
 #pragma once
 
 #include "Chord.h"
+#include "GlissDetector.h"
 #include "Scale.h"
 #include "Types.h"
+
+#include <algorithm>
+#include <cmath>
 
 namespace vm
 {
@@ -257,6 +297,39 @@ public:
     /** Counts the re-voicings of R9d (for the audio harmonizer, Engine::updateHarmonizerFrame). */
     uint32_t revoiceCount() const noexcept             { return revoices; }
 
+    /** R4g (2.2): what the tracker plays after this hop - its note or -1 and its continuous
+        pitch (NoteTracker::trackedPitch). Before process(). A new attack (a fresh note or a new
+        stroke, not a legato change) is read from the events process() gets. */
+    void setGlide (int trackedNote, float pitch) noexcept
+    {
+        glideNote = trackedNote;
+        glidePitch = pitch;
+    }
+    /** R4g (2.2): the glissando lock keeps the harmony on the notes of the last attacked note now. */
+    bool harmonyHeld() const noexcept
+    {
+        return cfg.glissLock && gliss.held() && harmActive && cur.note >= 0 && mirror() && harmFreeze != Freeze::On;
+    }
+    const GlissDetector& glissDetector() const noexcept { return gliss; }
+
+    /** R10 (2.2 beta): the second note the player sounds, -1 = none. Before process(). */
+    void setSecondNote (int note, int vel) noexcept      { secondWanted = note; secondWantedVel = vel; }
+    /** R10: the second note sounding on the main channel, or -1. */
+    int  secondNote() const noexcept                     { return second.note; }
+    /** R10: the notes its harmony sounds on the harmony channel. */
+    int  secondTriadCount() const noexcept               { return secondHarmCount; }
+    int  secondTriadNote (int i) const noexcept          { return secondHarm[i]; }
+
+    /** R8g (2.2): the shortest note that rings on, 50 ms. Tests of R8a-f set 0 (every note rings). */
+    void setShortNoteMs (double ms) noexcept
+    {
+        shortMs = std::max (0.0, ms);
+        shortHops = (int) std::lround (shortMs * 0.001 * hopRate);
+    }
+
+    /** R4h (2.2): the voicing template as the stage uses it (rootInHarmony, doubleString). */
+    static uint64_t harmonyMask (const Settings&) noexcept;
+
 private:
     enum class Track  { Solo, Harmony };
     enum class Freeze { Off, Armed, On };   // Armed: switched on, waiting for something to freeze
@@ -267,6 +340,7 @@ private:
         int  channel = 0;    ///< 0..15, the channel it was started on
         int  src = -1;       ///< the tracker note it stands for
         bool held = false;   ///< kept although the tracker has left it
+        long long born = 0;  ///< 2.2: the hop it started in (R8g)
     };
 
     static constexpr int kDynCount = 3;   // controllers 1, 2 and 11
@@ -422,6 +496,26 @@ private:
     int      lockHops = 248;       // hybridLockMs at the hop rate
     bool     harmWaiting = false;  // R9e: the harmony waits for the chord being struck
     uint32_t revoices = 0;         // counts on, never reset (the engine compares it hop by hop)
+
+    // 2.2
+    bool shortNote (long long born) const noexcept     { return hopCounter - born < shortHops; }   // R8g
+    void updateSecond (int offset, MidiEventList& out);                                           // R10
+    void endSecond (int offset, MidiEventList& out);
+    void takeFromSecond (int channel, int note, int offset, MidiEventList& out);
+
+    long long hopCounter = 0;      // process() calls since prepare()
+    double    shortMs = 50.0;      // R8g
+    int       shortHops = 38;      // R8g: shortMs in hops
+    long long harmBorn = 0;        // the hop the sounding harmony started in (R8g)
+    GlissDetector gliss;           // R4g
+    int   glideNote = -1;
+    float glidePitch = 0.0f;
+    int   secondWanted = -1, secondWantedVel = 100;   // R10: handed over
+    Voice second;                  // R10: the second note sounding
+    int   secondVel = 100;
+    int   secondHarm[scale::kMaxVoices] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+    int   secondHarmCount = 0;
+    int   secondHarmChan = 0;
 };
 
 } // namespace vm
