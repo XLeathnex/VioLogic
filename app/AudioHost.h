@@ -44,7 +44,28 @@ public:
         int   chordScaleRoot = 0, chordScaleType = 0, keyTonic = 0;
         bool  chordActive = false;   ///< a chord was committed since the last reset
         uint32_t chordKeys[4] = {};  ///< held keys of the chord keyboard, bit n = key n
+
+        // --- 2.2: the timeline and the performance view
+        int   note2 = -1;            ///< the second note (double-string beta) or -1
+        float pitch2 = 0.0f;
+        bool  jumpBlocked = false;   ///< the jump guard held a leap back since the last snapshot
+        bool  glissHeld = false;     ///< the glissando lock held the harmony since the last snapshot
+        int   audioVoiceCount = 0;   ///< voices of the audio harmonizer
+        float audioVoice[vm::scale::kMaxVoices] = {};   ///< their pitches, fractional MIDI notes
     };
+
+    /** 2.2: what the audio callback costs, for the performance view. Totals since the device
+        started (the window takes differences); the peak since the last call. */
+    struct Load
+    {
+        double callbackSec = 0.0;    ///< time spent in the callback
+        double engineSec = 0.0;      ///< ...of it in the engine (detection and harmonizer)
+        double harmonizerSec = 0.0;  ///< ...of that in the audio harmonizer
+        double audioSec = 0.0;       ///< audio time the callbacks covered (their budget)
+        float  peak = 0.0f;          ///< the highest callback time / its budget since the last call
+        unsigned dropouts = 0;       ///< callbacks over their budget, or one or more missing (a gap)
+    };
+    Load takeLoad() noexcept;
 
     AudioHost();
     ~AudioHost() override;
@@ -178,6 +199,17 @@ private:
     std::atomic<unsigned> mBowStrokes { 0 };
     std::atomic<uint32_t> mChord { hostparts::packChord (hostparts::ChordFields()) };
     std::atomic<uint32_t> mChordKeys[4] { { 0 }, { 0 }, { 0 }, { 0 } };
+
+    // 2.2: the timeline's fields (the flags stay set until the window takes them) and the load
+    std::atomic<int>   mNote2 { -1 }, mAudioVoiceCount { 0 };
+    std::atomic<float> mPitch2 { 0.0f };
+    std::atomic<float> mAudioVoice[vm::scale::kMaxVoices];
+    std::atomic<bool>  mJumpBlocked { false }, mGlissHeld { false };
+    std::atomic<double> mCallbackSec { 0.0 }, mEngineSec { 0.0 }, mHarmonizerSec { 0.0 }, mAudioSec { 0.0 };
+    std::atomic<float> mLoadPeak { 0.0f };
+    std::atomic<unsigned> mDropouts { 0 };
+    double lastCallbackStart = -1.0;               // audio thread: the previous callback, -1 after a start
+    double callbackTotal = 0.0, engineTotal = 0.0, audioTotal = 0.0;   // audio thread
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AudioHost)
 };

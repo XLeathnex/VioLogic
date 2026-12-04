@@ -8,6 +8,9 @@ using namespace brand;
 namespace
 {
     constexpr float kRadius = kControlRadius;   // controls; nothing else in the app is rounded more
+
+    // 2.2: tooltips larger (12.5 -> 15) and their lines a little longer, so they keep their shape
+    constexpr float kTooltipFont = 15.0f, kTooltipLineWidth = 360.0f;
     const juce::Identifier kSwitchStyleKey ("viologicSwitchStyle");
     const juce::Identifier kStatusDotKey ("viologicStatusDot");
 }
@@ -266,22 +269,22 @@ void Theme::drawTooltip (juce::Graphics& g, const juce::String& text, int width,
 
     juce::AttributedString s;
     s.setJustification (juce::Justification::centredLeft);
-    s.append (text, font (12.5f), colour::text);
+    s.append (text, font (kTooltipFont), colour::text);
     juce::TextLayout layout;
-    layout.createLayoutWithBalancedLineLengths (s, 300.0f);
-    layout.draw (g, r.reduced (9.0f, 6.0f));
+    layout.createLayoutWithBalancedLineLengths (s, kTooltipLineWidth);
+    layout.draw (g, r.reduced (10.0f, 7.0f));
 }
 
 juce::Rectangle<int> Theme::getTooltipBounds (const juce::String& tipText, juce::Point<int> screenPos,
                                               juce::Rectangle<int> parentArea)
 {
     juce::AttributedString s;
-    s.append (tipText, font (12.5f));
+    s.append (tipText, font (kTooltipFont));
     juce::TextLayout layout;
-    layout.createLayoutWithBalancedLineLengths (s, 300.0f);
+    layout.createLayoutWithBalancedLineLengths (s, kTooltipLineWidth);
 
-    const int w = (int) std::ceil (layout.getWidth()) + 18;
-    const int h = (int) std::ceil (layout.getHeight()) + 12;
+    const int w = (int) std::ceil (layout.getWidth()) + 20;
+    const int h = (int) std::ceil (layout.getHeight()) + 14;
     return juce::Rectangle<int> (screenPos.x > parentArea.getCentreX() ? screenPos.x - (w + 12) : screenPos.x + 24,
                                  screenPos.y > parentArea.getCentreY() ? screenPos.y - (h + 6) : screenPos.y + 6,
                                  w, h).constrainedWithin (parentArea);

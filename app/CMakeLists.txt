@@ -95,7 +95,9 @@ target_sources(ViolinMIDI PRIVATE
     WindowLayout.cpp
     OutputRouting.cpp
     WindowRoot.cpp
-    LayoutCheck.cpp)
+    LayoutCheck.cpp
+    # 2.2
+    PerformanceView.cpp)
 
 # The camera: AVFoundation and Vision on the Mac, a stand-in elsewhere.
 if(APPLE)

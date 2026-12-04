@@ -23,6 +23,8 @@ AudioHost::AudioHost()
     outRight.assign ((size_t) kChunk, 0.0f);
     for (auto& note : mTriad)
         note.store (-1);
+    for (auto& voice : mAudioVoice)   // 2.2
+        voice.store (0.0f);
 }
 
 AudioHost::~AudioHost() = default;
@@ -81,7 +83,28 @@ AudioHost::Meters AudioHost::takeMeters() noexcept
     m.chordActive = chord.active;
     for (int i = 0; i < 4; ++i)
         m.chordKeys[i] = mChordKeys[i].load();
+
+    // 2.2
+    m.note2 = mNote2.load();
+    m.pitch2 = mPitch2.load();
+    m.jumpBlocked = mJumpBlocked.exchange (false);
+    m.glissHeld = mGlissHeld.exchange (false);
+    m.audioVoiceCount = juce::jlimit (0, vm::scale::kMaxVoices, mAudioVoiceCount.load());
+    for (int i = 0; i < m.audioVoiceCount; ++i)
+        m.audioVoice[i] = mAudioVoice[i].load();
     return m;
+}
+
+AudioHost::Load AudioHost::takeLoad() noexcept
+{
+    Load l;
+    l.callbackSec = mCallbackSec.load();
+    l.engineSec = mEngineSec.load();
+    l.harmonizerSec = mHarmonizerSec.load();
+    l.audioSec = mAudioSec.load();
+    l.peak = mLoadPeak.exchange (0.0f);
+    l.dropouts = mDropouts.load();
+    return l;
 }
 
 //==============================================================================
@@ -149,6 +172,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
 {
     const juce::ScopedNoDenormals noDenormals;
     const double callbackSec = juce::Time::getMillisecondCounterHiRes() * 0.001;   // the camera's clock too
+    double engineSec = 0.0;   // 2.2: the time in engine.process() in this callback
 
     // Silence first. Sound only goes out while the audio harmonizer is on (below).
     for (int ch = 0; ch < numOutputChannels; ++ch)
@@ -243,6 +267,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
         }
 
         events.clear();
+        const double engineStart = juce::Time::getMillisecondCounterHiRes();   // 2.2
         if (sound)
         {
             engine.process (block, n, settings, events, outLeft.data(), outRight.data());
@@ -263,6 +288,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
         {
             engine.process (block, n, settings, events);
         }
+        engineSec += (juce::Time::getMillisecondCounterHiRes() - engineStart) * 0.001;   // 2.2
         send (events);
         levelRange.note (engine.meter().levelDb);
     }
@@ -319,6 +345,41 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
     mChord.store (hostparts::packChord (chord));
     for (int i = 0; i < 4; ++i)
         mChordKeys[i].store (meter.chordKeys[i]);
+
+    // 2.2: the timeline's fields; the two flags stay set until takeMeters()
+    mNote2.store (meter.note2);
+    mPitch2.store (meter.pitch2);
+    if (meter.jumpBlocked)
+        mJumpBlocked.store (true);
+    if (meter.glissHeld)
+        mGlissHeld.store (true);
+    const int voices = juce::jlimit (0, vm::scale::kMaxVoices, meter.audioVoiceCount);
+    for (int i = 0; i < voices; ++i)
+        mAudioVoice[i].store (meter.audioVoice[i]);
+    mAudioVoiceCount.store (voices);
+
+    // 2.2: the load. A callback longer than the audio it carries, or one that comes so late that
+    // at least one is missing, is a dropout (not in the first half second, while the device settles).
+    if (rate > 0.0 && numSamples > 0)
+    {
+        const double budget = (double) numSamples / rate;
+        const double spent = juce::Time::getMillisecondCounterHiRes() * 0.001 - callbackSec;
+        const bool late = lastCallbackStart >= 0.0 && callbackSec - lastCallbackStart > 1.9 * budget + 0.0015;
+        if ((spent > budget || late) && audioTotal > 0.5)
+            mDropouts.fetch_add (1);
+        lastCallbackStart = callbackSec;
+
+        callbackTotal += spent;
+        engineTotal += engineSec;
+        audioTotal += budget;
+        mCallbackSec.store (callbackTotal);
+        mEngineSec.store (engineTotal);
+        mHarmonizerSec.store (engine.harmonizerSeconds());
+        mAudioSec.store (audioTotal);
+        const float load = (float) (spent / budget);
+        if (load > mLoadPeak.load())
+            mLoadPeak.store (load);
+    }
 }
 
 void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* device)
@@ -339,6 +400,15 @@ void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* device)
 
     mSampleRate.store (sampleRate);
     mBlockSize.store (device != nullptr ? device->getCurrentBufferSizeSamples() : 0);
+
+    // 2.2: the load counts from here (engine.prepare() started the harmonizer's time at 0)
+    lastCallbackStart = -1.0;
+    callbackTotal = engineTotal = audioTotal = 0.0;
+    mCallbackSec.store (0.0);
+    mEngineSec.store (0.0);
+    mHarmonizerSec.store (0.0);
+    mAudioSec.store (0.0);
+    mDropouts.store (0);
     mRunning.store (true);
 
     const juce::ScopedLock lock (errorLock);

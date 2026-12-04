@@ -143,6 +143,10 @@ public:
         Settings::bowAssist); it stays until changed. */
     void setBowCue (bool announced) noexcept                 { bowCue = announced; }
 
+    // 2.2: seconds spent in the audio harmonizer since prepare() (the performance view's CPU
+    // figures); two clock reads per hop while it runs
+    double harmonizerSeconds() const noexcept                { return harmonizerSec; }
+
 private:
     void configure (const Settings& s);
     void analyseHop (const Settings& s, int offset, MidiEventList& out);
@@ -184,6 +188,7 @@ private:
     unsigned telemetryDropped = 0;
     bool bowCue = false;
     uint32_t lastRevoices = 0;       // OutputStage::revoiceCount() at the last harmonizer frame
+    double harmonizerSec = 0.0;      // 2.2: harmonizerSeconds()
 
     // configuration cache
     bool   configured = false;

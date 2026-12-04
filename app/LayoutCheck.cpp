@@ -7,6 +7,7 @@
 #include "CameraPanel.h"
 #include "FreezeBadge.h"
 #include "PadHud.h"
+#include "PerformanceView.h"
 #include "PresetBar.h"
 #include "ProfileBar.h"
 #include "SettingsStore.h"
@@ -299,6 +300,7 @@ namespace
             checkDisplay();
             checkColumns();
             checkDock();
+            checkPerformance();
         }
 
     private:
@@ -392,6 +394,33 @@ namespace
                     if (overlaps (shown[i]->getBoundsInParent(), shown[j]->getBoundsInParent()))
                         fail (describe (*shown[i]) + " overlaps " + describe (*shown[j]));
                 }
+        }
+
+        // 2.2: the performance view, shown over this configuration: the same rules inside it, and it
+        // covers the display and the columns, never the header, the status line or a docked panel.
+        void checkPerformance()
+        {
+            PerformanceView* performance = nullptr;
+            for (auto* child : view.getChildren())
+                if (auto* p = dynamic_cast<PerformanceView*> (child))
+                    performance = p;
+            if (performance == nullptr)
+            {
+                fail ("there is no performance view");
+                return;
+            }
+
+            const auto r = performance->getBounds();
+            if (r.getY() != layout::kHeaderHeight || r.getBottom() != plan.height - layout::kStatusHeight)
+                fail ("the performance view (" + rectText (r) + ") does not cover exactly the room between header and status line");
+            for (auto* child : view.getChildren())
+                if (child->isVisible() && isDockedPanel (*child) && overlaps (child->getBoundsInParent(), r))
+                    fail ("the performance view covers the docked camera panel");
+
+            const bool wasVisible = performance->isVisible();
+            performance->setVisible (true);
+            checkTree (*performance, 1);
+            performance->setVisible (wasVisible);
         }
 
         static bool isDockedPanel (const juce::Component& c)

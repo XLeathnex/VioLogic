@@ -22,6 +22,7 @@
 #include "FreezeBadge.h"
 #include "MidiRemote.h"
 #include "PadHud.h"
+#include "PerformanceView.h"
 #include "PresetBar.h"
 #include "PresetStore.h"
 #include "ProfileBar.h"
@@ -458,6 +459,15 @@ private:
     int displayBottom = 0;           // the hairline under the live display
 
     std::unique_ptr<SplashOverlay> splash;   // the start animation, until audio and MIDI are up
+
+    // --- 2.2: the performance view over the main window (header button, MIDI action, ESC)
+    void showPerformance (bool show);
+    void setupPerformance();                           // its switches, wired to the MIDI control's paths
+    void updatePerformance (const AudioHost::Meters&, const LiveFrame&);
+    bool gestureOn (bool nod) const;                   // a head gesture of the camera is switched on
+    PerformanceView performance;
+    IconButton performanceButton;                    // header, left of the fullscreen button
+    int performanceTicks = 0;
 
     Options options;
     juce::String wantedInput;        // the audio input the user chose (in the settings window), not JUCE's fallback
