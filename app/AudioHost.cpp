@@ -93,7 +93,7 @@ AudioHost::Meters AudioHost::takeMeters() noexcept
     m.audioVoiceCount = juce::jlimit (0, vm::scale::kMaxVoices, mAudioVoiceCount.load());
     for (int i = 0; i < m.audioVoiceCount; ++i)
         m.audioVoice[i] = mAudioVoice[i].load();
-    m.harmonyClip = mHarmonyClip.exchange (false);
+    m.harmonyClip = mHarmonyClip.exchange (false);   // 2.2: the clip lamp
     return m;
 }
 
@@ -389,7 +389,51 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
     }
 }
 
-//=======================================================================}
+//==============================================================================
+// 2.2: the one-shot sound
+
+void AudioHost::playOneShot (const float* samples, int count)
+{
+    stopOneShot();
+    if (samples == nullptr || count <= 0)
+        return;
+    if (shotBuffer == nullptr)
+        shotBuffer = std::make_unique<float[]> ((size_t) kOneShotMax);
+    const int n = std::min (count, kOneShotMax);
+    std::copy (samples, samples + n, shotBuffer.get());
+    shotLength.store (n);
+    shotPos.store (0);
+    shotData.store (shotBuffer.get());
+}
+
+void AudioHost::stopOneShot() noexcept
+{
+    shotData.store (nullptr);
+    // the audio thread may still be inside its mix with the old pointer: wait for that block
+    while (shotReading.load())
+        std::this_thread::yield();
+}
+
+void AudioHost::mixOneShot (float* left, float* right, int numSamples) noexcept
+{
+    shotReading.store (true);
+    if (const float* data = shotData.load(); data != nullptr && left != nullptr)
+    {
+        const int pos = shotPos.load (std::memory_order_relaxed);
+        const int n = std::max (0, std::min (numSamples, shotLength.load (std::memory_order_relaxed) - pos));
+        if (right != nullptr)
+        {
+            juce::FloatVectorOperations::add (left, data + pos, n);
+            juce::FloatVectorOperations::add (right, data + pos, n);
+        }
+        else
+            juce::FloatVectorOperations::add (left, data + pos, n);
+        shotPos.store (pos + n, std::memory_order_relaxed);
+        if (pos + n >= shotLength.load (std::memory_order_relaxed))
+            shotData.compare_exchange_strong (data, nullptr);
+    }
+    shotReading.store (false);
+}
 
 void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* device)
 {
