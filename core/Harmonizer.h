@@ -40,6 +40,9 @@ public:
                                       ///< voices anew (a new stroke on the same note), crossfading into a new layer
         bool  revoice = false;        ///< 2.1: the voices moved because the chord did (OutputStage R9d), not the
                                       ///< melody: the same number of voices glides in place. An attack wins.
+        bool  root = false;           ///< 2.2: the unison is part of the harmony (Settings::rootInHarmony): the
+                                      ///< violin itself, unprocessed, joins the voices in the wet sum (only with
+                                      ///< dryKill; otherwise it is already there). Not counted in `semitones`.
     };
 
     Harmonizer();
@@ -57,15 +60,25 @@ public:
     /** `input` is the violin (mono). `left`/`right` receive the output and must
         not overlap the input. Any number of samples.
 
-        Uses from Settings: formantCurve, hiCutCurve (both read at the pitch of
-        the tone being played), ensemble, stereoSpread, harmonyGainDb, dryKill,
-        overlapMs, releaseMs. (audioHarmony, vibratoCoupling and dropVoicing
-        are the caller's business: it decides whether to call this at all and
-        where the voices lie.)
+        Uses from Settings: formantCurve, hiCutCurve (2.2: both read for every
+        voice at its own target pitch), harmonyLevelCurve (at the pitch being
+        played, on top of harmonyGainDb), harmonyTrimDb (the voices' input
+        only), ensemble, stereoSpread, harmonyGainDb, dryKill, overlapMs,
+        releaseMs. (audioHarmony, vibratoCoupling, dropVoicing, rootInHarmony
+        and glissLock are the caller's business: it decides whether to call
+        this at all and where the voices lie.)
 
         Output = the violin unchanged and undelayed in the centre (left out
-        with dryKill) + the voices. */
+        with dryKill) + the wet sum (the voices, and with Frame::root and
+        dryKill the violin as the root), through a soft limiter that leaves
+        everything below about -3 dBFS alone. */
     void process (const float* input, float* left, float* right, int numSamples, const Settings&) noexcept;
+
+    /** 2.2: the trimmed input or the wet sum reached full scale within the last ~300 ms (clip LED). */
+    bool clipping() const noexcept;
+
+    /** 2.2: voices (grain streams) computed in the last block, for tests and the CPU check. */
+    int computedVoices() const noexcept;
 
     /** How far the voices lag behind the input at the given period, in samples,
         before the ensemble delay (Settings::ensemble adds 8..22 ms at 1). */

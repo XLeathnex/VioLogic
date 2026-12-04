@@ -420,8 +420,9 @@ inline void ensembleAndHiCut()
         check (hzRms (y, stop + (long long) (0.08 * fs), stop + (long long) (0.2 * fs)) < 1e-4, "silence once the delay lines have played out");
     }
 
-    // High-cut follows the played pitch: with a curve falling from 16 kHz (G3) to 1 kHz (E6),
+    // High-cut follows the pitch: with a curve falling from 16 kHz (G3) to 1 kHz (E6),
     // a voice played high is much darker than with the cut at 16 kHz throughout.
+    // 2.2: read at the voice's own target pitch (a whole tone down here); the unison is not filtered.
     {
         const auto brightness = [&] (const vm::Curve& cut, double playNote)
         {
@@ -429,7 +430,7 @@ inline void ensembleAndHiCut()
             const std::vector<float> tone = hzResonantSaw (fs, noteToHz (playNote), 0.8);
             vm::Settings s = hzSettings();
             s.hiCutCurve = cut;
-            const HzOut out = hzRun (tone, fs, s, [&] (long long) { return hzFrame (true, p, { 0.0f }); });
+            const HzOut out = hzRun (tone, fs, s, [&] (long long) { return hzFrame (true, p, { -2.0f }); });
             const std::vector<float> y = out.mono();
             // high-pass difference as a crude measure of energy at the top
             double hf = 0.0, all = 0.0;
