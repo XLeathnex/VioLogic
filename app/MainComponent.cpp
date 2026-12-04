@@ -41,6 +41,7 @@ namespace
                    "the paged band is the page switch and five items");
     constexpr int kTimerHz = 30;
     constexpr int kMpeItem = 17;   // the entry after the sixteen channels
+    constexpr int kMidiOffItem = 18;   // 2.2: "Aus" in both channel boxes (Settings::midiMain / midiHarmony off)
     constexpr int kEmblemSize = 30, kBrandGap = 8, kBrandWidth = 132;   // the emblem and word mark at the left of the header
     constexpr float kWordMarkHeight = 17.0f;
 
@@ -108,6 +109,27 @@ namespace
     {
         return U ("Gesperrt: Die Double-String-Erkennung (Beta) ist an, so lange ist der Sprungschutz aus. "
                   "Ausschalten stellt ihn wie im Geigen-Preset wieder her.");
+    }
+
+    // 2.2: why the harmony settings that Double-String overrides are locked (DoubleString::restrict)
+    juce::String doubleStringLockedTip()
+    {
+        return U ("Gesperrt: Die Double-String-Erkennung (Beta) ist an. So lange erklingen als Harmonie nur Oktav-Stimmen "
+                  "(\xe2\x88\x92" "24, \xe2\x88\x92" "12, +12, +24) und der gespielte Ton selbst, aus der festen Tonart; Harmonie-Modus, "
+                  "Externe Chords und die anderen Voicings gelten wieder, wenn sie aus ist.");
+    }
+
+    /** 2.2: a control locked by Double-String says why in its tooltip; unlocked it gets its own back. */
+    void lockTip (juce::Component& c, bool locked)
+    {
+        if (auto* client = dynamic_cast<juce::SettableTooltipClient*> (&c))
+        {
+            auto& props = c.getProperties();
+            if (! props.contains ("ownTip"))
+                props.set ("ownTip", client->getTooltip());
+            const auto own = props["ownTip"].toString();
+            client->setTooltip (locked ? doubleStringLockedTip() + U ("\n\n") + own : own);
+        }
     }
 
     struct Described { int index; const char* name; const char* description; };
@@ -586,7 +608,11 @@ MainComponent::MainComponent (const Options& o) : options (o)
     // 2.2: Glissando-Sperre | Double-String-Erkennung (Beta); the harmony channel moved to the MIDI column
     for (int channel = 1; channel <= 16; ++channel)
         triadChannelBox.addItem ("Kanal " + juce::String (channel), channel);
-    setupBox (triadChannelBox, U ("Auf diesem Kanal erklingt die Harmonie, zum Beispiel mit einem Pad oder Streichern."));
+    triadChannelBox.addSeparator();   // 2.2: MIDI-Harmonien aus
+    addDescribedItem (triadChannelBox, kMidiOffItem, "Aus", U ("Aus (keine MIDI-Harmonien)"),
+                      U ("Auf dem Harmonie-Kanal geht nichts hinaus. Der Audio-Harmonizer spielt seine Stimmen weiter."));
+    setupBox (triadChannelBox, U ("Auf diesem Kanal erklingt die Harmonie, zum Beispiel mit einem Pad oder Streichern. "
+                                  "Aus: keine MIDI-Harmonien (MIDI-Harmonien aus), der Audio-Harmonizer spielt weiter."));
 
     setupName (glissDoubleName, "Glissando-Sperre");
     glissDoubleName.setSecond ("Double (Beta)", 76);
@@ -624,10 +650,13 @@ MainComponent::MainComponent (const Options& o) : options (o)
     channelBox.addSeparator();
     addDescribedItem (channelBox, kMpeItem, "MPE", U ("MPE (Kan\xc3\xa4le 2\xe2\x80\x93" "16)"),
                       U ("Jede Note auf einem eigenen Kanal mit \xc2\xb1" "48 Halbt\xc3\xb6nen Pitch-Bend, f\xc3\xbcr MPE-f\xc3\xa4hige Synthesizer."));
+    addDescribedItem (channelBox, kMidiOffItem, "Aus", U ("Aus (keine MIDI-Hauptstimme)"),   // 2.2
+                      U ("Die Hauptstimme sendet kein MIDI (Noten, Pitch Bend, Controller). Erkennung, MIDI-Harmonien und "
+                         "Audio-Harmonizer laufen weiter \xe2\x80\x93 z. B. um nur den Audio-Harmonizer zu testen."));
     setupBox (channelBox, U ("Ein eigener Kanal h\xc3\xa4lt die Geige in MainStage von anderen MIDI-Ger\xc3\xa4ten getrennt. "
                              "MPE-Modus (MIDI Polyphonic Expression): Sendet jede Note auf einem eigenen MIDI-Kanal (2\xe2\x80\x93" "16) mit \xc2\xb1" "48 Halbt\xc3\xb6nen Pitch-Bend. "
                              "Verhindert Tonh\xc3\xb6henspr\xc3\xbcnge bei \xc3\xbc" "berlappenden Legato-B\xc3\xb6gen und erm\xc3\xb6glicht unabh\xc3\xa4ngiges Vibrato sowie Glissandi pro Stimme "
-                             "in MPE-f\xc3\xa4higen Synthesizern."));
+                             "in MPE-f\xc3\xa4higen Synthesizern. Aus: keine MIDI-Hauptstimme, alles andere l\xc3\xa4uft weiter."));
     channelsRow.set (channelBox, triadChannelBox, 86, true);   // 2.2
     addAndMakeVisible (channelsRow);
     addItem (channelsName, channelsRow);
@@ -1011,8 +1040,8 @@ void MainComponent::applySettingsToControls()
     dynamicsBox.setSelectedId ((int) e.dynamics + 1, quiet);
     targetBox.setSelectedId (juce::jlimit (0, 3, (int) e.dynamicsTarget) + 1, quiet);
     lowestBox.setSelectedId (e.lowestNote, quiet);
-    channelBox.setSelectedId (e.mpe ? kMpeItem : e.midiChannel, quiet);
-    triadChannelBox.setSelectedId (e.triadChannel, quiet);
+    channelBox.setSelectedId (! e.midiMain ? kMidiOffItem : (e.mpe ? kMpeItem : e.midiChannel), quiet);   // 2.2: Aus
+    triadChannelBox.setSelectedId (! e.midiHarmony ? kMidiOffItem : e.triadChannel, quiet);
     rootBox.setSelectedId (e.keyRoot + 1, quiet);
     scaleBox.setSelectedId (vm::scale::clampMode (e.scaleMode) + 1, quiet);
     voicingBox.setSelectedId (vm::scale::clampVoicing (e.voicing) + 1, quiet);
@@ -1072,10 +1101,14 @@ void MainComponent::pushSettings()
     e.dynamicsTarget = (vm::DynamicsTarget) juce::jlimit (0, 3, targetBox.getSelectedId() - 1);
     e.lowestNote = lowestBox.getSelectedId() > 0 ? lowestBox.getSelectedId() : 34;
     stringsButtons[vm::stringsForLowestNote (e.lowestNote) - 4].setToggleState (true, quiet);   // 2.2: the count that reaches it
-    e.mpe = channelBox.getSelectedId() == kMpeItem;
+    e.midiMain = channelBox.getSelectedId() != kMidiOffItem;   // 2.2: "Aus" keeps the channel and MPE
+    if (e.midiMain)
+        e.mpe = channelBox.getSelectedId() == kMpeItem;
     if (channelBox.getSelectedId() >= 1 && channelBox.getSelectedId() <= 16)
         e.midiChannel = channelBox.getSelectedId();
-    e.triadChannel = juce::jlimit (1, 16, triadChannelBox.getSelectedId());
+    e.midiHarmony = triadChannelBox.getSelectedId() != kMidiOffItem;   // 2.2
+    if (e.midiHarmony)
+        e.triadChannel = juce::jlimit (1, 16, triadChannelBox.getSelectedId());
     e.keyRoot = juce::jlimit (0, 11, rootBox.getSelectedId() - 1);
     e.scaleMode = vm::scale::clampMode (scaleBox.getSelectedId() - 1);
 
@@ -1158,7 +1191,7 @@ void MainComponent::pushSettings()
     dim (e.bendMode == vm::BendMode::Smoothed, smoothingSlider, smoothingName, &smoothingValue);
     dim (e.keyFilter || e.pentaFilter, holdRow, holdName);   // 2.1: "Ton halten" works with every filter
     dim (e.triad, voicingRow, voicingName);
-    dim (e.triad, harmonyModeSlot, harmonyModeName);
+    dim (e.triad && ! e.doubleString, harmonyModeSlot, harmonyModeName);   // 2.2: Double-String plays chromatic octaves
     // 2.2: the right halves of the paired rows
     const bool harmonyOn = e.triad || e.audioHarmony;
     for (auto* row : { &rootRow, &glissRow })
@@ -1171,6 +1204,15 @@ void MainComponent::pushSettings()
     glissDoubleName.setFirstAlpha (harmonyOn ? 1.0f : 0.5f);
     triadChannelBox.setEnabled (e.triad);
     channelsName.setSecondAlpha (e.triad ? 1.0f : 0.5f);
+    // 2.2: Double-String: only the octave voicings, from the fixed key (DoubleString::restrict); the rest is locked
+    for (const auto& entry : kVoicingMenu)
+        voicingBox.setItemEnabled (entry.index + 1, ! e.doubleString || entry.index == vm::scale::kFreeVoicing
+                                                        || (vm::scale::presetMask (entry.index) & ~vm::DoubleString::kOctaveBits) == 0);
+    sourceBox.setEnabled (! e.doubleString);
+    for (juce::Component* c : { static_cast<juce::Component*> (&voicingBox), static_cast<juce::Component*> (&sourceBox),
+                                static_cast<juce::Component*> (&chordModeBox), static_cast<juce::Component*> (&harmonyModeButtons[0]),
+                                static_cast<juce::Component*> (&harmonyModeButtons[1]) })
+        lockTip (*c, e.doubleString);
     dim (e.triad, offsetSlider, offsetName, &offsetValue);
     voicingEditButton.setEnabled (e.triad);
     freezeSoloButton.setEnabled (e.enabled);
@@ -1270,6 +1312,16 @@ void MainComponent::remoteControl (int paramIndex, bool isNote, int value)
             if (param.id == id)
                 return;
     }
+
+    // 2.2: an action that switches something on and off (head gestures, performance view) follows a
+    // controller like a toggle: 64..127 on, 0..63 off, nothing if it is so already. A note toggles.
+    if (param.kind == Param::Kind::Trigger && ! isNote)
+        if (const auto state = feedbackState (paramIndex))
+        {
+            if ((value >= 64) == (*state >= 0.5))
+                return;
+            value = 127;
+        }
 
     if (! params::applyMidi (param, settings, isNote, value))
         return;
@@ -1374,6 +1426,12 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     if (c >= '1' && c <= '3')
     {
         setMode ((int) (c - '1'));
+        return true;
+    }
+    const auto mods = key.getModifiers();
+    if ((c == 'p' || c == 'P') && ! mods.isCommandDown() && ! mods.isCtrlDown() && ! mods.isAltDown())   // 2.2: the performance view
+    {
+        showPerformance (! performance.isVisible());
         return true;
     }
     return false;
@@ -1979,7 +2037,8 @@ void MainComponent::askApplySoundToAllPresets()
     juce::AlertWindow::showAsync (juce::MessageBoxOptions()
                                       .withIconType (juce::MessageBoxIconType::NoIcon)
                                       .withTitle (U ("Auf alle Presets anwenden?"))
-                                      .withMessage (U ("Formant- und High-Cut-Kurve und der Harmonie-Pegel (") + level + U (") werden ") + where
+                                      .withMessage (U ("Formant- und High-Cut-Kurve, der Harmonie-Pegel (") + level
+                                                    + U (") und der Harmonizer-Eingang (Trim ") + signedDb (e.harmonyTrimDb) + U (") werden ") + where   // 2.2
                                                     + U (" \xc3\xbc" "bernommen. Alles andere in den Presets bleibt."))
                                       .withButton (U ("\xc3\x9c" "bernehmen"), 1)
                                       .withButton ("Abbrechen", 0)
@@ -2347,10 +2406,11 @@ bool MainComponent::applySoundToAllPresets (const vm::calib::SoundValues& values
             ? vm::calib::detail::levelForVoices (values.harmonyGainDb, measuredVoices, vm::calib::detail::voicesAt69 (preset))
             : juce::jlimit (-60.0f, 6.0f, values.harmonyGainDb);
         adapted.applyTo (preset);
+        preset.harmonyTrimDb = settings.engine.harmonyTrimDb;   // 2.2: the trim the sound was set (or measured) with
 
         PresetUndo::Entry undoEntry;
         undoEntry.slot = entry.slot;
-        if (presets->patch (entry.slot, fields::subset (preset, { "formantCurve", "hiCutCurve", "harmonyGainDb" }), &undoEntry.previous))
+        if (presets->patch (entry.slot, fields::subset (preset, { "formantCurve", "hiCutCurve", "harmonyGainDb", "harmonyTrimDb" }), &undoEntry.previous))
             undo.entries.push_back (std::move (undoEntry));
         else
             ok = false;
@@ -3099,7 +3159,10 @@ AudioHost::Meters MainComponent::demoMeters()
     m.sampleRate = 48000.0;
     m.blockSize = 128;
     const auto& step = steps[index];
-    const auto& e = settings.engine;
+    // 2.2: the settings as the engine plays them (Double-String: octaves from the fixed key) and the voices
+    // it sends (Grundton in Harmonien, Double-String: OutputStage::harmonyMask)
+    const vm::Settings e = settings.engine.doubleString ? vm::DoubleString::restrict (settings.engine) : settings.engine;
+    const uint64_t harmonyMask = vm::OutputStage::harmonyMask (e);
 
     // no chord keyboard in the demo: the start key, as the engine reports it before the first chord
     const auto key = vm::chord::startKey (e.keyRoot, e.scaleMode);
@@ -3131,8 +3194,8 @@ AudioHost::Meters MainComponent::demoMeters()
     {
         if (e.doubleString && (index == 3 || index == 8))
         {
-            m.note2 = step.note - 12;
-            m.pitch2 = (float) (pitch - 12.0);
+            m.note2 = step.note - 7;   // a fifth on the next string (an octave has no partials of its own)
+            m.pitch2 = (float) (pitch - 7.0);
         }
         if (e.jumpGuard && ! e.doubleString && index == 6 && t < 0.15)
         {
@@ -3143,10 +3206,18 @@ AudioHost::Meters MainComponent::demoMeters()
         }
         if (e.glissLock && step.slide && t < 0.22)
             m.glissHeld = true;
-        if (e.audioHarmony && e.triad)
+        if (e.audioHarmony && e.triad && e.doubleString)   // 2.2: octaves of both notes (Engine::doubleHop)
+        {
+            for (const double played : { pitch, m.note2 >= 0 ? (double) m.pitch2 : -1.0 })
+                for (const int shift : { -24, -12, 0, 12, 24 })
+                    if (played > 0.0 && (harmonyMask & vm::scale::maskBit (shift)) != 0 && (shift != 0 || e.dryKill)
+                        && m.audioVoiceCount < vm::scale::kMaxVoices)
+                        m.audioVoice[m.audioVoiceCount++] = (float) (played + shift);
+        }
+        else if (e.audioHarmony && e.triad)   // 2.2: the root (Grundton in Harmonien) is the violin itself
             for (int i = 0; i < m.triadCount && m.audioVoiceCount < vm::scale::kMaxVoices; ++i)
-                if (m.triad[i] != m.note)
-                    m.audioVoice[m.audioVoiceCount++] = (float) m.triad[i] + (float) (pitch - std::round (pitch)) * 0.3f;
+                m.audioVoice[m.audioVoiceCount++] = m.triad[i] == m.note ? (float) pitch
+                                                                          : (float) m.triad[i] + (float) (pitch - std::round (pitch)) * 0.3f;
     };
 
     const bool sharedChannel = ! e.mpe && e.triadChannel == e.midiChannel;
@@ -3169,7 +3240,7 @@ AudioHost::Meters MainComponent::demoMeters()
         if (e.triad)
         {
             const bool chordTone = ((context.chordMask >> (step.note % 12)) & 1) != 0;
-            const auto voices = vm::chord::voices (step.note, context, vm::voicingMask (e), e.chordMode, chordTone, sharedChannel);
+            const auto voices = vm::chord::voices (step.note, context, harmonyMask, e.chordMode, chordTone, sharedChannel);
             m.triadCount = voices.count;
             for (int i = 0; i < voices.count; ++i)
                 m.triad[i] = voices.notes[i];
@@ -3180,7 +3251,7 @@ AudioHost::Meters MainComponent::demoMeters()
 
     if (e.triad)
     {
-        const auto chord = vm::scale::voices (step.note, e.keyRoot, e.scaleMode, vm::voicingMask (e), e.harmonyMode == vm::HarmonyMode::Diatonic,
+        const auto chord = vm::scale::voices (step.note, e.keyRoot, e.scaleMode, harmonyMask, e.harmonyMode == vm::HarmonyMode::Diatonic,
                                               sharedChannel);
         m.triadCount = chord.count;
         for (int i = 0; i < chord.count; ++i)
@@ -3220,7 +3291,7 @@ void MainComponent::timerCallback()
     f.heard = e.enabled && m.voiced && m.levelDb >= e.gateOffDb;
     f.frozenNote = e.enabled && e.freezeSolo ? m.frozenNote : -1;
     f.harmonyFrozen = e.enabled && e.freezeHarmony && m.triadCount > 0;
-    f.triadCount = f.active || f.harmonyFrozen ? m.triadCount : 0;
+    f.triadCount = (f.active || f.harmonyFrozen) && e.midiHarmony ? m.triadCount : 0;   // 2.2: nothing on the channel with MIDI-Harmonien aus
     for (int i = 0; i < vm::scale::kMaxVoices; ++i)
         f.triad[i] = m.triad[i];
 
@@ -3267,13 +3338,14 @@ void MainComponent::timerCallback()
 
     // The harmonizer's curves show where the played pitch is on them.
     // 2.2: at half the rate (15 per second), and only while that window can be seen
-    if (audioDialog != nullptr && (uiTicks & 1u) == 0 && audioDialog->isShowing())
+    if (audioDialog != nullptr && audioDialog->isShowing())
         if (auto* panel = dynamic_cast<AudioPanel*> (audioDialog->getContentComponent()))
         {
             // the pitch the curves are keyed on: what is heard, or while a note rings on
             // without a detected pitch (bow change, bridged gap) the note that sounds
-            panel->setPlayhead (f.heard ? f.pitch : (f.active ? f.outputPitch : -1.0f));
-            panel->setClip (m.harmonyClip);   // 2.2: the trim's clip lamp
+            if ((uiTicks & 1u) == 0)
+                panel->setPlayhead (f.heard ? f.pitch : (f.active ? f.outputPitch : -1.0f));
+            panel->setClip (m.harmonyClip);   // 2.2: the trim's clip lamp, every tick (takeMeters() clears the flag)
         }
 
     // the level as a number; a change of a whole dB is enough to read it
@@ -3742,7 +3814,8 @@ void MainComponent::setupPerformance()
 {
     performanceButton.setIcon (IconButton::Icon::performance);
     performanceButton.setTooltip (U ("Performance-Ansicht f\xc3\xbcr die B\xc3\xbchne: Ton, Akkord und externer Akkord gro\xc3\x9f, die wichtigen Schalter, "
-                                     "CPU-Last und Latenz auf einen Blick. Noch ein Klick oder ESC f\xc3\xbchrt zur\xc3\xbc" "ck."));
+                                     "CPU-Last und Latenz auf einen Blick. Taste P \xc3\xb6" "ffnet und schlie\xc3\x9f" "t sie; "
+                                     "noch ein Klick oder ESC f\xc3\xbchrt zur\xc3\xbc" "ck."));
     performanceButton.setWantsKeyboardFocus (false);
     performanceButton.onClick = [this] { showPerformance (! performance.isVisible()); };
     setSwitchStyle (performanceButton, SwitchStyle::latch);
@@ -3769,12 +3842,17 @@ void MainComponent::setupPerformance()
     const auto& e = settings.engine;
 
     std::vector<PerformanceView::Switch> list;
-    list.push_back ({ "Erkennung", U ("Hauptschalter der Tonh\xc3\xb6henerkennung und damit der MIDI-Hauptstimme. Aus beendet sofort alle Noten: "
-                                     "Hauptstimme, MIDI-Harmonien und Audio-Harmonizer (wie die Leertaste)."),
+    list.push_back ({ "Erkennung", U ("Hauptschalter der Tonh\xc3\xb6henerkennung. Aus beendet sofort alle Noten: "
+                                     "MIDI-Hauptstimme, MIDI-Harmonien und Audio-Harmonizer (wie die Leertaste)."),
                       state ("enabled"), toggle ("enabled"), nullptr });
-    list.push_back ({ "MIDI-Harmonien", U ("Die Harmoniestimmen auf dem Harmonie-Kanal (Harmonie an/aus). Der Audio-Harmonizer spielt dieselben "
-                                          "Stimmen: aus schaltet auch seine Stimmen ab, die Geige selbst klingt weiter."),
-                      state ("triad"), toggle ("triad"), nullptr });
+    // 2.2: the MIDI outputs on their own (decision 9: the audio harmonizer alone, MIDI off)
+    list.push_back ({ "MIDI-Hauptstimme", U ("Die Hauptstimme als MIDI (Noten, Pitch Bend, Controller auf dem MIDI-Kanal). Aus: es geht kein MIDI "
+                                            "der Hauptstimme hinaus, klingende Noten enden; Erkennung, MIDI-Harmonien und Audio-Harmonizer laufen weiter."),
+                      state ("midiMain"), toggle ("midiMain"), [&e] { return e.enabled; } });
+    list.push_back ({ "MIDI-Harmonien", U ("Die Harmoniestimmen als MIDI auf dem Harmonie-Kanal. Aus: nur das MIDI schweigt, der Audio-Harmonizer "
+                                          "spielt seine Stimmen weiter. Ob \xc3\xbc" "berhaupt Harmonien gebildet werden, legt \xe2\x80\x9eHarmonie\xe2\x80\x9c "
+                                          "im Hauptfenster fest."),
+                      state ("midiHarmony"), toggle ("midiHarmony"), [&e] { return e.enabled && e.triad; } });
     list.push_back ({ "Audio-Harmonizer", U ("Spielt die Harmoniestimmen mit dem eigenen Klang der Geige \xc3\xbc" "ber den Audio-Ausgang."),
                       state ("audioHarmony"), toggle ("audioHarmony"), nullptr });
     list.push_back ({ "Grundton in Harmonien", U ("Ob der unver\xc3\xa4nderte Ton (0 Halbt\xc3\xb6ne) in den Harmonien mitklingt: auf dem Harmonie-Kanal "
@@ -3876,5 +3954,5 @@ void MainComponent::updatePerformance (const AudioHost::Meters& m, const LiveFra
         driver.outputLatency = device->getOutputLatencyInSamples();
         driver.xruns = device->getXRunCount();
     }
-    performance.measure (host.takeLoad(), driver, cameraSettings.enabled);
+    performance.measure (host.takeLoad(), driver, cameraSettings.enabled, camera.cpuSeconds());   // 2.2: the camera's own CPU
 }

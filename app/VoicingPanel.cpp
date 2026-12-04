@@ -42,6 +42,9 @@ namespace
 
     // What "Dreiklang" sets: the played note, the major third and the fifth.
     constexpr uint64_t kTriad = vm::scale::maskBit (0) | vm::scale::maskBit (4) | vm::scale::maskBit (7);
+    // 2.2: what Double-String plays (DoubleString::kOctaveBits): the octaves and the played note itself
+    constexpr uint64_t kOctaves = vm::scale::maskBit (-24) | vm::scale::maskBit (-12) | vm::scale::maskBit (0)
+                                | vm::scale::maskBit (12) | vm::scale::maskBit (24);
 
     juce::String U (const char* utf8) { return juce::String::fromUTF8 (utf8); }
 
@@ -230,11 +233,13 @@ VoicingPanel::VoicingPanel (const juce::String& typeName, bool isFree, uint64_t 
 {
     resetButton.setButtonText (U ("Zur\xc3\xbc" "cksetzen"));
 
-    triadButton.setTooltip (U ("Setzt einen Dreiklang als Ausgangspunkt: gespielter Ton, gro\xc3\x9f" "e Terz (+4) und "
-                               "Quinte (+7). Diatonisch wird daraus je nach Stufe der Tonart Dur, Moll oder vermindert."));
-    resetButton.setTooltip (U ("Holt die reine Harmonieart zur\xc3\xbc" "ck: Hinzugef\xc3\xbcgte Stimmen fallen weg, "
-                               "abgew\xc3\xa4hlte klingen wieder, das \xe2\x80\x9e" "FV\xe2\x80\x9c verschwindet. "
-                               "Nur m\xc3\xb6glich, solange etwas ver\xc3\xa4ndert ist."));
+    triadTip = U ("Setzt einen Dreiklang als Ausgangspunkt: gespielter Ton, gro\xc3\x9f" "e Terz (+4) und "
+                  "Quinte (+7). Diatonisch wird daraus je nach Stufe der Tonart Dur, Moll oder vermindert.");
+    resetTip = U ("Holt die reine Harmonieart zur\xc3\xbc" "ck: Hinzugef\xc3\xbcgte Stimmen fallen weg, "
+                  "abgew\xc3\xa4hlte klingen wieder, das \xe2\x80\x9e" "FV\xe2\x80\x9c verschwindet. "
+                  "Nur m\xc3\xb6glich, solange etwas ver\xc3\xa4ndert ist.");
+    triadButton.setTooltip (triadTip);
+    resetButton.setTooltip (resetTip);
     clearButton.setTooltip (U ("Nimmt alle Stimmen heraus, um von vorn zu beginnen. Ohne Stimme bleibt die Harmonie stumm."));
 
     for (auto* b : { &triadButton, &resetButton, &clearButton })
@@ -248,6 +253,12 @@ VoicingPanel::VoicingPanel (const juce::String& typeName, bool isFree, uint64_t 
     clearButton.onClick = [this] { setMask (0); };
     resetButton.onClick = [this]
     {
+        // 2.2: with Double-String only the preset's octave voices come back (the others would not sound)
+        if (octavesOnly && (preset & ~kOctaves) != 0)
+        {
+            setMask (preset & kOctaves);
+            return;
+        }
         if (bits == preset)
             return;
 
@@ -286,9 +297,14 @@ void VoicingPanel::setMask (uint64_t newMask)
 void VoicingPanel::refresh()
 {
     // A button that would change nothing is greyed out, as on the Mac.
-    resetButton.setEnabled (isModified());
+    resetButton.setEnabled (isModified() && ! (octavesOnly && bits == (preset & kOctaves)));   // 2.2
     clearButton.setEnabled (bits != 0);
-    triadButton.setEnabled (bits != kTriad);
+    triadButton.setEnabled (bits != kTriad && ! octavesOnly);   // 2.2: a triad is no octave voicing
+    triadButton.setTooltip (octavesOnly ? lockedTip() + U ("\n\n") + triadTip : triadTip);
+    resetButton.setTooltip (octavesOnly && (preset & ~kOctaves) != 0
+                                ? U ("Double-String ist an: Holt nur die Oktav-Stimmen der Harmonieart zur\xc3\xbc" "ck, "
+                                     "die anderen w\xc3\xbcrden nicht erklingen.\n\n") + resetTip
+                                : resetTip);
     repaint();
 }
 
@@ -344,8 +360,15 @@ void VoicingPanel::setOctavesOnly (bool on)
     if (on != octavesOnly)
     {
         octavesOnly = on;
-        repaint();
+        refresh();
     }
+}
+
+juce::String VoicingPanel::lockedTip()
+{
+    return U ("Double-String ist an: Nur Oktav-Stimmen (\xe2\x88\x92" "24, \xe2\x88\x92" "12, +12, +24) und der gespielte Ton selbst (0, "
+              "mit \xe2\x80\x9eGrundton in Harmonien\xe2\x80\x9c) sind w\xc3\xa4hlbar. Eine gesetzte andere Stimme erklingt nicht "
+              "und l\xc3\xa4sst sich hier abw\xc3\xa4hlen.");
 }
 
 juce::String VoicingPanel::getTooltip()
@@ -360,10 +383,7 @@ juce::String VoicingPanel::getTooltip()
         return modeTip();
 
     if (const int cell = cellAt (p); cell >= 0)
-        return octavesOnly && ! isOctaveCell (cell)   // 2.2
-                   ? juce::String::fromUTF8 ("Double-String ist an: Nur Oktav-Stimmen (\xe2\x88\x92" "24, \xe2\x88\x92" "12, +12, +24) sind w\xc3\xa4hlbar. "
-                                             "Eine gesetzte andere Stimme l\xc3\xa4sst sich hier abw\xc3\xa4hlen.")
-                   : cellTip();
+        return octavesOnly && ! isOctaveCell (cell) ? lockedTip() : cellTip();   // 2.2
 
     if (juce::Rectangle<int> (kMargin, kMatrixTop, kRowWidth, kMatrixBottom - kMatrixTop).contains (p))
         return matrixTip (freeType);

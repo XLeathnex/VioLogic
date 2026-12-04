@@ -20,7 +20,7 @@ namespace
 
     constexpr int kMargin = 24, kTitleHeight = 26, kGap = 20;
     constexpr int kSwitchHeight = 60, kSwitchGap = 10;
-    constexpr int kRowHeight = 21, kFigureRows = 7;
+    constexpr int kRowHeight = 21, kFigureRows = 8;   // 2.2: 8 (Kamera, Oberfläche)
     constexpr int kFootnoteHeight = 18;
     constexpr int kSwitchBlock = kTitleHeight + 2 * kSwitchHeight + kSwitchGap;
     constexpr int kFigureBlock = kTitleHeight + kFigureRows * kRowHeight + kFootnoteHeight;
@@ -40,6 +40,15 @@ namespace
             return text ("\xe2\x80\x93");
         const auto digits = ms < 9.95f ? juce::String (ms, 1).replaceCharacter ('.', ',') : juce::String (juce::roundToInt (ms));
         return (about ? text ("\xe2\x89\x88 ") : juce::String()) + digits + " ms";
+    }
+
+    /** 2.2: "12-26 ms" where the voices differ (ensemble decoupling), else as milliseconds(). */
+    juce::String millisecondsRange (float low, float high)
+    {
+        if (low < 0.0f || high - low < 0.5f)
+            return milliseconds (low, true);
+        const auto digits = [] (float ms) { return ms < 9.95f ? juce::String (ms, 1).replaceCharacter ('.', ',') : juce::String (juce::roundToInt (ms)); };
+        return digits (low) + text ("\xe2\x80\x93") + digits (high) + " ms";
     }
 
     /** The largest size from `largest` down to `smallest` at which `s` fits `width`, else 0. */
@@ -245,6 +254,10 @@ PerformanceView::DspLatency PerformanceView::dspLatency (const vm::Settings& s, 
     DspLatency d;
     d.detectionMs = (float) ((lag + window + ((double) hops + 0.5) * hopSec) * 1000.0);
     d.harmonizerMs = (float) ((5.0 + 0.5 * fsIn * lag) / fsIn * 1000.0);
+    // 2.2: the ensemble decoupling delays every voice by 8..22 ms more at 1 (Harmonizer, kEnsembleDelayMs)
+    const float ensemble = juce::jlimit (0.0f, 1.0f, s.ensemble);
+    d.harmonizerMaxMs = d.harmonizerMs + ensemble * 22.0f;
+    d.harmonizerMs += ensemble * 8.0f;
     return d;
 }
 
@@ -253,7 +266,7 @@ PerformanceView::PerformanceView() : system (std::make_unique<SystemLoad>())
 {
     setOpaque (true);
     closeButton.setButtonText ("Zur Hauptansicht");
-    closeButton.setTooltip (text ("Schlie\xc3\x9f" "t die Performance-Ansicht (auch mit ESC oder dem Knopf oben rechts neben dem Vollbild-Knopf)."));
+    closeButton.setTooltip (text ("Schlie\xc3\x9f" "t die Performance-Ansicht (auch mit ESC, der Taste P oder dem Knopf oben rechts neben dem Vollbild-Knopf)."));
     closeButton.setWantsKeyboardFocus (false);
     closeButton.onClick = [this] { if (onClose) onClose(); };
     addAndMakeVisible (closeButton);
@@ -299,13 +312,20 @@ void PerformanceView::update (const LiveFrame& f, const vm::Settings& e, const E
     }
 }
 
-void PerformanceView::measure (const AudioHost::Load& load, const Driver& d, bool cameraOn)
+void PerformanceView::measure (const AudioHost::Load& load, const Driver& d, bool cameraOn, double cameraSec)
 {
     driver = d;
     camera = cameraOn;
     system->sample (ownCpu, othersCpu);
 
     const double wall = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    // 2.2: the camera's queue, in percent of one core over the time since the last look
+    if (hasLoad && wall > lastLoadWall && cameraSec >= lastCameraSec)
+    {
+        const float now = (float) ((cameraSec - lastCameraSec) / (wall - lastLoadWall) * 100.0);
+        cameraCpu = cameraCpu < 0.0f ? now : cameraCpu + (now - cameraCpu) * 0.35f;
+    }
+    lastCameraSec = cameraSec;
     const double audio = load.audioSec - lastLoad.audioSec;
     if (hasLoad && d.running && audio > 0.0 && load.callbackSec >= lastLoad.callbackSec)
     {
@@ -318,7 +338,7 @@ void PerformanceView::measure (const AudioHost::Load& load, const Driver& d, boo
         calm (trackingCpu, tracking);
         calm (harmonizerCpu, harmonizer);
         if (ownCpu >= 0.0f)
-            calm (restCpu, juce::jmax (0.0f, ownCpu - callback));
+            calm (restCpu, juce::jmax (0.0f, ownCpu - callback - juce::jmax (0.0f, cameraCpu)));   // 2.2: without the camera
         peakLoad = load.peak * 100.0f;
     }
     else if (! d.running)
@@ -501,7 +521,8 @@ void PerformanceView::paintCpu (juce::Graphics& g, juce::Rectangle<int> area)
     paintRow (g, row(), "VioLogic gesamt", percent (ownCpu), false, ownCpu, false);
     paintRow (g, row(), text ("Tonh\xc3\xb6henerkennung"), percent (trackingCpu), true);
     paintRow (g, row(), "Audio-Harmonizer", audioOn ? percent (harmonizerCpu) : juce::String ("aus"), true);
-    paintRow (g, row(), camera ? text ("Kamera und Oberfl\xc3\xa4" "che") : text ("Oberfl\xc3\xa4" "che"), percent (restCpu), true);
+    paintRow (g, row(), "Kamera", camera ? percent (cameraCpu) : juce::String ("aus"), true);   // 2.2: on its own
+    paintRow (g, row(), text ("Oberfl\xc3\xa4" "che"), percent (restCpu), true);
     paintRow (g, row(), "Andere Programme (Summe)", percent (othersCpu), false, othersCpu / (float) system->cores, false);
     paintRow (g, row(), "Audio-Puffer, Spitze", percent (peakLoad), false, peakLoad, peakLoad >= 80.0f);
     juce::String lost = juce::String (dropouts);
@@ -532,10 +553,17 @@ void PerformanceView::paintLatency (juce::Graphics& g, juce::Rectangle<int> area
     paintRow (g, row(), "Treiber Ausgang", milliseconds (out, false), false);
     paintRow (g, row(), heard ? "VioLogic Erkennung (MIDI), " + noteName (juce::roundToInt (frame.pitch)) : text ("VioLogic Erkennung (MIDI), bei A4"),
               milliseconds (dsp.detectionMs, true), true);
-    paintRow (g, row(), "VioLogic Audio-Harmonizer", audioOn ? milliseconds (dsp.harmonizerMs, true) : juce::String ("aus"), true);
+    paintRow (g, row(), "VioLogic Audio-Harmonizer", audioOn ? millisecondsRange (dsp.harmonizerMs, dsp.harmonizerMaxMs) : juce::String ("aus"), true);
     paintRow (g, row(), "Gesamt MIDI (Eingang + Erkennung)", milliseconds (in >= 0.0f ? in + dsp.detectionMs : -1.0f, true), false);
+    const bool both = in >= 0.0f && out >= 0.0f;   // 2.2: ranges with the ensemble decoupling
     paintRow (g, row(), "Gesamt Audio (Ein- + Ausgang + Harmonizer)",
-              audioOn ? milliseconds (in >= 0.0f && out >= 0.0f ? in + out + dsp.harmonizerMs : -1.0f, true) : juce::String ("aus"), false);
+              audioOn ? (both ? millisecondsRange (in + out + dsp.harmonizerMs, in + out + dsp.harmonizerMaxMs) : milliseconds (-1.0f, true))
+                      : juce::String ("aus"), false);
+    // 2.2: a new note's voices start once the detection has its pitch
+    paintRow (g, row(), text ("Einsatz neuer T\xc3\xb6ne (Audio)"),
+              audioOn ? (both ? millisecondsRange (in + dsp.detectionMs + dsp.harmonizerMs + out, in + dsp.detectionMs + dsp.harmonizerMaxMs + out)
+                              : milliseconds (-1.0f, true))
+                      : juce::String ("aus"), false);
 
     g.setFont (font (11.5f));
     g.setColour (colour::tertiary);

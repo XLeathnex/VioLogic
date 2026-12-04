@@ -169,6 +169,10 @@ struct Settings
     // --- MPE: every note on its own channel 2..16, bend range 48 (OutputStage)
     bool         mpe            = false;
 
+    // --- 2.2: the MIDI outputs (Engine: dropped at the end of process(); the audio harmonizer runs either way)
+    bool         midiMain       = true;     ///< "MIDI-Hauptstimme": notes, bend and controllers of the main voice (midiChannel, with mpe channel 1 and the member channels)
+    bool         midiHarmony    = true;     ///< "MIDI-Harmonien": the harmony channel (triadChannel)
+
     // --- freeze: what sounds on that track stays, nothing new is sent there (OutputStage). Not stored.
     bool         freezeSolo     = false;
     bool         freezeHarmony  = false;

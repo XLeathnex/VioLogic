@@ -121,6 +121,8 @@ namespace
         list.push_back (toggle ("rootInHarmony", "Grundton in Harmonien", &E::rootInHarmony));   // 2.2
         list.push_back (toggle ("glissLock", "Glissando-Sperre", &E::glissLock));                   // 2.2
         list.push_back (toggle ("doubleString", "Double-String-Erkennung (Beta)", &E::doubleString)); // 2.2
+        list.push_back (toggle ("midiMain", "MIDI-Hauptstimme", &E::midiMain));                     // 2.2
+        list.push_back (toggle ("midiHarmony", "MIDI-Harmonien", &E::midiHarmony));                  // 2.2
         list.push_back (toggle ("audioHarmony", "Audio-Harmonizer", &E::audioHarmony));
         list.push_back (range ("harmonyGain", "Harmonie-Pegel (Audio)", &E::harmonyGainDb, -60.0, 6.0, 0.5));
         list.push_back (range ("harmonyTrim", "Harmonizer-Eingang (Trim)", &E::harmonyTrimDb, -24.0, 12.0, 0.5));   // 2.2

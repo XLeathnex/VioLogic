@@ -226,6 +226,28 @@ private:
     bool fadeFromOctaves = false;            // the outgoing processor: OctaveShifter (else Harmonizer)
     int  octaveClipHold = 0;                 // 2.2: the clip LED in double-string mode, in samples
 
+    // 2.2: the MIDI outputs (Settings::midiMain "MIDI-Hauptstimme", midiHarmony "MIDI-Harmonien").
+    // At the end of process() (and shutdown()) the events of a switched-off output are dropped:
+    //  - main voice: midiChannel; with mpe channel 1 and every member channel except the harmony
+    //    channel while the harmony is on. Harmony: triadChannel (with mpe only while triad is on).
+    //  - harmony on the main channel (no mpe, triadChannel == midiChannel): a note-on of one of the
+    //    stage's harmony notes counts as harmony, every other note as main voice; bend and
+    //    controllers there pass while either output is on.
+    //  - a note-off passes while its note sounds at the receiver (it went out) or its output is on;
+    //    registered-parameter controllers (6, 38, 98-101), all notes/sound off and other channels always pass.
+    // Switched off: the notes of that output sounding at the receiver end at once (note-offs at the
+    // start of the block, no stuck notes). Switched on again: the bend, channel pressure and
+    // controllers it missed are sent first; its notes come with the next note-on.
+    void  filterMidiOutputs (const Settings& s, size_t from, MidiEventList& out);
+    int   midiOutputOf (const Settings& s, int channel, int note) const noexcept;   // 1 main, 2 harmony, 0 other
+    bool  midiChannelOn (const Settings& s, int channel, bool mainOn, bool harmonyOn) const noexcept;
+    void  midiOutputsReset() noexcept;
+    static constexpr int kOutCtl = 122;          // controllers 0..119, then channel pressure, then bend
+    uint8_t outNote[16][128] = {};               // who made a note sound at the receiver: 0 none, 1 main, 2 harmony
+    int16_t outWant[16][kOutCtl] = {};           // the last value the engine produced, -1 none
+    int16_t outSent[16][kOutCtl] = {};           // the last value that went out, -1 none
+    bool  outMainWas = true, outHarmonyWas = true;
+
     // configuration cache
     bool   configured = false;
     int    cfgLowest = -1, cfgHighest = -1;
