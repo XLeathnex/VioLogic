@@ -16,6 +16,16 @@ namespace
     constexpr float  kMpeBendRange = 48.0f;      // what MPE instruments expect on the member channels
     constexpr int    kDropFromNote = 69;         // drop voicing: from A4 up, the A and E string
 
+    // 2.2: the audio voices' targets (Engine::updateHarmonizerFrame)
+    constexpr double kRetargetMs = 25.0;         // a new root without a new attack or a step must last this long
+    constexpr float  kStepSemis = 0.5f;          // the tracked pitch moving this far in one hop: a step to a new note
+    constexpr float  kSlideSemis = 0.5f;         // a slide: this far from the last stable note ...
+    constexpr double kSlideMs = 60.0;            // ... after moving continuously for at least this long
+    constexpr float  kPlateauBand = 0.15f;       // a stable note: the pitch centre stays this close ...
+    constexpr double kPlateauMs = 50.0;          // ... for this long
+    constexpr double kSlideFastMs = 10.0, kSlideCentreMs = 60.0;   // pitch smoothing of the slide detector
+    constexpr double kLockBendMs = 80.0;         // glissando lock: the voices settle on their notes over about this
+
 
     inline double noteToHz (double note, double a4) noexcept
     {
@@ -76,6 +86,7 @@ void Engine::prepare (double sampleRate)
     frameFrozen = false;
     lastRoot = -1;
     liveHops = 0;
+    audioAnchorReset();   // 2.2
     hopEvents.clear();
     hopEvents.reserve (64);
     wasEnabled = true;
@@ -163,6 +174,7 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
         harmonizer.reset();
         frame = Harmonizer::Frame();
         harmonizerOn = audio;
+        audioAnchorReset();   // 2.2
     }
 
     if (hasOutput && ! audio)
@@ -204,6 +216,72 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
 
     if (audio && spanStart < numSamples)
         harmonizer.process (input + spanStart, left + spanStart, right + spanStart, numSamples - spanStart, settings);
+
+    fillAudioMeter (audio);   // 2.2
+}
+
+// 2.2: the clip LED and the voices of the audio harmonizer, for the display (0 while it is off)
+void Engine::fillAudioMeter (bool audio) noexcept
+{
+    currentMeter.harmonyClip = audio && harmonizer.clipping();
+    currentMeter.audioVoiceCount = 0;
+    if (! audio || ! frame.sounding || ! (frame.periodSamples > 0.0f))
+        return;
+    const float played = hzToNote (fsIn / (double) frame.periodSamples, cfgA4);
+    int n = 0;
+    if (frame.root)
+        currentMeter.audioVoice[n++] = played;
+    for (int i = 0; i < frame.voiceCount && n < scale::kMaxVoices; ++i)
+        currentMeter.audioVoice[n++] = played + frame.semitones[i];
+    currentMeter.audioVoiceCount = n;
+}
+
+void Engine::audioAnchorReset() noexcept
+{
+    audioRoot = pendingRoot = -1;
+    audioCount = pendingHops = 0;
+    movingHops = stillHops = 0;
+    sliding = glissLocked = false;
+    lockBend = 0.0f;
+}
+
+// 2.2: a local slide detector on the tracked pitch (NoteTracker may offer one later): the pitch
+// has left the last stable note by more than kSlideSemis, moving for at least kSlideMs, without
+// settling. A stable note is a pitch centre that stays within kPlateauBand for kPlateauMs.
+void Engine::trackSlide (float pitch, bool restart) noexcept
+{
+    const double hopSec = (double) hop / fs;
+    if (restart)
+    {
+        slideFast = slideCentre = plateauPitch = stillRef = pitch;
+        movingHops = stillHops = 0;
+        sliding = false;
+        return;
+    }
+    slideFast += (pitch - slideFast) * (float) (1.0 - std::exp (-hopSec / (kSlideFastMs * 0.001)));
+    slideCentre += (pitch - slideCentre) * (float) (1.0 - std::exp (-hopSec / (kSlideCentreMs * 0.001)));
+
+    if (std::abs (slideFast - plateauPitch) > kPlateauBand)
+        ++movingHops;
+    else
+        movingHops = 0;
+    if (movingHops * hopSec * 1000.0 >= kSlideMs && std::abs (slideFast - plateauPitch) > kSlideSemis)
+        sliding = true;
+
+    if (std::abs (slideCentre - stillRef) <= kPlateauBand)
+        ++stillHops;
+    else
+    {
+        stillRef = slideCentre;
+        stillHops = 0;
+    }
+    if (stillHops * hopSec * 1000.0 >= kPlateauMs)
+    {
+        plateauPitch = stillRef;
+        stillHops = 0;
+        movingHops = 0;
+        sliding = false;
+    }
 }
 
 void Engine::updateHarmonizerFrame (const Settings& s) noexcept
@@ -246,10 +324,19 @@ void Engine::updateHarmonizerFrame (const Settings& s) noexcept
         frame.frozen = true;
         frame.sounding = true;
         frame.periodSamples = period (frozenPitch);
+        bool frozenUnison = false;
         for (int i = 0; i < stage.triadCount() && frame.voiceCount < Harmonizer::kMaxVoices; ++i)
-            if (stage.triadNote (i) != lastRoot)      // the unison is the violin itself
+            if (stage.triadNote (i) != lastRoot)
                 frame.semitones[frame.voiceCount++] = (float) stage.triadNote (i) - frozenPitch;
+            else
+                frozenUnison = true;
         applyDropVoicing (frame, lastRoot, s);
+        // 2.2: the violin plays on over a frozen chord, so its unison is no longer the violin. Where the
+        // violin is not heard (dryKill) and rootInHarmony is on, it loops like the other voices
+        // (unshifted, unfiltered: see Harmonizer); with the violin heard it stays as in 2.1.
+        if (s.rootInHarmony && s.dryKill && frozenUnison && frame.voiceCount < Harmonizer::kMaxVoices)
+            frame.semitones[frame.voiceCount++] = (float) lastRoot - frozenPitch;
+        audioAnchorReset();
         return;
     }
 
@@ -257,6 +344,7 @@ void Engine::updateHarmonizerFrame (const Settings& s) noexcept
     if (root < 0 || ! tracker.isActive())
     {
         liveHops = 0;
+        audioAnchorReset();   // 2.2
         return;
     }
     ++liveHops;
@@ -265,14 +353,85 @@ void Engine::updateHarmonizerFrame (const Settings& s) noexcept
     // (vibrato, intonation), at 0 they stay on the tempered note.
     const float pitch = tracker.trackedPitch();
     const float follow = std::min (std::max (s.vibratoCoupling, 0.0f), 1.0f);
-    const float drift = (1.0f - follow) * (pitch - (float) root);
+
+    // 2.2: which chord the audio voices aim at (flutter protection, glissando lock). The stage's
+    // chord follows the tracked note, so the jump guard holds the voices as it holds the MIDI.
+    int cur[scale::kMaxVoices];
+    const int curCount = std::min (stage.triadCount(), scale::kMaxVoices);
+    for (int i = 0; i < curCount; ++i)
+        cur[i] = stage.triadNote (i);
+
+    const unsigned attacks = tracker.attacks();
+    const bool attackNow = attacks != audioAttacks;
+    audioAttacks = attacks;
+    const bool step = audioRoot >= 0 && std::abs (pitch - lastTracked) >= kStepSemis;
+    lastTracked = pitch;
+    const bool fresh = audioRoot < 0 || attackNow || step;
+    trackSlide (pitch, fresh);
+
+    bool take = false;
+    if (fresh)
+    {
+        take = true;
+        glissLocked = false;   // a new attack, or a clean step to a new note: the harmony comes along at once
+    }
+    else if (s.glissLock && (glissLocked || sliding))
+    {
+        if (! glissLocked)
+            lockBend = follow * (pitch - (float) audioRoot);
+        glissLocked = true;    // a slide without a new attack: the voices stay on their notes
+    }
+    else if (root == audioRoot)
+    {
+        take = curCount != audioCount;   // the chord moved under the same note (external chords): at once
+        for (int i = 0; i < curCount && ! take; ++i)
+            take = cur[i] != audioNotes[i];
+    }
+    else
+    {
+        // a new root without an attack or a step (a semitone border, a short excursion): only once it lasts
+        pendingHops = root == pendingRoot ? pendingHops + 1 : 1;
+        pendingRoot = root;
+        take = (double) pendingHops * (double) hop / fs * 1000.0 >= kRetargetMs;
+    }
+    if (! s.glissLock)
+        glissLocked = false;
+    if (take)
+    {
+        audioRoot = root;
+        audioCount = curCount;
+        for (int i = 0; i < curCount; ++i)
+            audioNotes[i] = cur[i];
+        pendingRoot = -1;
+        pendingHops = 0;
+    }
+    if (root == audioRoot)
+        pendingHops = 0;
+
+    // How far the voices move with the player, in semitones from their notes. Unlocked as in 2.1:
+    // the coupled share of the distance from the root. Locked: only what is left of that when the
+    // slide began (settling within ~80 ms), and the coupled vibrato once the pitch rests again.
+    float bend = follow * (pitch - (float) audioRoot);
+    if (glissLocked)
+    {
+        lockBend *= (float) std::exp (-(double) hop / fs / (kLockBendMs * 0.001));
+        bend = lockBend + (sliding ? 0.0f : follow * (pitch - plateauPitch));
+    }
 
     frame.sounding = true;
     frame.periodSamples = period (pitch);
-    for (int i = 0; i < stage.triadCount() && frame.voiceCount < Harmonizer::kMaxVoices; ++i)
-        if (stage.triadNote (i) != root)
-            frame.semitones[frame.voiceCount++] = (float) (stage.triadNote (i) - root) - drift;
-    applyDropVoicing (frame, root, s);
+    bool unison = false;
+    for (int i = 0; i < audioCount && frame.voiceCount < Harmonizer::kMaxVoices; ++i)
+        if (audioNotes[i] != audioRoot)
+            frame.semitones[frame.voiceCount++] = (float) audioNotes[i] - pitch + bend;
+        else
+            unison = true;
+    applyDropVoicing (frame, audioRoot, s);
+
+    // 2.2: the root in the harmony (Settings::rootInHarmony) is the violin itself, unprocessed
+    // (the harmonizer adds it only where the dry violin is not already heard). Off: no unison at all.
+    const bool unisonInVoicing = (scale::cleanFreeMask (voicingMask (s)) & scale::maskBit (0)) != 0;
+    frame.root = s.rootInHarmony && (unison || unisonInVoicing);
 }
 
 void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)

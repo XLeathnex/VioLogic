@@ -121,6 +121,7 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_bow.h"
 #include "test_bowcue.h"
 #include "test_ui.h"
+#include "test_harmonizer22.h"   // 2.2: audio harmonizer
 
 //==============================================================================
 // Single bowed notes over the whole range of a 7-string violin.
@@ -1259,6 +1260,9 @@ const TestCase kTests[] = {
     { "zoom steps", zoomSteps },
     { "loudness window", loudnessWindow },
     { "output routing", outputRouting },
+    // 2.2: audio harmonizer
+    { "harmonizer 2.2: level, tone per voice, root, freeze, limiter", harmonizer22 },
+    { "harmonizer 2.2: engine voice targets", harmonizer22Engine },
 };
 
 } // namespace

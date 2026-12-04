@@ -185,6 +185,23 @@ private:
     bool bowCue = false;
     uint32_t lastRevoices = 0;       // OutputStage::revoiceCount() at the last harmonizer frame
 
+    // 2.2: the notes the audio voices aim at. They follow the tracked note (and so the jump guard),
+    // change at once on a new attack or a step, after kRetargetMs otherwise (flutter), and stay
+    // during a slide with Settings::glissLock. The slide detector is local (see trackSlide).
+    void  audioAnchorReset() noexcept;
+    void  trackSlide (float pitch, bool restart) noexcept;
+    void  fillAudioMeter (bool audio) noexcept;
+    int   audioRoot = -1;
+    int   audioCount = 0;
+    int   audioNotes[scale::kMaxVoices] = {};
+    int   pendingRoot = -1, pendingHops = 0;
+    unsigned audioAttacks = 0;
+    float lastTracked = 0.0f;
+    float slideFast = 0.0f, slideCentre = 0.0f, plateauPitch = 0.0f, stillRef = 0.0f;
+    int   movingHops = 0, stillHops = 0;
+    bool  sliding = false, glissLocked = false;
+    float lockBend = 0.0f;
+
     // configuration cache
     bool   configured = false;
     int    cfgLowest = -1, cfgHighest = -1;

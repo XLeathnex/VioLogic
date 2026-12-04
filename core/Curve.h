@@ -212,6 +212,27 @@ namespace curve
         const float lo = std::min (Y (k), Y (k + 1)), hi = std::max (Y (k), Y (k + 1));
         return out (std::min (std::max (v, lo), hi));
     }
+
+    /** 2.2: the share of the body a voice keeps, at its target pitch (0..1). */
+    inline float formantAt (const Curve& c, float note) noexcept
+    {
+        const float v = value (c, note);
+        return std::isfinite (v) ? std::min (std::max (v, kFormantLow), kFormantHigh) : kFormantHigh;
+    }
+
+    /** 2.2: a voice's high-cut in Hz at its target pitch (log-interpolated), inside the curve's range. */
+    inline float hiCutAt (const Curve& c, float note) noexcept
+    {
+        const float v = value (c, note, true);
+        return std::isfinite (v) ? std::min (std::max (v, kHiCutLowHz), kHiCutHighHz) : kHiCutHighHz;
+    }
+
+    /** 2.2: the harmony level in dB at the played pitch, inside its range. */
+    inline float levelDbAt (const Curve& c, float note) noexcept
+    {
+        const float v = value (c, note);
+        return std::isfinite (v) ? std::min (std::max (v, kLevelLowDb), kLevelHighDb) : 0.0f;
+    }
 }
 
 } // namespace vm
