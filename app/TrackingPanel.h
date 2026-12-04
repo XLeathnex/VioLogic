@@ -26,6 +26,10 @@ public:
 
     std::function<void (const Values&)> onChange;   // after every change by the user
 
+    /** 2.2: Double-String is on: the jump guard is off and its controls are locked; `why` is their
+        tooltip. The value stays as it is (the profile's) and counts again when unlocked. */
+    void setJumpLocked (bool locked, const juce::String& why);
+
     const Values& values() const noexcept   { return current; }
 
     void paint (juce::Graphics&) override;
@@ -47,6 +51,8 @@ private:
     void changed();
 
     Values current;
+    bool jumpLocked = false;   // 2.2
+    juce::StringArray unlockedTips;   // the jump guard's tooltips while it is not locked
     Switch attackSwitch, sustainSwitch, jumpSwitch;
     juce::Slider attackSlider, sustainSlider, intervalSlider, windowSlider, lockSlider, bridgeSlider;
 

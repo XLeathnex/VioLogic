@@ -93,6 +93,7 @@ AudioHost::Meters AudioHost::takeMeters() noexcept
     m.audioVoiceCount = juce::jlimit (0, vm::scale::kMaxVoices, mAudioVoiceCount.load());
     for (int i = 0; i < m.audioVoiceCount; ++i)
         m.audioVoice[i] = mAudioVoice[i].load();
+    m.harmonyClip = mHarmonyClip.exchange (false);
     return m;
 }
 
@@ -361,6 +362,8 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
     for (int i = 0; i < voices; ++i)
         mAudioVoice[i].store (meter.audioVoice[i]);
     mAudioVoiceCount.store (voices);
+    if (meter.harmonyClip)   // 2.2: the clip lamp, latched until takeMeters()
+        mHarmonyClip.store (true);
 
     // 2.2: the load. A callback longer than the audio it carries, or one that comes so late that
     // at least one is missing, is a dropout (not in the first half second, while the device settles).
@@ -386,51 +389,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
     }
 }
 
-//==============================================================================
-// 2.2: the one-shot sound
-
-void AudioHost::playOneShot (const float* samples, int count)
-{
-    stopOneShot();
-    if (samples == nullptr || count <= 0)
-        return;
-    if (shotBuffer == nullptr)
-        shotBuffer = std::make_unique<float[]> ((size_t) kOneShotMax);
-    const int n = std::min (count, kOneShotMax);
-    std::copy (samples, samples + n, shotBuffer.get());
-    shotLength.store (n);
-    shotPos.store (0);
-    shotData.store (shotBuffer.get());
-}
-
-void AudioHost::stopOneShot() noexcept
-{
-    shotData.store (nullptr);
-    // the audio thread may still be inside its mix with the old pointer: wait for that block
-    while (shotReading.load())
-        std::this_thread::yield();
-}
-
-void AudioHost::mixOneShot (float* left, float* right, int numSamples) noexcept
-{
-    shotReading.store (true);
-    if (const float* data = shotData.load(); data != nullptr && left != nullptr)
-    {
-        const int pos = shotPos.load (std::memory_order_relaxed);
-        const int n = std::max (0, std::min (numSamples, shotLength.load (std::memory_order_relaxed) - pos));
-        if (right != nullptr)
-        {
-            juce::FloatVectorOperations::add (left, data + pos, n);
-            juce::FloatVectorOperations::add (right, data + pos, n);
-        }
-        else
-            juce::FloatVectorOperations::add (left, data + pos, n);
-        shotPos.store (pos + n, std::memory_order_relaxed);
-        if (pos + n >= shotLength.load (std::memory_order_relaxed))
-            shotData.compare_exchange_strong (data, nullptr);
-    }
-    shotReading.store (false);
-}
+//=======================================================================}
 
 void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* device)
 {

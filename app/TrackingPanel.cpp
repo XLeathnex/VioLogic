@@ -126,6 +126,34 @@ TrackingPanel::TrackingPanel (const Values& v)
     setSize (kWidth, kHeight);
 }
 
+void TrackingPanel::setJumpLocked (bool locked, const juce::String& why)
+{
+    juce::SettableTooltipClient* const tipped[] = { &jumpSwitch.offButton, &jumpSwitch.onButton,
+                                                    &intervalSlider, &windowSlider, &lockSlider };
+    if (locked && ! jumpLocked)
+    {
+        unlockedTips.clear();
+        for (auto* c : tipped)
+            unlockedTips.add (c->getTooltip());
+    }
+    else if (! locked && jumpLocked)
+    {
+        for (int i = 0; i < unlockedTips.size(); ++i)
+            tipped[i]->setTooltip (unlockedTips[i]);
+    }
+    if (locked)
+        for (auto* c : tipped)
+            c->setTooltip (why);
+
+    jumpLocked = locked;
+    jumpSwitch.row.setEnabled (! locked);
+    for (auto* b : { &jumpSwitch.offButton, &jumpSwitch.onButton })
+        b->setEnabled (! locked);
+    for (auto* s : { &intervalSlider, &windowSlider, &lockSlider })
+        s->setEnabled (current.jumpOn && ! locked);
+    repaint();
+}
+
 void TrackingPanel::changed()
 {
     current.attackOn = attackSwitch.isOn();
@@ -141,7 +169,7 @@ void TrackingPanel::changed()
     attackSlider.setEnabled (current.attackOn);
     sustainSlider.setEnabled (current.sustainOn);
     for (auto* s : { &intervalSlider, &windowSlider, &lockSlider })
-        s->setEnabled (current.jumpOn);
+        s->setEnabled (current.jumpOn && ! jumpLocked);
     repaint();
 
     if (onChange)
@@ -211,10 +239,10 @@ void TrackingPanel::paint (juce::Graphics& g)
     // Jump guard: heading line, then the three sub rows.
     g.setFont (font (12.5f));
     g.setColour (colour::secondary);
-    g.drawText ("Sprungschutz", juce::Rectangle<int> (kMargin, kGroup3Y, kContentW, kNameH),
-                juce::Justification::centredLeft, false);
+    g.drawText (jumpLocked ? juce::String::fromUTF8 ("Sprungschutz \xe2\x80\x93 gesperrt durch Double-String") : juce::String ("Sprungschutz"),
+                juce::Rectangle<int> (kMargin, kGroup3Y, kContentW, kNameH), juce::Justification::centredLeft, false);
 
-    const float alpha = current.jumpOn ? 1.0f : 0.5f;
+    const float alpha = current.jumpOn && ! jumpLocked ? 1.0f : 0.5f;
     const auto subRow = [&g, alpha] (const juce::String& name, const juce::String& value, int top)
     {
         g.setFont (font (12.5f));

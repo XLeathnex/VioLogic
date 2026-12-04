@@ -84,8 +84,8 @@ namespace
         "Stellt mit einem Klick die Werte von vor dem Einmessen wieder her \xe2\x80\x93 auch nach dem Speichern, solange dieses "
         "Fenster offen ist.";
     const char* const kSaveTip =
-        "\xc3\x9c" "bernimmt die neuen Werte: Erkennung und Kamera-Totzone ins Instrumenten-Profil, Harmonizer-Kurven und Pegel "
-        "ins aktuelle Preset.";
+        "\xc3\x9c" "bernimmt die neuen Werte: Erkennung, Kamera-Totzone und Pegel je Saite ins Geigen-Preset, "
+        "Harmonizer-Kurven und Harmonie-Pegel ins aktuelle Sound-Preset.";
     const char* const kDoneTip =
         "Schlie\xc3\x9ft das Fenster. Die gespeicherten Werte bleiben.";
     const char* const kAllPresetsTip =
@@ -976,10 +976,10 @@ void CalibrationWizard::rebuildTable()
 
     // --- the audio harmonizer: the preset
     const int slot = session.host.presetSlot();
-    section (slot > 0 ? U ("Audio-Harmonizer \xe2\x80\x93 Preset ") + quoted (session.host.presetLabel())
+    section (slot > 0 ? U ("Audio-Harmonizer \xe2\x80\x93 Sound-Preset ") + quoted (session.host.presetLabel())
                       : U ("Audio-Harmonizer \xe2\x80\x93 aktuelle Einstellungen"));
     if (slot <= 0)
-        note (U ("Kein Preset geladen \xe2\x80\x93 die Harmonizer-Werte gelten f\xc3\xbcr die aktuellen Einstellungen."), colour::secondary, 24);
+        note (U ("Kein Sound-Preset geladen \xe2\x80\x93 die Harmonizer-Werte gelten f\xc3\xbcr die aktuellen Einstellungen."), colour::secondary, 24);
     for (const auto& c : r->changes)
         if (c.key.rfind ("formantCurve@", 0) == 0)
             value (U (c.label), percentText (c.before), percentText (c.after), c.changed, { &c }, percentText (c.wanted));
@@ -1254,7 +1254,7 @@ void CalibrationWizard::paintIntro (juce::Graphics& g)
     const vm::Settings& engine = host.savedEngine();
     const bool camera = host.cameraDelivering();
     const std::pair<juce::String, juce::String> facts[] = {
-        { U ("Instrumenten-Profil"), quoted (host.profileName()) },
+        { U ("Geigen-Preset"), quoted (host.profileName()) },
         { U ("Preset"), host.presetSlot() > 0 ? host.presetLabel() : U ("kein Preset geladen") },
         { U ("Harmonizer gemessen mit"), measuredWith (engine) },
         { U ("Kamera"), camera ? U ("an \xe2\x80\x93 die Totzone wird beim Spielen gemessen.") : U ("aus \xe2\x80\x93 die Totzone bleibt, wie sie ist.") },

@@ -52,6 +52,8 @@ public:
         bool  glissHeld = false;     ///< the glissando lock held the harmony since the last snapshot
         int   audioVoiceCount = 0;   ///< voices of the audio harmonizer
         float audioVoice[vm::scale::kMaxVoices] = {};   ///< their pitches, fractional MIDI notes
+        // --- 2.2
+        bool  harmonyClip = false;   ///< the harmonizer's input (after its trim) clipped since the last snapshot
     };
 
     /** 2.2: what the audio callback costs, for the performance view. Totals since the device
@@ -219,6 +221,7 @@ private:
     // meters (2.1)
     hostparts::LevelRange levelRange;              // the display's min/max band
     std::atomic<unsigned> mBowStrokes { 0 };
+    std::atomic<bool> mHarmonyClip { false };   // 2.2: latched until takeMeters()
     std::atomic<uint32_t> mChord { hostparts::packChord (hostparts::ChordFields()) };
     std::atomic<uint32_t> mChordKeys[4] { { 0 }, { 0 }, { 0 }, { 0 } };
 

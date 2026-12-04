@@ -77,6 +77,7 @@ namespace
     constexpr int kGestureSliderNameY = kGestureBoxY + kControlH + 8;          // 600
     constexpr int kGestureSliderY = kGestureSliderNameY + kNameH + 2;          // 620
     static_assert (kGestureSliderY + kSliderH <= kBodyBottom, "the gestures tab fits");
+    constexpr int kGestureSwitchW = 72;                                        // 2.2: Aus | An of nod and shake
 
     // Tab "Bogenhand": switch and live state; threshold and debounce; the dip and the counters; a short help.
     constexpr int kBowRowY = kBodyY;                                           // 440
@@ -194,6 +195,15 @@ namespace
     const char* const kShakeTip =
         "Was ein Kopfsch\xc3\xbctteln (kurz zur einen und zur anderen Seite) ausl\xc3\xb6st. Was auf der B\xc3\xbchne "
         "nicht versehentlich passieren darf, besser auf einen Fu\xc3\x9fschalter legen.";
+
+    // 2.2
+    const char* const kNodOnTip =
+        "Nicken an oder aus. Aus: Ein Nicken l\xc3\xb6st nichts aus, die Zuordnung bleibt gespeichert. Auch per MIDI "
+        "schaltbar (\xe2\x80\x9eKamera: Kopfnicken an/aus\xe2\x80\x9c), etwa f\xc3\xbcr Songs mit viel Kopfbewegung.";
+
+    const char* const kShakeOnTip =
+        "Kopfsch\xc3\xbctteln an oder aus. Aus: Ein Kopfsch\xc3\xbctteln l\xc3\xb6st nichts aus, die Zuordnung bleibt "
+        "gespeichert. Auch per MIDI schaltbar (\xe2\x80\x9eKamera: Kopfsch\xc3\xbctteln an/aus\xe2\x80\x9c).";
 
     const char* const kSensitivityTip =
         "Wie deutlich eine Kopfbewegung sein muss. H\xc3\xb6her erkennt auch kleine Bewegungen, l\xc3\xb6st aber "
@@ -619,6 +629,12 @@ CameraPanel::CameraPanel (const CameraSettings& s, const juce::StringArray& came
         b->onChange = [this] { readControls(); notify(); };
         place (*b, tabGestures);
     }
+    // 2.2: nod and shake each on or off
+    setupSwitch (nodOffButton, nodOnButton, nodRow, 9, current.nodOn, kNodOnTip);
+    setupSwitch (shakeOffButton, shakeOnButton, shakeRow, 10, current.shakeOn, kShakeOnTip);
+    place (nodRow, tabGestures);
+    place (shakeRow, tabGestures);
+    showGestureSwitches();
     setupSlider (sensitivitySlider, tabGestures, 0.0, 100.0, 1.0, 50.0, current.gestures.sensitivity * 100.0, kSensitivityTip);
     setupSlider (cooldownSlider, tabGestures, 0.3, 5.0, 0.1, 1.2, current.gestures.cooldownMs / 1000.0, kCooldownTip);
 
@@ -787,6 +803,9 @@ void CameraPanel::readControls()
     current.shakeAction = juce::jlimit (0, (int) CameraSettings::numActions - 1, shakeBox.getSelectedId() - 1);
     current.gestures.sensitivity = (float) (sensitivitySlider.getValue() / 100.0);
     current.gestures.cooldownMs = (float) (juce::roundToInt (cooldownSlider.getValue() * 10.0) * 100);
+    current.nodOn = nodOnButton.getToggleState();       // 2.2
+    current.shakeOn = shakeOnButton.getToggleState();
+    showGestureSwitches();
 
     // 2.1
     current.pad.useMarker = markerOnButton.getToggleState() && current.marker.valid;
@@ -893,6 +912,24 @@ void CameraPanel::setDocked (bool shouldBeDocked)
 
     closeButton.setVisible (docked);
     resized();
+}
+
+void CameraPanel::setGesturesOn (bool nodOn, bool shakeOn)
+{
+    current.nodOn = nodOn;
+    current.shakeOn = shakeOn;
+    nodOnButton.setToggleState (nodOn, juce::dontSendNotification);
+    nodOffButton.setToggleState (! nodOn, juce::dontSendNotification);
+    shakeOnButton.setToggleState (shakeOn, juce::dontSendNotification);
+    shakeOffButton.setToggleState (! shakeOn, juce::dontSendNotification);
+    showGestureSwitches();
+}
+
+/** 2.2: a gesture that is off dims its action box (the action stays chosen). */
+void CameraPanel::showGestureSwitches()
+{
+    nodBox.setAlpha (current.nodOn ? 1.0f : 0.5f);
+    shakeBox.setAlpha (current.shakeOn ? 1.0f : 0.5f);
 }
 
 void CameraPanel::setDeadZone (float zone)
@@ -1145,9 +1182,11 @@ void CameraPanel::showFrame (const juce::Image& preview, const cam::Pose& pose, 
     {
         const bool nod = gesture == cam::Gesture::Nod;
         const int action = nod ? current.nodAction : current.shakeAction;
+        const bool on = nod ? current.nodOn : current.shakeOn;   // 2.2
         showEventLine ((nod ? juce::String ("Nicken erkannt") : U ("Kopfsch\xc3\xbctteln erkannt")) + ": "
-                           + (action > CameraSettings::actionNone && action < CameraSettings::numActions
-                                  ? U (kActionNames[action]) : juce::String ("keine Aktion zugewiesen")),
+                           + (! on ? juce::String ("ausgeschaltet")
+                                   : action > CameraSettings::actionNone && action < CameraSettings::numActions
+                                         ? U (kActionNames[action]) : juce::String ("keine Aktion zugewiesen")),
                        false, kEventShownMs);
     }
 
@@ -1279,6 +1318,9 @@ void CameraPanel::resized()
     flickCooldownSlider.setBounds (kCol2X, kFlickSliderY, kColW, kSliderH);
     nodBox.setBounds (kCol1X, kGestureBoxY, kColW, kControlH);
     shakeBox.setBounds (kCol2X, kGestureBoxY, kColW, kControlH);
+    // 2.2: the switches on the name lines, at the right of their column
+    nodRow.setBounds (kCol1X + kColW - kGestureSwitchW, kGestureNameY - 2, kGestureSwitchW, kNameH + 2);
+    shakeRow.setBounds (kCol2X + kColW - kGestureSwitchW, kGestureNameY - 2, kGestureSwitchW, kNameH + 2);
     sensitivitySlider.setBounds (kCol1X, kGestureSliderY, kColW, kSliderH);
     cooldownSlider.setBounds (kCol2X, kGestureSliderY, kColW, kSliderH);
 

@@ -227,8 +227,8 @@ namespace
         list.push_back (action ("chordReset", "Akkord zur\xc3\xbc" "cksetzen"));
         list.push_back (action ("padZero", "Kamera: Nullpunkt setzen"));
         list.push_back (action ("padCentre", "Kamera: Totzone mittig setzen"));
-        list.push_back (action ("profileNext", "N\xc3\xa4" "chstes Instrumenten-Profil"));
-        list.push_back (action ("profilePrevious", "Vorheriges Instrumenten-Profil"));
+        list.push_back (action ("profileNext", "N\xc3\xa4" "chstes Geigen-Preset"));   // 2.2: the profile is the Geigen-Preset
+        list.push_back (action ("profilePrevious", "Vorheriges Geigen-Preset"));
 
         // --- 2.2 (handled in MainComponent like the other actions)
         list.push_back (action ("gestureNod", "Kamera: Kopfnicken an/aus"));

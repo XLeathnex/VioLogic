@@ -26,6 +26,8 @@ struct CameraSettings
     cam::GestureDetector::Settings gestures;
     int  nodAction = actionNone;
     int  shakeAction = actionNone;
+    bool nodOn = true;               ///< 2.2: the nod is recognised at all (its action stays when off)
+    bool shakeOn = true;             ///< 2.2: the same for the shake
 
     // --- 2.1 (keys padAnchor, markerOn, flickOn, flickSpeed, flickCooldownMs live in `pad`;
     // marker, markerTolerance, bowOn, bowThreshold, bowDebounceMs, bowDipDb, tab here)
@@ -78,6 +80,9 @@ struct CameraSettings
         o->setProperty ("bowDebounceMs", bow.debounceMs);
         o->setProperty ("bowDipDb", bowDipDb);
         o->setProperty ("tab", tab);
+        // 2.2 (older versions carry them unchanged in `stored`)
+        o->setProperty ("nodOn", nodOn);
+        o->setProperty ("shakeOn", shakeOn);
         return juce::JSON::toString (juce::var (o), true);
     }
 
@@ -148,6 +153,9 @@ struct CameraSettings
         s.bow.violinRightHand = s.pad.rightHand;
         s.bowDipDb = (float) number ("bowDipDb", s.bowDipDb, 3.0, 8.0);
         s.tab = (int) std::lround (number ("tab", s.tab, 0, 3));
+        // 2.2: missing (older versions): both on, as before
+        s.nodOn = flag ("nodOn", true);
+        s.shakeOn = flag ("shakeOn", true);
         return s;
     }
 

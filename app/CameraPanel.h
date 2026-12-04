@@ -102,6 +102,9 @@ public:
     /** The bow tab's counters: changes of bow the camera saw, and new strokes the audio made of them. */
     void setBowStats (int seen, unsigned used);
 
+    /** 2.2: nod or shake switched elsewhere (MIDI), without onChange. */
+    void setGesturesOn (bool nodOn, bool shakeOn);
+
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -220,6 +223,10 @@ private:
 
     juce::ComboBox nodBox, shakeBox;
     juce::Slider sensitivitySlider, cooldownSlider;
+    // 2.2: nod and shake each on or off
+    juce::TextButton nodOffButton { "Aus" }, nodOnButton { "An" }, shakeOffButton { "Aus" }, shakeOnButton { "An" };
+    ButtonRow nodRow, shakeRow;
+    void showGestureSwitches();
 
     // 2.1: colour marker, scroll flick, bow hand
     juce::TextButton pipetteButton { "Pipette" }, forgetButton { "Farbe vergessen" };

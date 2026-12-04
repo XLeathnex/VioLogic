@@ -67,6 +67,7 @@ namespace settingsfile
         Curve Settings::* member;
         float low, high;
         Curve (*fallback)();
+        bool inProfile = false;   ///< 2.2: part of the instrument profile, a preset load keeps the live curve
     };
 
     /** The formant, the high-cut and (2.2) the harmony level curve. */
@@ -110,7 +111,8 @@ namespace settingsfile
 }
 
 /** The preset rule of 2.1: a loaded preset takes the live value of every setting whose scope is
-    not `preset`, i.e. the 13 values of the instrument profile and the wiring (dryKill). */
+    not `preset`, i.e. the 13 values of the instrument profile and the wiring (dryKill), and
+    (2.2) of the curves marked inProfile (the harmony level per string). */
 void keepOnPresetLoad (Settings& loaded, const Settings& live);
 
 } // namespace vm

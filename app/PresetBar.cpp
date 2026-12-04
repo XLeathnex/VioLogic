@@ -42,10 +42,18 @@ PresetBar::PresetBar (PresetStore& s)
     saveButton.setConnectedEdges (juce::Button::ConnectedOnRight);
     saveAsButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
 
-    // 2.1: the instrument profile's values stay when a preset is loaded.
-    const auto tip = U ("Presets: Speichert die aktuellen Einstellungen unter einem Namen \xe2\x80\x93 ohne die Werte des "
-                        "Instrumenten-Profils. Kann auf der B\xc3\xbchne direkt per MIDI-Fu\xc3\x9f" "schalter (Program Change "
-                        "oder CC) umgeschaltet werden.");
+    // 2.1: the instrument profile's values stay when a preset is loaded. 2.2: the two levels are named.
+    const auto tip = U ("Sound-Preset: alle musikalischen Einstellungen \xe2\x80\x93 Tonart, Harmonie, Voicings, MIDI-Kan\xc3\xa4le, "
+                        "Kamera-Zuordnungen und der Audio-Harmonizer mit Formant- und High-Cut-Kurve. Wechselt mit dem Song; "
+                        "das Geigen-Preset (Saiten, Verst\xc3\xa4rkung, Schwellen, Sprungschutz, Einmess-Werte) bleibt. "
+                        "Kann auf der B\xc3\xbchne direkt per MIDI-Fu\xc3\x9f" "schalter (Program Change oder CC) umgeschaltet werden.");
+    caption.setText (U ("Sound-Preset"), juce::dontSendNotification);
+    caption.setFont (brand::font (12.5f));
+    caption.setColour (juce::Label::textColourId, brand::colour::secondary);
+    caption.setJustificationType (juce::Justification::centredLeft);
+    caption.setBorderSize ({ 0, 0, 0, 0 });
+    caption.setTooltip (tip);
+    addAndMakeVisible (caption);
     nameButton.setTooltip (tip);
     saveButton.setTooltip (tip);
     saveAsButton.setTooltip (tip);
@@ -74,6 +82,7 @@ PresetBar::PresetBar (PresetStore& s)
 void PresetBar::resized()
 {
     auto r = getLocalBounds();
+    caption.setBounds (r.removeFromLeft (kCaptionWidth));   // 2.2
 
     moreButton.setBounds (r.removeFromRight (kMoreWidth));
     r.removeFromRight (kButtonGap);
@@ -112,7 +121,7 @@ void PresetBar::updateTexts()
 {
     const auto* e = current != 0 ? store.find (current) : nullptr;
 
-    auto shown = e != nullptr ? PresetStore::label (e->slot, e->name) : U ("Kein Preset");
+    auto shown = e != nullptr ? PresetStore::label (e->slot, e->name) : U ("Kein Sound-Preset");
     if (e != nullptr && modified)
         shown += U (" (ge\xc3\xa4ndert)");
 

@@ -335,8 +335,17 @@ void VoicingPanel::mouseDown (const juce::MouseEvent& e)
     // A full set refuses a new voice; the line under the matrix says why.
     if (has (bits, cell))
         setMask (bits & ~bitOf (cell));
-    else if (popCount (bits) < kMaxVoices)
+    else if (popCount (bits) < kMaxVoices && (! octavesOnly || isOctaveCell (cell)))   // 2.2: Double-String
         setMask (bits | bitOf (cell));
+}
+
+void VoicingPanel::setOctavesOnly (bool on)
+{
+    if (on != octavesOnly)
+    {
+        octavesOnly = on;
+        repaint();
+    }
 }
 
 juce::String VoicingPanel::getTooltip()
@@ -350,8 +359,11 @@ juce::String VoicingPanel::getTooltip()
     if (juce::Rectangle<int> (kMargin, kModeY, kRowWidth, kModeH).contains (p))
         return modeTip();
 
-    if (cellAt (p) >= 0)
-        return cellTip();
+    if (const int cell = cellAt (p); cell >= 0)
+        return octavesOnly && ! isOctaveCell (cell)   // 2.2
+                   ? juce::String::fromUTF8 ("Double-String ist an: Nur Oktav-Stimmen (\xe2\x88\x92" "24, \xe2\x88\x92" "12, +12, +24) sind w\xc3\xa4hlbar. "
+                                             "Eine gesetzte andere Stimme l\xc3\xa4sst sich hier abw\xc3\xa4hlen.")
+                   : cellTip();
 
     if (juce::Rectangle<int> (kMargin, kMatrixTop, kRowWidth, kMatrixBottom - kMatrixTop).contains (p))
         return matrixTip (freeType);
@@ -372,6 +384,15 @@ void VoicingPanel::paint (juce::Graphics& g)
     paintHeading (g);
     paintMatrix (g);
     paintInfo (g);
+
+    // 2.2: with Double-String only the octaves can be chosen: the other cells are veiled
+    if (octavesOnly)
+    {
+        g.setColour (brand::colour::window.withAlpha (0.6f));
+        for (int cell = 0; cell < kCells; ++cell)
+            if (! isOctaveCell (cell))
+                g.fillRect (kMargin + cell * kPitch, kMatrixTop, kCellW, kColumnBottom - kMatrixTop);
+    }
 
     g.setColour (brand::colour::hairline);
     g.fillRect (kMargin, kSepY, kRowWidth, 1);

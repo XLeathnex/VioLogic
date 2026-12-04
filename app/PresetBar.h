@@ -17,6 +17,7 @@ class PresetBar final : public juce::Component
 {
 public:
     static constexpr int kHeight = 28;
+    static constexpr int kCaptionWidth = 92;   ///< 2.2: "Sound-Preset" at the left
 
     explicit PresetBar (PresetStore&);
 
@@ -63,6 +64,7 @@ private:
     bool modified = false;
 
     juce::TextButton prevButton, nameButton, nextButton, saveButton, saveAsButton, moreButton;
+    juce::Label caption;   // 2.2: which of the two preset levels this is
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PresetBar)
 };

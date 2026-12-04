@@ -106,7 +106,8 @@ juce::var toVar (const vm::Settings& e, Part part)
     object->setProperty (kVoicingVoices, played);
 
     for (const auto& f : vm::settingsfile::curves())
-        object->setProperty (f.key, curveVar (e.*(f.member)));
+        if (part != Part::presetImage || ! f.inProfile)   // 2.2: the profile's curve is no part of the preset image
+            object->setProperty (f.key, curveVar (e.*(f.member)));
 
     return juce::var (object);
 }
@@ -252,6 +253,11 @@ juce::var profileToVar (const vm::ProfileValues& values)
         else                                     object->setProperty (f->key, v);
     }
     object->setProperty (kPadDeadZone, (double) values.deadZone);
+
+    // 2.2: the profile's curve (the harmony level per string), as presets write curves
+    for (const auto& f : vm::settingsfile::curves())
+        if (f.inProfile)
+            object->setProperty (f.key, curveVar (e.*(f.member)));
     return juce::var (object);
 }
 
@@ -275,6 +281,11 @@ vm::ProfileValues profileFromVar (const juce::var& object)
         const juce::var dz = object.getProperty (kPadDeadZone, juce::var());
         if (isNumber (dz))
             zone = (float) (double) dz;
+
+        // 2.2: a profile of 2.1 has no curve: the default (0 dB everywhere, as in 2.1)
+        for (const auto& f : vm::settingsfile::curves())
+            if (f.inProfile && object.hasProperty (f.key))
+                e.*(f.member) = curveFromVar (object.getProperty (f.key, juce::var()), f);
     }
 
     return vm::ProfileValues::of (e, zone).clamped();
