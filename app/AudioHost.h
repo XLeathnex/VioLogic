@@ -90,6 +90,13 @@ public:
             pendingController[slot].store (((number & 0x7F) << 8) | (value & 0x7F));
     }
 
+    /** 2.2: drops controller values not yet sent (a camera axis got a new target). */
+    void clearControllers() noexcept
+    {
+        for (auto& slot : pendingController)
+            slot.store (-1);
+    }
+
     /** Ends the sounding note and resets the controllers at the next audio block. */
     void requestAllNotesOff() noexcept { panic.store (true); }
 

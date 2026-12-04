@@ -132,8 +132,15 @@ namespace
                   "Externe Chords und die anderen Voicings gelten wieder, wenn sie aus ist.");
     }
 
+    // 2.2: why the glissando lock is locked while Double-String is on
+    juce::String glissLockedTip()
+    {
+        return U ("Gesperrt: Die Double-String-Erkennung (Beta) ist an, so lange ist die Glissando-Sperre aus: Die Oktaven folgen "
+                  "beiden T\xc3\xb6nen, MIDI und Audio. Ausschalten stellt sie wieder her.");
+    }
+
     /** 2.2: a control locked by Double-String says why in its tooltip; unlocked it gets its own back. */
-    void lockTip (juce::Component& c, bool locked)
+    void lockTip (juce::Component& c, bool locked, const juce::String& why = {})
     {
         if (auto* client = dynamic_cast<juce::SettableTooltipClient*> (&c))
         {
@@ -141,7 +148,7 @@ namespace
             if (! props.contains ("ownTip"))
                 props.set ("ownTip", client->getTooltip());
             const auto own = props["ownTip"].toString();
-            client->setTooltip (locked ? doubleStringLockedTip() + U ("\n\n") + own : own);
+            client->setTooltip (locked ? (why.isNotEmpty() ? why : doubleStringLockedTip()) + U ("\n\n") + own : own);
         }
     }
 
@@ -641,7 +648,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
     setupSegments (doubleButtons, doubleRow, 24, { "Aus", "An" },
                    { U ("Double-String-Erkennung aus: ein Ton zur Zeit, wie bisher. Kostet keine Rechenzeit."),
                      U ("Double-String-Erkennung (Beta, experimentell): erkennt bis zu zwei gleichzeitig gestrichene Saiten. Solange sie an ist, "
-                        "ist der Sprungschutz ganz aus (gesperrt) und nur Oktav-Stimmen (\xe2\x88\x92" "24, \xe2\x88\x92" "12, +12, +24) sind w\xc3\xa4hlbar. "
+                        "sind Sprungschutz und Glissando-Sperre aus (gesperrt) und nur Oktav-Stimmen (\xe2\x88\x92" "24, \xe2\x88\x92" "12, +12, +24) sind w\xc3\xa4hlbar. "
                         "Ausschalten stellt den Sprungschutz des Geigen-Presets wieder her.") });
     setSwitchStyle (doubleRow, SwitchStyle::status);
     glissDoubleRow.set (glissRow, doubleRow, 76, true);
@@ -1219,7 +1226,12 @@ void MainComponent::pushSettings()
             child->setEnabled (harmonyOn);
     }
     harmonyRootName.setSecondAlpha (harmonyOn ? 1.0f : 0.5f);
-    glissDoubleName.setFirstAlpha (harmonyOn ? 1.0f : 0.5f);
+    glissDoubleName.setFirstAlpha (harmonyOn && ! e.doubleString ? 1.0f : 0.5f);
+    for (auto& b : glissButtons)   // 2.2: Double-String turns the glissando lock off (DoubleString::restrict)
+    {
+        b.setEnabled (harmonyOn && ! e.doubleString);
+        lockTip (b, e.doubleString, glissLockedTip());
+    }
     triadChannelBox.setEnabled (e.triad);
     channelsName.setSecondAlpha (e.triad ? 1.0f : 0.5f);
     // 2.2: Double-String: only the octave voicings, from the fixed key (DoubleString::restrict); the rest is locked
@@ -1914,7 +1926,8 @@ void MainComponent::reconcileAudio()
 
     // 2.2: while the calibration runs, its sound examples need an output: with Automatisch and none
     // open, the macOS default on Out 1/2 (a chosen device is opened anyway, on its pair)
-    if (calibrating && ! wish.harmonizerOn && wish.output.empty() && inUse.output.empty())
+    const bool forCalibration = calibrating && ! wish.harmonizerOn && wish.output.empty() && inUse.output.empty();
+    if (forCalibration)
     {
         wish.harmonizerOn = true;
         wish.pair = 0;
@@ -1951,6 +1964,8 @@ void MainComponent::reconcileAudio()
 
     const juce::ScopedValueSetter<bool> busy (reconciling, true);
     deviceManager.setAudioDeviceSetup (next, true);
+    if (forCalibration && d.action == routing::Decision::Action::openDefault)
+        calibrationOpenedOutput = true;   // 2.2: closed again when the calibration ends (setCalibrating)
 }
 
 void MainComponent::reconcileLater()
@@ -2351,7 +2366,29 @@ void MainComponent::setCalibrating (bool on)
     {
         lastReconcile = {};
         reconcileAudio();   // 2.2: the sound examples need an open output (see reconcileAudio)
+        return;
     }
+
+    // 2.2: an output opened only for the sound examples closes again once, now that no take runs:
+    // a MIDI-only rig keeps running on its input alone and never restarts for an output on stage.
+    // Not if the harmonizer was switched on or an output chosen meanwhile.
+    const bool close = calibrationOpenedOutput && options.openAudio && ! settings.engine.audioHarmony
+                       && settings.harmonizerOutputDevice.isEmpty() && deviceManager.getCurrentAudioDevice() != nullptr;
+    calibrationOpenedOutput = false;
+    if (! close)
+        return;
+    auto next = deviceManager.getAudioDeviceSetup();
+    next.outputDeviceName = {};
+    next.useDefaultOutputChannels = false;
+    next.outputChannels.clear();
+    lastReconcile = {};
+    {
+        const juce::ScopedValueSetter<bool> busy (reconciling, true);
+        deviceManager.setAudioDeviceSetup (next, true);
+    }
+    if (auto state = deviceManager.createStateXml())
+        store->saveAudioState (*state);   // the input-only setup, also for the next start
+    refreshAudioPanelOutput();
 }
 
 // --- the draft: live, never on disk (calibration.md 5.2, critique 2.7 and 2.8)
@@ -2681,8 +2718,11 @@ void MainComponent::applyCameraSettings (const CameraSettings& next)
     saveSettings();
 
     if (targetsChanged)
+    {
         for (auto& sent : padSent)
             sent = -1;   // a new target gets the value at the next movement
+        host.clearControllers();   // 2.2: a value held back for the old target must not go out
+    }
 
     if (cameraSettings.xTarget != CameraSettings::targetHarmonyMix && cameraSettings.yTarget != CameraSettings::targetHarmonyMix)
         cameraMix = 1.0f;
@@ -3264,8 +3304,9 @@ void MainComponent::changeListenerCallback (juce::ChangeBroadcaster* source)
         if (settingsDialog != nullptr && deviceManager.getCurrentAudioDevice() != nullptr)
             wantedInput = deviceManager.getAudioDeviceSetup().inputDeviceName;
 
-        if (auto state = deviceManager.createStateXml())
-            store->saveAudioState (*state);
+        if (! calibrationOpenedOutput)   // 2.2: the examples' output is not kept for the next start
+            if (auto state = deviceManager.createStateXml())
+                store->saveAudioState (*state);
 
         refreshAudioPanelOutput();
         reconcileLater();   // devices come and go: the chosen ones again where they are back
@@ -4016,7 +4057,7 @@ void MainComponent::setupPerformance()
                       state ("rootInHarmony"), toggle ("rootInHarmony"), nullptr });
     list.push_back ({ "Glissando-Sperre", U ("Gleitest du ohne neuen Bogenstrich, bleibt die Harmonie (MIDI und Audio) auf der zuletzt angestrichenen "
                                             "Note. Ein sauberer Griffwechsel nimmt sie sofort mit, Vibrato bleibt."),
-                      state ("glissLock"), toggle ("glissLock"), nullptr });
+                      state ("glissLock"), toggle ("glissLock"), [&e] { return ! e.doubleString; } });   // 2.2: off with Double-String
     list.push_back ({ "Harmonie halten", U ("Friert die Harmonie ein (Freeze): die Stimmen klingen weiter, w\xc3\xa4hrend du dar\xc3\xbc" "ber spielst."),
                       state ("freezeHarmony"), toggle ("freezeHarmony"), [&e] { return e.enabled && e.triad; } });
     list.push_back ({ "Double-String (Beta)", U ("Erkennt zwei gleichzeitig gestrichene Saiten (Doppelgriffe). Der Sprungschutz ist dann aus, "

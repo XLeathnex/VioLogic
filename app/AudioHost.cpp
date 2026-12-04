@@ -234,9 +234,14 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
 
     // Controllers from a slow source (the camera's two axes).
     events.clear();
+    // 2.2: while the main voice's MIDI is closed (MIDI-Hauptstimme or Erkennung off) the newest value
+    // waits in its slot and goes out in the first block with the gate open, so the receiver never
+    // keeps a stale controller after the switch comes back on
     for (auto& slot : pendingController)
     {
-        if (const int packed = slot.exchange (-1); packed >= 0 && settings.enabled && settings.midiMain)   // 2.2: MIDI-Hauptstimme
+        if (! (settings.enabled && settings.midiMain))
+            continue;
+        if (const int packed = slot.exchange (-1); packed >= 0)
         {
             vm::MidiEvent e;
             e.size = 3;

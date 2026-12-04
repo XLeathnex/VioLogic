@@ -390,6 +390,7 @@ private:
     juce::Component::SafePointer<juce::DialogWindow> calibrationDialog;
     std::optional<vm::Settings> draftSaved;        // the saved engine while a draft is shown (critique 2.7)
     float draftSavedDeadZone = 0.06f;
+    bool  calibrationOpenedOutput = false;         // 2.2: the default output was opened only for the calibration's sound examples
     bool  calibrating = false;                     // the wizard is open: presets, profiles and the calibrated params are locked
 
     // camera control: the violin scroll as a two-axis pad, and head gestures
