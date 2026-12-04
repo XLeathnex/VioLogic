@@ -155,12 +155,13 @@ bool PresetBar::applyPreset (int slot)
 {
     // The master switch and the freeze buttons are not part of a preset, so they start from the current state.
     vm::Settings loaded = currentSettings ? currentSettings() : vm::Settings();
+    juce::var camera;   // 2.2
 
-    if (! store.load (slot, loaded))
+    if (! store.load (slot, loaded, &camera))
         return false;
 
     if (onLoad)
-        onLoad (loaded);
+        onLoad (loaded, camera);
 
     // After onLoad: applying the settings may well report a change, which is not a modification.
     current = slot;
@@ -297,7 +298,7 @@ void PresetBar::saveCurrent()
         return;
     }
 
-    doSave (e->slot, e->name, currentSettings());
+    doSave (e->slot, e->name, currentSettings(), currentCamera ? currentCamera() : juce::var());
 }
 
 void PresetBar::saveAs()
@@ -360,13 +361,14 @@ void PresetBar::commitSaveAs (const juce::String& name, int slot)
 
     // What was on screen when the user pressed the button, even if they confirm a question afterwards.
     const auto settings = currentSettings();
+    const auto camera = currentCamera ? currentCamera() : juce::var();   // 2.2
 
     store.refresh();
     const auto* existing = store.find (slot);
 
     if (existing == nullptr || slot == current)
     {
-        doSave (slot, name, settings);
+        doSave (slot, name, settings, camera);
         return;
     }
 
@@ -382,17 +384,17 @@ void PresetBar::commitSaveAs (const juce::String& name, int slot)
                                       .withButton (U ("\xc3\x9c" "berschreiben"), 1)
                                       .withButton ("Abbrechen", 0)
                                       .withAssociatedComponent (this),
-                                  [safe, slot, name, settings] (int result)
+                                  [safe, slot, name, settings, camera] (int result)
                                   {
                                       if (result == 1 && safe.getComponent() != nullptr)
-                                          safe->doSave (slot, name, settings);
+                                          safe->doSave (slot, name, settings, camera);
                                   });
 }
 
-void PresetBar::doSave (int slot, const juce::String& name, const vm::Settings& settings)
+void PresetBar::doSave (int slot, const juce::String& name, const vm::Settings& settings, const juce::var& camera)
 {
     // Saved back into the preset that is loaded: what other versions keep in it stays.
-    if (! store.save (slot, name, settings, slot == current))
+    if (! store.save (slot, name, settings, slot == current, camera))
     {
         updateTexts();
         showError (U ("Das Preset konnte nicht gespeichert werden.\nOrdner: ") + store.folder().getFullPathName());

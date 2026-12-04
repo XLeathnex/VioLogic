@@ -105,6 +105,10 @@ public:
     /** 2.2: nod or shake switched elsewhere (MIDI), without onChange. */
     void setGesturesOn (bool nodOn, bool shakeOn);
 
+    /** 2.2: a Sound-Preset brought other camera assignments (CameraSettings::assignmentsToVar()),
+        without onChange, so the panel's next change cannot write the old ones back. */
+    void setAssignments (const CameraSettings&);
+
     void paint (juce::Graphics&) override;
     void resized() override;
 

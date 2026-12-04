@@ -93,6 +93,19 @@ namespace
         return juce::JSON::toString (fields::toVar (e, fields::Part::presetImage), true);
     }
 
+    /** 2.2: the camera assignments a Sound-Preset holds, as text (CameraSettings::assignmentsToVar). */
+    juce::String image (const CameraSettings& c)
+    {
+        return juce::JSON::toString (c.assignmentsToVar(), true);
+    }
+
+    /** 2.2: the live camera with a preset's assignments; a preset without them (void) leaves it as it is. */
+    CameraSettings withPresetCamera (CameraSettings live, const juce::var& camera)
+    {
+        live.applyAssignments (camera);
+        return live;
+    }
+
     juce::String quoted (const juce::String& text)
     {
         return U ("\xe2\x80\x9e") + text + U ("\xe2\x80\x9c");
@@ -210,12 +223,14 @@ MainComponent::MainComponent (const Options& o) : options (o)
     presets = std::make_unique<PresetStore> (settingsFile->getFile().getParentDirectory().getChildFile ("Presets"));
     presetBar = std::make_unique<PresetBar> (*presets);
     presetBar->currentSettings = [this] { return settings.engine; };
-    presetBar->onLoad = [this] (const vm::Settings& loaded)
+    presetBar->currentCamera = [this] { return cameraSettings.assignmentsToVar(); };   // 2.2
+    presetBar->onLoad = [this] (const vm::Settings& loaded, const juce::var& assignments)
     {
         auto next = loaded;
         vm::keepProfile (next, settings.engine);   // presets do not change the instrument profile or the wiring (2.1)
         settings.engine = next;
         presetImage = image (next);
+        applyPresetCamera (assignments);   // 2.2: before the controls, which compare with presetCameraImage
         applySettingsToControls();
         remote.presetLoaded();   // 2.2: every bound state goes out again
     };
@@ -223,6 +238,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
     {
         settings.presetSlot = slot;
         presetImage = image (settings.engine);
+        presetCameraImage = image (cameraSettings);   // 2.2
         saveSettings();
     };
     presetBar->onFactory = [this] { applyLowestLatency(); };
@@ -749,11 +765,13 @@ MainComponent::MainComponent (const Options& o) : options (o)
     // The preset of the last session is shown again, marked if the settings have moved on since.
     {
         vm::Settings fromFile = settings.engine;
-        if (settings.presetSlot > 0 && presets->load (settings.presetSlot, fromFile))
+        juce::var assignments;   // 2.2
+        if (settings.presetSlot > 0 && presets->load (settings.presetSlot, fromFile, &assignments))
         {
             presetImage = image (fromFile);
+            presetCameraImage = image (withPresetCamera (cameraSettings, assignments));
             presetBar->setCurrentSlot (settings.presetSlot);
-            presetBar->setModified (image (settings.engine) != presetImage);
+            presetBar->setModified (presetChanged());
         }
         else
         {
@@ -1230,7 +1248,7 @@ void MainComponent::pushSettings()
     refreshVoicingLabel();
 
     if (presetBar->currentSlot() > 0)
-        presetBar->setModified (image (e) != presetImage);
+        presetBar->setModified (presetChanged());   // 2.2: with the camera assignments
 
     // The harmonizer's window shows what a preset or a foot switch changed, too,
     // including the output line (switching it on may have just opened an output).
@@ -2432,9 +2450,14 @@ void MainComponent::refreshPresetImage()
 {
     const int slot = presetBar->currentSlot();
     vm::Settings stored = settings.engine;
-    if (slot > 0 && presets->load (slot, stored))
+    juce::var assignments;   // 2.2: a preset without camera assignments keeps the image taken when it was loaded
+    if (slot > 0 && presets->load (slot, stored, &assignments))
+    {
         presetImage = image (stored);
-    presetBar->setModified (slot > 0 && image (settings.engine) != presetImage);
+        if (assignments.isObject())
+            presetCameraImage = image (withPresetCamera (cameraSettings, assignments));
+    }
+    presetBar->setModified (slot > 0 && presetChanged());
 }
 
 juce::StringArray MainComponent::calibrationSelfTest()
@@ -2678,6 +2701,113 @@ void MainComponent::applyCameraSettings (const CameraSettings& next)
     camera.setTracking (trackingFor (cameraSettings));   // marker and bow hand (2.1)
     host.setSettings (hostSettings());
     updateCameraStatus();
+
+    if (presetBar->currentSlot() > 0)   // 2.2: the assignments belong to the Sound-Preset
+        presetBar->setModified (presetChanged());
+}
+
+// 2.2: a Sound-Preset's camera assignments (spec item 1); a preset without them (2.1) leaves the live ones.
+void MainComponent::applyPresetCamera (const juce::var& assignments)
+{
+    if (assignments.isObject())
+    {
+        const auto next = withPresetCamera (cameraSettings, assignments);
+        if (image (next) != image (cameraSettings))
+        {
+            applyCameraSettings (next);
+            if (cameraPanel != nullptr)
+                cameraPanel->setAssignments (next);   // its next change must not write the old ones back
+        }
+    }
+    presetCameraImage = image (cameraSettings);
+}
+
+bool MainComponent::presetChanged() const
+{
+    return image (settings.engine) != presetImage || image (cameraSettings) != presetCameraImage;
+}
+
+juce::StringArray MainComponent::presetCameraSelfTest()
+{
+    juce::StringArray failures;
+    const auto expect = [&failures] (bool ok, const juce::String& what)
+    {
+        if (! ok)
+            failures.add ("preset camera: " + what);
+    };
+    const auto same = [] (double a, double b) { return std::abs (a - b) < 1.0e-6; };
+
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                            .getNonexistentChildFile ("ViolinMIDI-preset-camera-check", {}, false);
+    if (! folder.createDirectory())
+        return { "preset camera: could not create the folder " + folder.getFullPathName() };
+
+    // preset 1 holds camera assignments, preset 2 is written as 2.1 did (none)
+    CameraSettings song;
+    song.xTarget = 74;
+    song.yTarget = CameraSettings::targetHarmonyMix;
+    song.pad.responseX = cam::PadTracker::fine;
+    song.pad.speed = 2.0f;
+    song.nodAction = CameraSettings::actionFreezeHarmony;
+    song.shakeAction = CameraSettings::actionPresetNext;
+    song.nodOn = false;
+    song.pad.flick = true;
+    {
+        PresetStore store (folder.getChildFile ("Presets"));
+        expect (store.save (1, "Mit Kamera", vm::Settings(), false, song.assignmentsToVar())
+                    && store.save (2, "Aus 2.1", vm::Settings()), "the presets could not be written");
+    }
+
+    {
+        Options options;
+        options.openAudio = false;
+        options.settingsFolder = folder;
+        MainComponent view (options);
+        const auto& panel = view.ensureCameraPanel();
+        const auto before = view.cameraSettings;
+        const auto state = [&view] (const char* id) { return view.feedbackState (params::indexOf (id)).value_or (-1.0); };   // 1 on, 0 off
+
+        expect (view.presetBar->loadSlot (1), "preset 1 does not load");
+        const auto& c = view.cameraSettings;
+        expect (image (c) == image (song), "the preset's camera assignments are not live");
+        expect (c.deviceName == before.deviceName && same (c.pad.deadZone, before.pad.deadZone) && c.pad.anchor == before.pad.anchor
+                    && same (c.gestures.sensitivity, before.gestures.sensitivity) && same (c.pad.flickSpeed, before.pad.flickSpeed)
+                    && c.bowOn == before.bowOn,
+                "the preset changed a value of the camera's set-up");
+        expect (image (panel.settings()) == image (c), "the open camera panel still shows the old assignments");
+        expect (! view.presetChanged(), "a preset just loaded counts as changed");
+        expect (same (state ("gestureNod"), 0.0) && same (state ("gestureShake"), 1.0), "the MIDI status of the gesture switches does not follow the preset");
+
+        // a changed gesture assignment marks the preset; "Speichern" writes the current ones
+        auto next = view.cameraSettings;
+        next.shakeAction = CameraSettings::actionDetection;
+        view.applyCameraSettings (next);
+        expect (view.presetChanged(), "a changed gesture assignment does not mark the preset as changed");
+        expect (view.presets->save (1, "Mit Kamera", view.settings.engine, true, view.presetBar->currentCamera()),
+                "the preset could not be saved");
+        {
+            vm::Settings stored;
+            juce::var assignments;
+            expect (view.presets->load (1, stored, &assignments) && image (withPresetCamera (CameraSettings(), assignments)) == image (next),
+                    "the saved preset does not hold the current camera assignments");
+        }
+
+        // a 2.1 preset: the live assignments stay, and it is not marked as changed
+        const auto live = image (view.cameraSettings);
+        expect (view.presetBar->loadSlot (2) && image (view.cameraSettings) == live, "a preset without camera assignments changed them");
+        expect (! view.presetChanged(), "a preset without camera assignments counts as changed");
+        auto off = view.cameraSettings;
+        off.nodOn = true;
+        view.applyCameraSettings (off);
+        expect (view.presetChanged(), "a gesture switched after a 2.1 preset does not mark it as changed");
+
+        expect (view.presetBar->loadSlot (1) && view.cameraSettings.shakeAction == CameraSettings::actionDetection
+                    && ! view.cameraSettings.nodOn && same (state ("gestureNod"), 0.0),
+                "preset 1 does not bring its saved assignments back");
+    }
+
+    folder.deleteRecursively();
+    return failures;
 }
 
 CameraTracker::Tracking MainComponent::trackingFor (const CameraSettings& c) const

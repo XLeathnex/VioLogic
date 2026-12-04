@@ -135,7 +135,7 @@ const PresetStore::Entry* PresetStore::find (int slot) const noexcept
 }
 
 //==============================================================================
-bool PresetStore::load (int slot, vm::Settings& into) const
+bool PresetStore::load (int slot, vm::Settings& into, juce::var* camera) const
 {
     const auto* e = find (slot);
     if (e == nullptr)
@@ -157,6 +157,12 @@ bool PresetStore::load (int slot, vm::Settings& into) const
 
     fields::fromVar (settings, loaded);
     into = loaded;
+
+    if (camera != nullptr)   // 2.2
+    {
+        const auto c = settings[kCameraKey];
+        *camera = c.isObject() ? c : juce::var();
+    }
     return true;
 }
 
@@ -191,9 +197,14 @@ bool PresetStore::write (int slot, const juce::String& name, const juce::var& se
     return ok;
 }
 
-bool PresetStore::save (int slot, const juce::String& name, const vm::Settings& settings, bool keepUnknown)
+bool PresetStore::save (int slot, const juce::String& name, const vm::Settings& settings, bool keepUnknown,
+                        const juce::var& camera)
 {
     juce::var fresh = fields::toVar (settings);
+
+    if (camera.isObject())   // 2.2
+        if (auto* now = fresh.getDynamicObject())
+            now->setProperty (kCameraKey, camera.clone());
 
     if (keepUnknown)
     {

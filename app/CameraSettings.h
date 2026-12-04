@@ -44,6 +44,70 @@ struct CameraSettings
 
     static bool validTarget (int t) noexcept { return t == targetNone || t == targetHarmonyMix || (t >= 0 && t <= 127); }
 
+    /** 2.2: the camera's part of a Sound-Preset (its "camera" object; spec 2.2 item 1, "Kamera-Zuordnungen"):
+        where the pad's axes go with their curve and tempo, the head gestures' actions and switches, and the
+        scroll flick's switch. Everything else stays app-wide, because it belongs to camera, room and player,
+        not to a song: device, violin hand, zero point, marker, the detection thresholds (gesture sensitivity
+        and pause, flick speed and pause), the bow hand, and the dead zone (Geigen-Preset). */
+    juce::var assignmentsToVar() const
+    {
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("xTarget", xTarget);
+        o->setProperty ("yTarget", yTarget);
+        o->setProperty ("responseX", pad.responseX);
+        o->setProperty ("responseY", pad.responseY);
+        o->setProperty ("padSpeed", pad.speed);
+        o->setProperty ("nodAction", nodAction);
+        o->setProperty ("shakeAction", shakeAction);
+        o->setProperty ("nodOn", nodOn);
+        o->setProperty ("shakeOn", shakeOn);
+        o->setProperty ("flickOn", pad.flick);
+        return juce::var (o);
+    }
+
+    /** 2.2: takes over a preset's "camera" object (assignmentsToVar()). A key that is missing or
+        broken keeps this object's value; values are clamped as in fromJson(). */
+    void applyAssignments (const juce::var& v)
+    {
+        if (! v.isObject())
+            return;
+
+        const auto has = [&v] (const char* key)
+        {
+            const auto value = v.getProperty (key, juce::var());
+            return value.isInt() || value.isInt64() || value.isDouble();
+        };
+        const auto number = [&v, &has] (const char* key, double fallback, double low, double high)
+        {
+            return has (key) ? juce::jlimit (low, high, (double) v.getProperty (key, juce::var())) : fallback;
+        };
+        const auto whole = [&number] (const char* key, int fallback, int low, int high)
+        {
+            return (int) std::lround (number (key, fallback, low, high));
+        };
+        const auto target = [&whole] (const char* key, int fallback)
+        {
+            const int t = whole (key, fallback, targetHarmonyMix, 127);
+            return validTarget (t) ? t : fallback;
+        };
+        const auto flag = [&v, &has] (const char* key, bool fallback)
+        {
+            const auto value = v.getProperty (key, juce::var());
+            return value.isBool() ? (bool) value : (has (key) ? (int) value != 0 : fallback);
+        };
+
+        xTarget = target ("xTarget", xTarget);
+        yTarget = target ("yTarget", yTarget);
+        pad.responseX = whole ("responseX", pad.responseX, 0, cam::PadTracker::numResponses - 1);
+        pad.responseY = whole ("responseY", pad.responseY, 0, cam::PadTracker::numResponses - 1);
+        pad.speed = (float) number ("padSpeed", pad.speed, 0.1, 4.0);
+        nodAction = whole ("nodAction", nodAction, 0, numActions - 1);
+        shakeAction = whole ("shakeAction", shakeAction, 0, numActions - 1);
+        nodOn = flag ("nodOn", nodOn);
+        shakeOn = flag ("shakeOn", shakeOn);
+        pad.flick = flag ("flickOn", pad.flick);
+    }
+
     /** The largest dead zone 2.0 knows, and so the largest written under its key "padDeadZone". */
     static constexpr float kLegacyMaxDeadZone = 0.15f;
 

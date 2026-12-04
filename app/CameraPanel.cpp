@@ -925,6 +925,23 @@ void CameraPanel::setGesturesOn (bool nodOn, bool shakeOn)
     showGestureSwitches();
 }
 
+void CameraPanel::setAssignments (const CameraSettings& from)
+{
+    current.applyAssignments (from.assignmentsToVar());   // the same keys as the preset, nothing else
+    targetX.setSelectedId (idForTarget (current.xTarget), juce::dontSendNotification);
+    targetY.setSelectedId (idForTarget (current.yTarget), juce::dontSendNotification);
+    curveX.set (current.pad.responseX);
+    curveY.set (current.pad.responseY);
+    tempoSlider.setValue (current.pad.speed, juce::dontSendNotification);
+    nodBox.setSelectedId (current.nodAction + 1, juce::dontSendNotification);
+    shakeBox.setSelectedId (current.shakeAction + 1, juce::dontSendNotification);
+    flickOnButton.setToggleState (current.pad.flick, juce::dontSendNotification);
+    flickOffButton.setToggleState (! current.pad.flick, juce::dontSendNotification);
+    setGesturesOn (current.nodOn, current.shakeOn);
+    updateHudNames();
+    repaint();
+}
+
 /** 2.2: a gesture that is off dims its action box (the action stays chosen). */
 void CameraPanel::showGestureSwitches()
 {

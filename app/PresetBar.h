@@ -22,7 +22,9 @@ public:
     explicit PresetBar (PresetStore&);
 
     std::function<vm::Settings()> currentSettings;           ///< what "Speichern" writes
-    std::function<void (const vm::Settings&)> onLoad;        ///< a preset was chosen: apply it
+    std::function<juce::var()> currentCamera;                ///< 2.2: and the camera assignments it writes (an object)
+    /** A preset was chosen: apply it. 2.2: `camera` is its camera assignments, void if it has none (2.1 presets). */
+    std::function<void (const vm::Settings&, const juce::var& camera)> onLoad;
     std::function<void (int slot)> onSlotChanged;            ///< to remember it for the next start (0 = none)
     std::function<void()> onFactory;                         ///< the factory preset "Lowest Latenz" was chosen
 
@@ -52,7 +54,7 @@ private:
     void saveCurrent();
     void saveAs();
     void commitSaveAs (const juce::String& name, int slot);
-    void doSave (int slot, const juce::String& name, const vm::Settings&);
+    void doSave (int slot, const juce::String& name, const vm::Settings&, const juce::var& camera);
     void rename();
     void askRemove();
     void doRemove (int slot);

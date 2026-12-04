@@ -217,6 +217,11 @@ public:
         calibrated MIDI params are locked (critique 2.15). Empty if all pass, else one line per failure. */
     static juce::StringArray calibrationSelfTest();
 
+    /** "--selftest" (2.2): the camera assignments in the Sound-Presets on a main view in a temporary
+        folder - a preset brings its own, a 2.1 preset keeps the live ones, a changed gesture marks
+        the preset as changed, saving writes the current ones. Empty if all pass, else one line per failure. */
+    static juce::StringArray presetCameraSelfTest();
+
 private:
     struct Item
     {
@@ -335,6 +340,8 @@ private:
     void closeCalibration();
     void setLiveDeadZone (float);                  // the camera dead zone live, not saved (a draft)
     void refreshPresetImage();                     // presetImage from the preset file, and the modified mark
+    void applyPresetCamera (const juce::var&);     // 2.2: a Sound-Preset's camera assignments (void: the live ones stay)
+    bool presetChanged() const;                    // 2.2: the settings or the camera assignments differ from the preset
 
     // CalibrationHost
     const vm::Settings& savedEngine() const override   { return settings.engine; }
@@ -375,6 +382,7 @@ private:
     std::unique_ptr<PresetStore> presets;
     std::unique_ptr<PresetBar> presetBar;
     juce::String presetImage;        // the settings as the current preset holds them
+    juce::String presetCameraImage;  // 2.2: and its camera assignments (the live ones for a preset without)
     juce::TextButton calibrateButton, audioButton, cameraButton;   // at the right of the presets
 
     // the calibration (2.1): alive while its window is open

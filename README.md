@@ -24,7 +24,8 @@ Tonabnehmer ausgelegt (B♭1 bis A7).
   allem auf den tiefen Saiten, und weniger Rechenzeit (bei B♭1 etwa ein Viertel), damit MainStage
   daneben Luft hat.
 - **Geigen-Preset und Sound-Presets:** Was zur Geige gehört (Saitenzahl 4/5/6/7, tiefster Ton,
-  Verstärkung, Schwellen, Sprungschutz, Einmess-Werte, Pegel je Saite) bleibt beim Songwechsel.
+  Verstärkung, Schwellen, Sprungschutz, Einmess-Werte, Pegel je Saite) bleibt beim Songwechsel;
+  das Sound-Preset bringt alles Musikalische mit, jetzt auch die Kamera-Zuordnungen.
 - **Neue Schalter:** „Grundton in Harmonien“, „Glissando-Sperre“ und „Double-String-Erkennung
   (Beta)“; der Harmonie-Kanal sendet nie Pitch Bend.
 - **[Audio-Harmonizer](#audio-harmonizer):** kein Knacksen beim Bogenwechsel, Formant und High-Cut
@@ -151,8 +152,8 @@ Expression-Pedale, deshalb können sich Regler anderer Geräte mitbewegen.
 | **Ausklingen** | 0 bis 3000 ms. Fällt der Pegel unter die Out-Schwelle, bleibt der Ton stehen und wird über diese Zeit mit Expression (CC11) ausgeblendet; erst dann kommt Note-Off. Ein neuer Ton beendet das Ausklingen. |
 | **Harmonie-Offset** | −50 % bis 0 %. Die Harmoniestimmen werden um diesen Anteil leiser gesendet (Anschlagstärke und Dynamik-Controller). |
 | **Artikulation** | Aus, Sanft oder Stark: Ein steiler Tonanfang (gezupft) bekommt eine hohe, ein weicher (gestrichen) eine niedrige Anschlagstärke. Verzögert nichts. Auf den tiefsten Saiten ist der Unterschied kleiner. |
-| **Werks-Preset „Lowest Latenz“** | Im Preset-Menü ganz oben. Stellt Ansprache auf „Schnell“, Bewegung auf „Stufenlos“, alle Glättungen auf null, das Nachklingen aus und den Audio-Puffer auf die kleinste Größe ab 64 Samples. Das Geigen-Preset (Verstärkung, Schwellen, Tracking-Filter, tiefster Ton, Totzone) bleibt; ist dort der Sprungschutz an, sagt die Statuszeile das. Tonart, Harmonie, Audio-Harmonizer und MIDI-Einstellungen bleiben ebenfalls. |
-| **Presets** | Oben im Fenster: alle Einstellungen unter einem Namen speichern, laden, umbenennen, löschen, außer dem Geigen-Preset und „Nur Harmoniestimmen (Wet)“, die beim Laden bleiben, wie sie sind. Jedes Preset hat einen Platz von 001 bis 128 und liegt als lesbare JSON-Datei im Preset-Ordner („…“ → „Preset-Ordner zeigen“). |
+| **Werks-Preset „Lowest Latenz“** | Im Preset-Menü ganz oben. Stellt Ansprache auf „Schnell“, Bewegung auf „Stufenlos“, alle Glättungen auf null, das Nachklingen aus und den Audio-Puffer auf die kleinste Größe ab 64 Samples. Das Geigen-Preset (Verstärkung, Schwellen, Tracking-Filter, tiefster Ton, Totzone) bleibt; ist dort der Sprungschutz an, sagt die Statuszeile das. Tonart, Harmonie, Audio-Harmonizer, MIDI-Einstellungen und Kamera-Zuordnungen bleiben ebenfalls. |
+| **Presets** | Oben im Fenster: alle Einstellungen unter einem Namen speichern, laden, umbenennen, löschen, außer dem Geigen-Preset, „Nur Harmoniestimmen (Wet)“ und der Einrichtung der Kamera, die beim Laden bleiben, wie sie sind. Von der Kamera gehören die Zuordnungen zum Preset (Pad-Achsen, Kopf-Gesten, Schnecken-Geste, siehe [Kamera-Steuerung](#kamera-steuerung)); ein Preset aus 2.1 hat keine und lässt die aktuellen stehen. Jedes Preset hat einen Platz von 001 bis 128 und liegt als lesbare JSON-Datei im Preset-Ordner („…“ → „Preset-Ordner zeigen“). |
 | **Dynamik: Anschlag und Verlauf** | Anschlagstärke plus laufender Controller: An- und Abschwellen des Bogens steuert das Instrument. |
 | **Dynamik: Nur Anschlag** | Velocity aus dem Pegel beim Tonbeginn, danach keine Dynamikdaten. |
 | **Dynamik: Feste Stärke** | Jede Note mit derselben Velocity, eingestellt unter „Anschlagstärke“. |
@@ -325,6 +326,14 @@ Bogenhand.
   auslöst. Eine Kopfbewegung, die zur Musik gehört, sieht für die Kamera wie ein Nicken aus:
   Was auf der Bühne nicht versehentlich passieren darf (etwa „Erkennung an/aus“), besser auf
   einen Fußschalter legen.
+- **Was das Sound-Preset mitbringt:** die Zuordnungen, die zum Song gehören: Ziel, Regelkurve und
+  Tempo der beiden Pad-Achsen, die Aktionen von Nicken und Kopfschütteln mit ihren
+  An/Aus-Schaltern und die Schnecken-Geste an/aus. Ändert sich eine davon, steht das Preset auf
+  „(geändert)“; „Speichern“ schreibt die aktuellen hinein. Die Einrichtung gilt für alle Presets,
+  weil sie zu Kamera, Raum und Spieler gehört: welche Kamera, Geigenhand, Nullpunkt, Farb-Marker,
+  Empfindlichkeit, Schwelle und Sperrzeiten der Gesten und die Bogenhand; die Totzone gehört zum
+  Geigen-Preset. Ein Preset aus 2.1 hat keine Kamera-Zuordnungen: Beim Laden bleiben die
+  aktuellen, und beim nächsten „Speichern“ kommen sie dazu.
 
 
 ### Externe Chords
@@ -599,6 +608,9 @@ Regeln, damit es schnell und sicher bleibt:
   um, mit Test (Beispiel: `migrateHold()` an `harmonySource` für „Ton halten“).
 - `harmonySource` wird mit dem Preset gespeichert: Ein Preset aus 2.0 lädt deshalb mit „Feste
   Tonart“. Das ist gewollt; wer mit externen Chords spielt, speichert seine Presets einmal neu.
+- Die Kamera-Zuordnungen stehen im Preset als Objekt `camera` unter `settings`
+  (`CameraSettings::assignmentsToVar()`); was nicht darin steht, bleibt app-weit in der
+  Einstellungsdatei. Ältere Versionen lassen das Objekt beim Umbenennen und Zurückspeichern stehen.
 - Das Repository hieß bis 2.0 `ViolinMIDI` und heißt jetzt `VioLogic`. Ältere Versionen fragen noch
   unter dem alten Namen nach Updates, GitHub leitet sie weiter. Deshalb unter diesem Konto nie wieder
   ein Repository `ViolinMIDI` anlegen, sonst finden sie keine Updates mehr.
