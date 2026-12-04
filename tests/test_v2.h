@@ -231,7 +231,7 @@ inline void curves()
     // sanitised: order, ranges, invalid values, too many and too close points, the fallback
     vm::Curve messy;
     messy.count = 5;
-    const float mx[] = { 80.0f, 40.0f, 60.0f, 60.1f, std::numeric_limits<float>::quiet_NaN() };
+    const float mx[] = { 80.0f, 30.0f, 60.0f, 60.1f, std::numeric_limits<float>::quiet_NaN() };
     const float my[] = { 2.0f, -1.0f, 0.3f, 0.4f, 0.5f };
     for (int i = 0; i < 5; ++i) { messy.x[i] = mx[i]; messy.y[i] = my[i]; }
     const vm::Curve clean = cv::sanitised (messy, 0.0f, 1.0f, cv::defaultFormant());

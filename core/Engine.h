@@ -43,6 +43,16 @@ public:
         uint32_t chordKeys[4] = {}; ///< held keys of the chord keyboard, bit n = key n (display)
         // 2.1: new strokes the camera's bow cue helped with (NoteTracker B3/B4); counts up
         unsigned bowStrokes = 0;
+        // 2.2 beta (doubleString): the second note sounding on the main channel, or -1
+        int   note2 = -1;
+        float pitch2 = 0.0f;
+        // 2.2: the audio harmonizer's input after its trim reached full scale since the app last looked (clip LED)
+        bool  harmonyClip = false;
+        // 2.2, for the timeline: what was held back in this hop, and the voices of the audio harmonizer
+        bool  jumpBlocked = false;  ///< the jump guard keeps a leap back (NoteTracker)
+        bool  glissHeld = false;    ///< the glissando lock keeps the harmony on the last attacked note (OutputStage)
+        int   audioVoiceCount = 0;  ///< voices the audio harmonizer plays now (0 while it is off)
+        float audioVoice[scale::kMaxVoices] = {};   ///< their pitches, fractional MIDI notes
     };
 
     /** One row per analysis hop, for tests, offline analysis and the calibration's telemetry

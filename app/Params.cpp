@@ -118,8 +118,12 @@ namespace
         list.push_back (enumChoice ("chordMode", "Harmonie-Modus (Externe Chords)", &E::chordMode, 4));
         list.push_back (choice ("triadChannel", "Harmonie-Kanal", &E::triadChannel, 1, 16));
         list.push_back (range ("harmonyOffset", "Harmonie-Offset", &E::harmonyOffset, -0.5, 0.0, 0.01));
+        list.push_back (toggle ("rootInHarmony", "Grundton in Harmonien", &E::rootInHarmony));   // 2.2
+        list.push_back (toggle ("glissLock", "Glissando-Sperre", &E::glissLock));                   // 2.2
+        list.push_back (toggle ("doubleString", "Double-String-Erkennung (Beta)", &E::doubleString)); // 2.2
         list.push_back (toggle ("audioHarmony", "Audio-Harmonizer", &E::audioHarmony));
         list.push_back (range ("harmonyGain", "Harmonie-Pegel (Audio)", &E::harmonyGainDb, -60.0, 6.0, 0.5));
+        list.push_back (range ("harmonyTrim", "Harmonizer-Eingang (Trim)", &E::harmonyTrimDb, -24.0, 12.0, 0.5));   // 2.2
         list.push_back (toggle ("dropVoicing", "Drop-Voicing (Audio)", &E::dropVoicing));
         list.push_back (range ("ensemble", "Ensemble-Entkopplung", &E::ensemble, 0.0, 1.0, 0.01));
         list.push_back (toggle ("dryKill", "Nur Harmoniestimmen (Wet)", &E::dryKill));   // id of 1.5 ("Dry-Kill")
@@ -225,6 +229,11 @@ namespace
         list.push_back (action ("padCentre", "Kamera: Totzone mittig setzen"));
         list.push_back (action ("profileNext", "N\xc3\xa4" "chstes Instrumenten-Profil"));
         list.push_back (action ("profilePrevious", "Vorheriges Instrumenten-Profil"));
+
+        // --- 2.2 (handled in MainComponent like the other actions)
+        list.push_back (action ("gestureNod", "Kamera: Kopfnicken an/aus"));
+        list.push_back (action ("gestureShake", "Kamera: Kopfsch\xc3\xbctteln an/aus"));
+        list.push_back (action ("performanceView", "Performance-Ansicht an/aus"));
 
         return list;
     }

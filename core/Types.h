@@ -157,6 +157,15 @@ struct Settings
     float        harmonyGainDb  = 0.0f;     ///< level of the voices, -60 (treated as off) .. +6
     bool         dryKill        = false;    ///< the violin's own sound is left out of the output
 
+    // --- 2.2: harmony switches and the harmonizer's own level (OutputStage, Engine, Harmonizer)
+    bool         rootInHarmony  = true;     ///< "Grundton in Harmonien": the unshifted voice (0 semitones) is sent on the harmony channel and, in the audio harmonizer, the violin itself joins the voices; off: only the real intervals
+    bool         glissLock      = false;    ///< "Glissando-Sperre": a slide without a new bow stroke leaves the harmony (MIDI and audio) on the last attacked note
+    float        harmonyTrimDb  = 0.0f;     ///< input trim of the audio harmonizer, -24 .. +12 dB (inputGainDb only reaches the analysis)
+    Curve        harmonyLevelCurve = curve::flat (0.0f); ///< over the played pitch: level of the voices in dB on top of harmonyGainDb, -24 .. +12; the calibration fills it per string
+
+    // --- 2.2 beta: two strings at once (DoubleString). Off: none of it runs.
+    bool         doubleString   = false;    ///< "Double-String-Erkennung (Beta)": up to two notes on midiChannel; the jump guard is off and only octave voices (-24, -12, +12, +24) are used
+
     // --- MPE: every note on its own channel 2..16, bend range 48 (OutputStage)
     bool         mpe            = false;
 

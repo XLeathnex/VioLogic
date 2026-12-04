@@ -179,7 +179,12 @@ const std::vector<Field>& table()
         choice ("harmonySource", &E::harmonySource, 2),
         choice ("chordMode",     &E::chordMode, 4),
         flag   ("pentaFilter",   &E::pentaFilter),
-        number ("hybridLockMs",  &E::hybridLockMs, 150.0, 1000.0)
+        number ("hybridLockMs",  &E::hybridLockMs, 150.0, 1000.0),
+        // since 2.2 (unknown to 2.1; missing in older files: the defaults, i.e. as before)
+        flag   ("rootInHarmony", &E::rootInHarmony),
+        flag   ("glissLock",     &E::glissLock),
+        number ("harmonyTrimDb", &E::harmonyTrimDb, -24.0, 12.0),
+        flag   ("doubleString",  &E::doubleString)
     };
     return list;
 }
@@ -205,7 +210,8 @@ const std::vector<CurveField>& curves()
 {
     static const std::vector<CurveField> list = {
         { kFormantCurve, &E::formantCurve, curve::kFormantLow, curve::kFormantHigh, &curve::defaultFormant },
-        { kHiCutCurve,   &E::hiCutCurve,   curve::kHiCutLowHz, curve::kHiCutHighHz, &curve::defaultHiCut }
+        { kHiCutCurve,   &E::hiCutCurve,   curve::kHiCutLowHz, curve::kHiCutHighHz, &curve::defaultHiCut },
+        { kHarmonyLevelCurve, &E::harmonyLevelCurve, curve::kLevelLowDb, curve::kLevelHighDb, &curve::defaultLevel }
     };
     return list;
 }

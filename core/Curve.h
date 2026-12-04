@@ -43,8 +43,9 @@ struct Curve
 
 namespace curve
 {
-    /** The range the editors show: the four strings of a standard violin, G3 to E6. */
-    constexpr float kLowNote  = 55.0f;
+    /** The range of the curves: from the lowest string of a 7-string violin (B-flat 1) to E6.
+        The editors show it from the lowest string of the instrument profile (2.2). */
+    constexpr float kLowNote  = 34.0f;
     constexpr float kHighNote = 88.0f;
 
     /** Points closer than this (in semitones) are one point. */
@@ -53,6 +54,7 @@ namespace curve
     // The value ranges of the two curves the harmonizer uses.
     constexpr float kFormantLow = 0.0f, kFormantHigh = 1.0f;          ///< share of the body that is kept
     constexpr float kHiCutLowHz = 1000.0f, kHiCutHighHz = 16000.0f;   ///< cut-off of the voices' low-pass
+    constexpr float kLevelLowDb = -24.0f, kLevelHighDb = 12.0f;       ///< 2.2: level of the voices on top of harmonyGainDb
 
     inline Curve make (std::initializer_list<std::pair<float, float>> points) noexcept
     {
@@ -87,6 +89,12 @@ namespace curve
     inline Curve defaultHiCut() noexcept
     {
         return make ({ { 55.0f, 8000.0f }, { 69.0f, 6000.0f }, { 76.0f, 3500.0f }, { 88.0f, 2500.0f } });
+    }
+
+    /** 2.2: the harmony level, 0 dB everywhere (as before 2.2). */
+    inline Curve defaultLevel() noexcept
+    {
+        return flat (0.0f);
     }
 
     /** Points inside the editor's range and the value range, sorted, none closer

@@ -59,6 +59,7 @@ namespace settingsfile
     constexpr const char* kVoicingVoicesOf = "voicingVoicesOf";  ///< since 2.0, the voicing those voices were made for (not in presets)
     constexpr const char* kFormantCurve    = "formantCurve";     ///< since 2.0, "note:value" pairs, e.g. "55.00:0.0500 69.00:0.2000"
     constexpr const char* kHiCutCurve      = "hiCutCurve";       ///< since 2.0, "note:Hz" pairs
+    constexpr const char* kHarmonyLevelCurve = "harmonyLevelCurve"; ///< since 2.2, "note:dB" pairs
 
     struct CurveField
     {
@@ -68,7 +69,7 @@ namespace settingsfile
         Curve (*fallback)();
     };
 
-    /** The formant and the high-cut curve. */
+    /** The formant, the high-cut and (2.2) the harmony level curve. */
     const std::vector<CurveField>& curves();
 
     /** The semitone distances of a voice mask (bit semitones + 24), ascending. */
