@@ -162,6 +162,7 @@ bool CameraTracker::Native::open (const juce::String& cameraName)
     session = newSession;
     output = newOutput;
     lastAnalysis = 0.0;
+    lastPreview = 0.0;   // 2.2: the first picture of every start is made, seen or not
     setError ({});
     running = true;
 
@@ -304,7 +305,9 @@ void CameraTracker::Native::handle (CMSampleBufferRef sample)
             pose.marker = finder.find (view, step, want.colour, want.tolerance, pose.timeSec);
         }
 
-        if (base != nullptr && width > 0 && height > 0 && pose.readySec - lastPreview >= kSecondsBetweenPreviews)
+        // 2.2: only while the camera control can be seen, and the first one (it tells that pictures arrive)
+        if (base != nullptr && width > 0 && height > 0 && (want.preview || lastPreview <= 0.0)
+            && pose.readySec - lastPreview >= kSecondsBetweenPreviews)
         {
             lastPreview = pose.readySec;
             const int w = width / step, h = height / step;

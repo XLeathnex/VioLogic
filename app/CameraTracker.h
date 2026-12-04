@@ -58,6 +58,7 @@ public:
         float tolerance = 1.0f;
         bool  bow = false;                  ///< follow the bow hand; analyse every frame (up to 30 per second)
         cam::BowTracker::Settings bowSettings;
+        bool  preview = true;               ///< 2.2: make the preview picture (the camera control can be seen)
     };
 
     /** Message thread, any time. */
