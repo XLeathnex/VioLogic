@@ -244,6 +244,9 @@ void calib22Search()
     // errors remain: a protection is never lowered
     v = run ({ 1, 2, 3 }, 30.0f, limit);
     check (std::abs (v - 30.0f) < 0.01f && limit == cal::Limit::high, "errors remain: not below 30 (%.0f)", (double) v);
+    // measured error-free values are the evidence: the smallest + the margin, also below the current value
+    v = run ({ 1, 0, 0, 0, 0, 0 }, 60.0f, limit);
+    check (std::abs (v - 30.0f) < 0.01f && limit == cal::Limit::none, "error-free from 20: 30 (%.0f)", (double) v);
     // no current value: as in 2.1
     v = run ({ 3, 3, 3, 3, 3, 3 }, -1.0f, limit);
     check (std::abs (v - 20.0f) < 0.01f, "without a current value the 2.1 rule (%.0f)", (double) v);

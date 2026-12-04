@@ -557,10 +557,11 @@ EvalDetail evaluateDetail (const Take& take, const std::vector<RefNote>& refsIn,
         for (const Span* s : same)
             if (s->off < r.tOff - kNear && s->off > r.tOn + kNear)
             {
-                // 2.2: a new stroke of the same note where this one ends is a re-strike, not a dropout
+                // 2.2: a new stroke of the same note right where this one ends (the tracker's re-attack) is a
+                // re-strike, not a dropout; a note that comes back later is a real gap
                 bool restrike = false;
                 for (const Span& o : spans)
-                    restrike = restrike || (&o != s && o.note == s->note && o.on >= s->off - 0.001 && o.on - s->off <= 0.010);
+                    restrike = restrike || (&o != s && o.note == s->note && std::abs (o.on - s->off) <= 0.002);
                 if (restrike)
                 {
                     ++d.restrikes;
@@ -936,8 +937,11 @@ float pickSmallestMinimal (const std::vector<float>& candidates, const std::func
     if (current < 0.0f)
         return candidates[(size_t) index];
 
-    // 2.2: the current value stays unless a candidate has fewer errors (no evidence, no change),
-    // and a protection is never lowered while errors remain
+    // 2.2: measured error-free values: the smallest + the margin, as before. While errors remain at
+    // every value, the current value stays unless a candidate has fewer errors (no evidence, no
+    // change), and the protection is never lowered.
+    if (best == 0)
+        return candidates[(size_t) index];
     if (atCurrent < 0)
     {
         atCurrent = errorsFor (current);
@@ -947,8 +951,7 @@ float pickSmallestMinimal (const std::vector<float>& candidates, const std::func
     }
     if (best >= atCurrent)
         return current;
-    const float chosen = candidates[(size_t) index];
-    return limit == Limit::high ? std::max (chosen, current) : chosen;
+    return std::max (candidates[(size_t) index], current);
 }
 
 float deadZoneFrom (const std::vector<CameraSample>& camera, const std::vector<Take>& takes, int& samples,
