@@ -361,6 +361,16 @@ namespace
         return m < 1.0e8f ? m : levelAt (trace, a);
     }
 
+    float maxLevelBetween (const std::vector<Engine::TraceRow>& trace, double a, double b) noexcept
+    {
+        float m = -1.0e9f;
+        auto it = std::lower_bound (trace.begin(), trace.end(), a,
+                                    [] (const Engine::TraceRow& r, double v) { return r.timeSec < v; });
+        for (; it != trace.end() && it->timeSec <= b; ++it)
+            m = std::max (m, it->levelDb);
+        return m > -1.0e8f ? m : levelAt (trace, a);
+    }
+
     /** Share of the hops in [a, b] that carry a clear tone near `note` (or an octave of it). */
     float clearShare (const std::vector<Engine::TraceRow>& trace, double a, double b, int note) noexcept
     {
@@ -423,7 +433,10 @@ EvalDetail evaluateDetail (const Take& take, const std::vector<RefNote>& refsIn,
         {
             // a clear tone nobody asked for (a wrong string) is not a ghost note
             if (! (length >= 0.06 && clearShare (run.trace, s.on, s.off, s.note) >= 0.6f))
+            {
                 ++d.m.spurious;
+                d.spuriousPeakDb.push_back (maxLevelBetween (run.trace, s.on, s.off));
+            }
             continue;
         }
         if (matched)
@@ -1432,8 +1445,11 @@ Result Analyzer::run (const Inputs& in, Control& ctl, int threadCount)
             {
                 const int t = checkTakes[k];
                 const Step st = in.takes[(size_t) t].id.step;
+                // 2.2: a ghost note as loud as played notes is a note played outside the task, which
+                // no gate removes: only the quieter ones count for In
                 if (st == Step::silence || st == Step::openShort || st == Step::openStaccato)
-                    spurious += res[k].m.spurious;
+                    for (float peak : res[k].spuriousPeakDb)
+                        spurious += ! softKnown || peak < inCeiling ? 1 : 0;
                 if (st == Step::openShort || st == Step::openStaccato)
                     missed += res[k].m.missed;
                 if (st == Step::openShort)

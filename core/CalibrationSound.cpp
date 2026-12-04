@@ -252,22 +252,6 @@ namespace
         return m;
     }
 
-    /** Largest sample step relative to the RMS around it, in [a, b) (tools/harmonize.cpp's measure). */
-    [[maybe_unused]] double jumpRatio (const std::vector<float>& y, size_t a, size_t b, double fs) noexcept
-    {
-        const size_t w = (size_t) (0.01 * fs);
-        b = std::min (b, y.size());
-        if (b <= a + 1)
-            return 0.0;
-        const double level = rms (y, a >= w ? a - w : 0, std::min (y.size(), b + w));
-        if (level < 1.0e-7)
-            return 0.0;
-        double j = 0.0;
-        for (size_t i = std::max<size_t> (a, 1); i < b; ++i)
-            j = std::max (j, (double) std::abs (y[i] - y[i - 1]));
-        return j / level;
-    }
-
     double autocorrAt (const std::vector<float>& y, size_t a, size_t b, size_t lag) noexcept
     {
         double xy = 0.0, xx = 0.0, yy = 0.0;

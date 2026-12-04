@@ -992,6 +992,10 @@ void CalibrationWizard::rebuildTable()
                differs (r->soundBefore.harmonyGainDb, r->soundAfter.harmonyGainDb), { c },
                c != nullptr ? decibel (c->wanted, true) : juce::String());
     }
+    // 2.2: the harmony level per string (the curve's point at each open string), strings with E first
+    for (auto it = r->changes.rbegin(); it != r->changes.rend(); ++it)
+        if (it->key.rfind ("harmonyLevelCurve@", 0) == 0 && it->measured)
+            value (U (it->label), decibel (it->before, true), decibel (it->after, true), it->changed, { &*it }, decibel (it->wanted, true));
 
     // --- what the measurement found before and after
     section (U ("Messung (alle Aufnahmen)"));

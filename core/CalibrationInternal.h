@@ -80,6 +80,7 @@ struct EvalDetail
     int interruptions = 0;                    ///< ... because another note took over (also in m.dropouts)
     int restrikes = 0;                        ///< 2.2: a new stroke of the same note: no dropout
     int spuriousCount = 0;
+    std::vector<float> spuriousPeakDb;        ///< 2.2: the loudest hop of each ghost note (at the candidate's gain)
     std::vector<Blip> blips;
     std::vector<float> latencyMs, hangMs;
     std::vector<float> retriggerDips;         ///< level dips (dB) of the missed re-bows
