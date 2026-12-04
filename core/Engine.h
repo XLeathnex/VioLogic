@@ -6,8 +6,10 @@
 
 #include "Biquad.h"
 #include "ChordTracker.h"
+#include "DoubleString.h"   // 2.2
 #include "Harmonizer.h"
 #include "NoteTracker.h"
+#include "OctaveShifter.h"  // 2.2
 #include "OutputStage.h"
 #include "PitchDetector.h"
 #include "SpscRing.h"
@@ -146,6 +148,8 @@ public:
     // 2.2: seconds spent in the audio harmonizer since prepare() (the performance view's CPU
     // figures); two clock reads per hop while it runs
     double harmonizerSeconds() const noexcept                { return harmonizerSec; }
+    /** 2.2 beta: the double-string analysis (for tests and tools). */
+    const DoubleString& doubleString() const noexcept        { return doubles; }
 
 private:
     void configure (const Settings& s);
@@ -155,6 +159,8 @@ private:
     void silenceOutput (const Settings& s, int offset, MidiEventList& out);
     void fillChordMeter() noexcept;
     void pushTrace (const PitchDetector::Result& r, const NoteTracker::Input& in, float levelDb);
+    // 2.2 beta: the second string, after the output stage (DoubleString)
+    void doubleHop (const Settings& s, int offset, MidiEventList& out, size_t stageStart);
 
     double fsIn = 48000.0, fs = 48000.0;
     int decim = 1, decimPhase = 0;
@@ -189,6 +195,11 @@ private:
     bool bowCue = false;
     uint32_t lastRevoices = 0;       // OutputStage::revoiceCount() at the last harmonizer frame
     double harmonizerSec = 0.0;      // 2.2: harmonizerSeconds()
+
+    // 2.2 beta: two strings at once (Settings::doubleString); nothing of it runs while that is off
+    DoubleString doubles;
+    OctaveShifter octaves;           // the audio voices in that mode: whole octaves of everything played
+    bool octaveOn = false;
 
     // configuration cache
     bool   configured = false;

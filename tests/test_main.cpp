@@ -125,6 +125,7 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_feedback.h"   // 2.2
 #include "test_perf22.h"   // 2.2: real-time efficiency
 #include "test_stage22.h"   // 2.2: harmony channel, root switch, glissando lock, short notes, second note
+#include "test_doublestring.h"   // 2.2 beta
 
 //==============================================================================
 // Single bowed notes over the whole range of a 7-string violin.
@@ -1282,6 +1283,13 @@ const TestCase kTests[] = {
     { "stage 2.2: short notes do not ring on", stageShortNotes },
     { "stage 2.2: second note", stageSecondNote },
     { "stage 2.2: engine glissando lock", engineGlissLock },
+    // 2.2 beta: double-string mode
+    { "double string: intervals", doubleStringIntervals },
+    { "double string: single notes", doubleStringSingleNotes },
+    { "double string: octave voices", doubleStringOctaveVoices },
+    { "double string: off and switching", doubleStringOffAndSwitching },
+    { "double string: real time", doubleStringRealtime },
+    { "octave shifter", octaveShifter },
 };
 
 } // namespace
