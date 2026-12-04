@@ -56,8 +56,12 @@
 // crackle at short gaps of the note tracking (wet-only clicks in nine takes of
 // the 2026-11-30 calibration 48 -> 29; a ramp at once: 53, as the voices then
 // dip and come back with the next note). Freeze engages and releases as a 60 ms crossfade.
+// At a bow lift the loop never comes back louder than the voices just were: it holds the
+// level of the last 30 ms, then goes to the smoothed level of the lift if that is lower
+// (it swelled by 9..20 dB at most bow lifts; 45 takes: swells > 6 dB 96 -> 11 of 582 lifts,
+// wet-only clicks 107 -> 97 with the root off, 33 -> 29 with it).
 // The wet sum goes through a soft limiter that leaves everything below about
-// -3 dBFS untouched; the trimmed input and the wet sum light the clip LED.
+// -3 dBFS untouched; the trimmed input, the wet sum and the output light the clip LED.
 //
 // Real time: process() and setFrame() only touch memory allocated in prepare().
 // std::pow / exp2 appear once per grain or per block, never per sample.
@@ -149,6 +153,9 @@ namespace
     // 2.2
     constexpr double kLoopGainRampMs = 25.0;       // a loop's level match is ramped in over this, never switched ...
     constexpr double kLoopGainWaitMs = 40.0;       // ... after this long at the live level (short gaps of the tracking)
+    constexpr double kLoopHoldRampMs = 5.0;        // a bow lift's hold below the loop's own level is reached within this ...
+    constexpr double kLoopHoldSec = 0.03;          // ... and is the loudest mark of this last stretch
+    constexpr double kResumeFadeMs = 15.0;         // live voices back after a bow stop that was none (a re-bow)
     constexpr double kFreezeFadeMs = 60.0;         // freeze engage and release: crossfade
     constexpr float  kUnisonSemis = 0.5f;          // closer to the played tone: the unison, no formant shift, no high-cut
     constexpr float  kToneRetuneSemis = 0.02f;     // a voice's curves are read again when its target moves this far
@@ -239,6 +246,7 @@ struct Harmonizer::Impl
         double lo = 0.0, hi = 0.0;
         double meanPeriod = 100.0;
         float gain = 1.0f;
+        float hold = 1.0f, smooth = 1.0f;   // 2.2: the voices' level over the last 30 ms and smoothed (20 ms), same scale
         int users = 0;
     };
 
@@ -279,6 +287,7 @@ struct Harmonizer::Impl
         int maxDelay = 0, drain = 0;     // longest delay of its voices; samples left while draining
         float lvl = 1.0f, lvlTarget = 1.0f, lvlStep = 1.0f;   // 2.2: the loop's level match, a factor per sample ...
         int lvlWait = 0;                                      // ... after this many samples
+        float lvlFinal = 1.0f;                                // ... and where it ends after a hold (bow lift)
         bool dryRoot = false;            // 2.2: the violin itself is the root of this chord (Frame::root)
         Voice voices[kMaxVoices];
     };
@@ -313,6 +322,8 @@ struct Harmonizer::Impl
     int live = -1;
     unsigned lastAttack = 0;      // Frame::attack of the previous frame
     bool prevRoot = false;        // 2.2: Frame::root of the previous frame
+    bool rootLive = false;        // 2.2: the violin is the root right now (sounding, live): the root at full
+    float rootFall = 0.001f;      // 2.2: the root's largest step down per sample
     uint32_t seedCounter = 0x9E3779B9u;
 
     Layer layers[kLayers];
@@ -422,14 +433,14 @@ struct Harmonizer::Impl
         prevCount = 0;
         live = -1;
         lastAttack = 0;
-        prevRoot = false;
+        prevRoot = rootLive = false;
         for (Layer& l : layers)
         {
             l.state = State::Off;
             l.capture = -1;
             l.count = 0;
             l.maxDelay = l.drain = 0;
-            l.lvl = l.lvlTarget = 1.0f;
+            l.lvl = l.lvlTarget = l.lvlFinal = 1.0f;
             l.lvlStep = 1.0f;
             l.lvlWait = 0;
             l.dryRoot = false;
@@ -492,10 +503,20 @@ struct Harmonizer::Impl
     /** The level a layer's voices settle at, reached over kLoopGainRampMs from where it is,
         in equal steps of dB. Down only after kLoopGainWaitMs: the tracking's short gaps at a
         re-bow (5..60 ms, the violin still loud) would otherwise dip the voices and bring them
-        back with a jump. */
-    void setLevel (Layer& l, float target) noexcept
+        back with a jump. With `hold` below where it is (a bow lift: never louder than the
+        voices just were), it first goes there within 5 ms and waits and ramps from there. */
+    void setLevel (Layer& l, float target, float hold = 1.0f) noexcept
     {
         target = std::max (target, 1.0e-3f);   // -60 dB: a ratio, never zero
+        l.lvlFinal = target;
+        hold = std::max (hold, target);
+        if (hold < l.lvl)
+        {
+            l.lvlTarget = hold;
+            l.lvlStep = (float) std::pow ((double) hold / (double) l.lvl, 1.0 / (kLoopHoldRampMs * 0.001 * fs));
+            l.lvlWait = 0;
+            return;
+        }
         l.lvlTarget = target;
         l.lvlStep = (float) std::pow ((double) target / (double) l.lvl, 1.0 / (kLoopGainRampMs * 0.001 * fs));
         l.lvlWait = target < l.lvl ? (int) (kLoopGainWaitMs * 0.001 * fs) : 0;
@@ -622,7 +643,9 @@ struct Harmonizer::Impl
         }
         else if (bowStopped)
         {
-            if (fastEnergy > stopPeak * std::pow (10.0, -0.1 * kBowBackDb))
+            // 2.2: one period back within 6 dB is enough (the smoothed level lags a re-bow by 10..20 ms)
+            const double back = stopPeak * std::pow (10.0, -0.1 * kBowBackDb);
+            if (fastEnergy > back || energy > back)
                 bowStopped = false;
             else if (anchor - holdFrom >= kBowHoldSec * fs)
             {
@@ -736,6 +759,15 @@ struct Harmonizer::Impl
             now += (double) hist (i).energy;
         now /= (double) std::max (1, n);
         c.gain = recent || energy <= 1.0e-20 ? 1.0f : (float) std::min (1.0, std::sqrt (now / energy));
+
+        // 2.2: for a bow lift, what the voices had over the last 30 ms (the loudest mark, at least the two
+        // newest) and the smoothed level that detected the lift; both between the match and the loop's level
+        double lately = 0.0;
+        for (long long i = newest; i >= oldestKept && (i >= newest - 1 || hist (i).pos >= (double) written - kLoopHoldSec * fs); --i)
+            lately = std::max (lately, (double) hist (i).energy);
+        const auto rel = [&] (double e) { return recent || energy <= 1.0e-20 ? 1.0f : (float) std::max ((double) c.gain, std::min (1.0, std::sqrt (e / energy))); };
+        c.hold = rel (lately);
+        c.smooth = rel (fastEnergy);
         return slot;
     }
 
@@ -780,13 +812,18 @@ struct Harmonizer::Impl
             v.grainCount = 0;
     }
 
-    void useCapture (Layer& l, int slot) noexcept
+    void useCapture (Layer& l, int slot, bool bowLift = false) noexcept
     {
         if (l.capture >= 0)
             --caps[l.capture].users;
         l.capture = slot;
-        // 2.2: the level match is ramped in from where the voices are (it was switched at the next grain)
-        setLevel (l, slot >= 0 ? caps[slot].gain : 1.0f);
+        // 2.2: the level match is ramped in from where the voices are (it was switched at the next grain).
+        // A bow lift (the drop is confirmed) holds what the voices had, not the loop's own level, which
+        // made the harmony swell by 9..20 dB, and then settles at the smoothed level of the lift (if lower).
+        if (bowLift && slot >= 0)
+            setLevel (l, std::min (caps[slot].smooth, caps[slot].hold), caps[slot].hold);
+        else
+            setLevel (l, slot >= 0 ? caps[slot].gain : 1.0f);
         if (slot < 0)
             return;
         ++caps[slot].users;
@@ -841,7 +878,7 @@ struct Harmonizer::Impl
         l.env = 0.0f;
         l.fadeInInc = (float) (1.0 / (std::max (1.0, fadeInMs) * 0.001 * fs));
         l.maxDelay = l.drain = 0;
-        l.lvl = l.lvlTarget = 1.0f;
+        l.lvl = l.lvlTarget = l.lvlFinal = 1.0f;
         l.lvlStep = 1.0f;
         l.lvlWait = 0;
         l.dryRoot = root;
@@ -962,6 +999,9 @@ struct Harmonizer::Impl
                 if (live >= 0)
                 {
                     useCapture (layers[live], slot);
+                    // 2.2: the outgoing chord fades out on the same loop, never on the live input:
+                    // the violin may already play the next note (the frame's period is the frozen one)
+                    useCapture (layers[old], slot);
                     fadeOut (layers[old], kFreezeFadeMs);
                     change = false;   // the frozen chord is the one just started
                 }
@@ -1021,13 +1061,17 @@ struct Harmonizer::Impl
                 peakEnergy = fastEnergy;
                 bowStopped = heldOff = false;
             }
+            bool resumed = false;
             if (heldOff && ! bowStopped)
+            {
                 heldOff = false;
+                resumed = true;
+            }
 
             if (live < 0)
             {
                 if (! heldOff)
-                    live = newLayer (count, semis, unfroze ? kFreezeFadeMs : kStartFadeMs, root);
+                    live = newLayer (count, semis, unfroze ? kFreezeFadeMs : resumed ? kResumeFadeMs : kStartFadeMs, root);
             }
             else if (change)
             {
@@ -1039,7 +1083,7 @@ struct Harmonizer::Impl
             else if (bowStopped && releaseMs > 0.0)
             {
                 Layer& old = layers[live];
-                useCapture (old, capture (false));
+                useCapture (old, capture (false), true);
                 fadeOut (old, releaseMs);
                 live = -1;
                 heldOff = true;
@@ -1062,6 +1106,9 @@ struct Harmonizer::Impl
 
         prevCount = count;
         prevRoot = root;
+        rootLive = root && sounding && ! frozen;
+        // 2.2: once the note has ended the root (the violin) goes over the release time, like its voices
+        rootFall = (float) (sounding ? dryStep : 1.0 / (std::max (kMinReleaseMs, releaseMs) * 0.001 * fs));
         for (int i = 0; i < kMaxVoices; ++i)
             prevSemis[i] = i < count ? semis[i] : 0.0f;
     }
@@ -1297,10 +1344,12 @@ struct Harmonizer::Impl
                 if (std::abs (trim - trimTarget) < 1.0e-6f)
                     trim = trimTarget;
             }
-            float x = std::min (16.0f, std::max (-16.0f, dry * trim));
+            // 2.2: the ring gets the untrimmed input, the trim acts on the voices' sum and the root:
+            // the marks, the bow detector and the level match never see a trim move (a bow lift)
+            float x = std::min (16.0f, std::max (-16.0f, dry));
             if (std::abs (x) < 1.0e-20f)
                 x = 0.0f;   // no denormals into the grains
-            if (std::abs (x) >= kClipLevel)
+            if (std::abs (dry * trim) >= kClipLevel)
                 clipHold = clipHoldSamples;
             ring[(size_t) ((uint64_t) written & ringMask)] = x;
             ++written;
@@ -1355,6 +1404,8 @@ struct Harmonizer::Impl
                     if ((l.lvlStep > 1.0f) == (l.lvl > l.lvlTarget))
                         l.lvl = l.lvlTarget;
                 }
+                else if (differs (l.lvl, l.lvlFinal))
+                    setLevel (l, l.lvlFinal);   // a bow lift's hold reached: now the usual wait and ramp
 
                 const bool audible = l.state != State::Draining;
                 if (audible && l.dryRoot)
@@ -1409,10 +1460,14 @@ struct Harmonizer::Impl
             // 2.2: the root is the violin itself, in the centre; only where the dry is not
             // already there (it hands over with the dry's own 10 ms ramp). It follows its chord's
             // envelope, but comes in no faster than 15 ms: the violin is already loud by then.
-            rootGain = rootAmt > rootGain ? std::min (rootAmt, rootGain + rootRise) : rootAmt;
-            const float rootPart = rootGain > 0.0f ? x * rootGain * (1.0f - dryGain) : 0.0f;
-            double wl = ((double) busL + (double) rootPart) * (double) gain;
-            double wr = ((double) busR + (double) rootPart) * (double) gain;
+            // While the violin plays live it stays at full (no dip where chords crossfade, no fade at
+            // a sudden piano); it never steps down: at most over 10 ms, after the note over the release.
+            if (rootLive)
+                rootAmt = 1.0f;
+            rootGain = rootAmt > rootGain ? std::min (rootAmt, rootGain + rootRise) : std::max (rootAmt, rootGain - rootFall);
+            const float rootPart = rootGain > 0.0f ? x * trim * rootGain * (1.0f - dryGain) : 0.0f;
+            double wl = ((double) busL * (double) trim + (double) rootPart) * (double) gain;
+            double wr = ((double) busR * (double) trim + (double) rootPart) * (double) gain;
             if (! (std::abs (wl) < 1.0e6) || ! (std::abs (wr) < 1.0e6))
                 wl = wr = 0.0;   // also NaN
 
@@ -1433,6 +1488,8 @@ struct Harmonizer::Impl
 
             left[i] = d + (float) wl;
             right[i] = d + (float) wr;
+            if (std::max (std::abs (left[i]), std::abs (right[i])) >= kClipLevel)
+                clipHold = clipHoldSamples;   // 2.2: the output itself (dry + wet) clips as well
         }
 
         clipHold = std::max (0, clipHold - numSamples);

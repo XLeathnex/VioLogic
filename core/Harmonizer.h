@@ -62,8 +62,8 @@ public:
 
         Uses from Settings: formantCurve, hiCutCurve (2.2: both read for every
         voice at its own target pitch), harmonyLevelCurve (at the pitch being
-        played, on top of harmonyGainDb), harmonyTrimDb (the voices' input
-        only), ensemble, stereoSpread, harmonyGainDb, dryKill, overlapMs,
+        played, on top of harmonyGainDb), harmonyTrimDb (the voices and the
+        root, not the dry), ensemble, stereoSpread, harmonyGainDb, dryKill, overlapMs,
         releaseMs. (audioHarmony, vibratoCoupling, dropVoicing, rootInHarmony
         and glissLock are the caller's business: it decides whether to call
         this at all and where the voices lie.)
@@ -74,7 +74,7 @@ public:
         everything below about -3 dBFS alone. */
     void process (const float* input, float* left, float* right, int numSamples, const Settings&) noexcept;
 
-    /** 2.2: the trimmed input or the wet sum reached full scale within the last ~300 ms (clip LED). */
+    /** 2.2: the trimmed input, the wet sum or the output (dry + wet) reached full scale within the last ~300 ms (clip LED). */
     bool clipping() const noexcept;
 
     /** 2.2: voices (grain streams) computed in the last block, for tests and the CPU check. */
