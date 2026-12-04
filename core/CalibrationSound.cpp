@@ -119,7 +119,11 @@ namespace
         std::map<int, float> voices;   // voice note -> hops
     };
 
-    struct Indices { float shrill = 0, thin = 0, muddy = 0, dull = 0; bool any = false; };
+    struct Indices
+    {
+        float shrill = 0, thin = 0, muddy = 0, dull = 0; bool any = false;
+        float dullOwn = 0, dullCut = 0;   // 2.2: against the same string without the high-cut, and the cut's share
+    };
 
     struct ZoneWork
     {
@@ -158,6 +162,7 @@ namespace
         s.ensemble = 0.0f;
         s.stereoSpread = 0.0f;
         s.harmonyGainDb = 0.0f;
+        s.harmonyLevelCurve = curve::flat (0.0f);   // 2.2
         s.overlapMs = 0.0f;
         s.releaseMs = 0.0f;
         s.formantCurve = curve::flat (k);
@@ -236,8 +241,19 @@ namespace
         return b > a ? std::sqrt (s / (double) (b - a)) : 0.0;
     }
 
+    /** 2.2: the largest second difference in [a, b): high for a click, independent of the level
+        around it (the old ratio to the window's RMS rose in every quiet bow-change gap). */
+    double maxCurvature (const std::vector<float>& y, size_t a, size_t b) noexcept
+    {
+        b = std::min (b, y.size());
+        double m = 0.0;
+        for (size_t i = std::max<size_t> (a, 2); i < b; ++i)
+            m = std::max (m, (double) std::abs (y[i] - 2.0f * y[i - 1] + y[i - 2]));
+        return m;
+    }
+
     /** Largest sample step relative to the RMS around it, in [a, b) (tools/harmonize.cpp's measure). */
-    double jumpRatio (const std::vector<float>& y, size_t a, size_t b, double fs) noexcept
+    [[maybe_unused]] double jumpRatio (const std::vector<float>& y, size_t a, size_t b, double fs) noexcept
     {
         const size_t w = (size_t) (0.01 * fs);
         b = std::min (b, y.size());
@@ -368,6 +384,7 @@ void analyseSound (const SoundInputs& si, Result& r)
     // the dry atlas: the balance of the violin itself per semitone
     struct AtlasEntry { Bands sum {}; double seconds = 0.0; };
     std::map<int, AtlasEntry> atlasSum;
+    std::map<std::pair<int, int>, AtlasEntry> atlasStringSum;   // 2.2: (open string, note)
     {
         struct DryWindow { int take; size_t a, b; int note; };
         std::vector<DryWindow> dry;
@@ -399,10 +416,15 @@ void analyseSound (const SoundInputs& si, Result& r)
             // the power average of the balances: each window normalised first
             const auto bal = balance (toDb (powers[i]));
             AtlasEntry& e = atlasSum[dry[i].note];
+            AtlasEntry& es = atlasStringSum[{ openOf (dry[i].take), dry[i].note }];
             const double sec = (double) (dry[i].b - dry[i].a) / in.takes[(size_t) dry[i].take].sampleRate;
             for (size_t b = 0; b < (size_t) kBands; ++b)
+            {
                 e.sum[b] += sec * std::pow (10.0, (double) bal[b] / 10.0);
+                es.sum[b] += sec * std::pow (10.0, (double) bal[b] / 10.0);
+            }
             e.seconds += sec;
+            es.seconds += sec;
         }
     }
     std::map<int, std::array<float, kBands>> atlas;
@@ -412,6 +434,14 @@ void analyseSound (const SoundInputs& si, Result& r)
         for (size_t b = 0; b < (size_t) kBands; ++b)
             v[b] = (float) (10.0 * std::log10 (e.sum[b] / std::max (e.seconds, 1.0e-9) + 1.0e-30));
         atlas[note] = v;
+    }
+    std::map<std::pair<int, int>, std::array<float, kBands>> atlasString;
+    for (const auto& [key, e] : atlasStringSum)
+    {
+        std::array<float, kBands> v {};
+        for (size_t b = 0; b < (size_t) kBands; ++b)
+            v[b] = (float) (10.0 * std::log10 (e.sum[b] / std::max (e.seconds, 1.0e-9) + 1.0e-30));
+        atlasString[key] = v;
     }
     /** The reference of one voice note: exact within 2 semitones, extrapolated (weight 0.5) within 7. */
     const auto referenceOf = [&atlas] (int note, float& weight) -> const std::array<float, kBands>*
@@ -430,6 +460,25 @@ void analyseSound (const SoundInputs& si, Result& r)
             }
         weight = 0.0f;
         return nullptr;
+    };
+
+    /** 2.2: the same string's own tone within 2 semitones of the voice note (a brighter string
+        must not make the voices look dull), else referenceOf. */
+    const auto ownReferenceOf = [&atlasString, &referenceOf] (int open, int note, float& weight) -> const std::array<float, kBands>*
+    {
+        for (int d = 0; d <= 2; ++d)
+            for (int sign : { 1, -1 })
+            {
+                const auto it = atlasString.find ({ open, note + sign * d });
+                if (it != atlasString.end())
+                {
+                    weight = 1.0f;
+                    return &it->second;
+                }
+                if (d == 0)
+                    break;
+            }
+        return referenceOf (note, weight);
     };
 
     //==========================================================================
@@ -551,14 +600,20 @@ void analyseSound (const SoundInputs& si, Result& r)
         double total = 0.0, covered = 0.0;
         for (const auto& entry : hist)
             total += (double) entry.second;
-        std::array<double, kBands> ref {};
-        double refWeight = 0.0;
+        std::array<double, kBands> ref {}, own {};
+        double refWeight = 0.0, ownWeight = 0.0;
         int lowestVoice = 999;
         for (const auto& [note, count] : hist)
         {
             if ((double) count >= 0.02 * total)
                 lowestVoice = std::min (lowestVoice, note);
-            float w = 0.0f;
+            float w = 0.0f, wo = 0.0f;
+            if (const auto* ownRow = ownReferenceOf (zw.def->open, note, wo))
+            {
+                ownWeight += (double) (wo * count);
+                for (size_t b = 0; b < (size_t) kBands; ++b)
+                    own[b] += (double) (wo * count) * std::pow (10.0, (double) (*ownRow)[b] / 10.0);
+            }
             const auto* atlasRow = referenceOf (note, w);
             if (atlasRow == nullptr)
                 continue;
@@ -572,10 +627,34 @@ void analyseSound (const SoundInputs& si, Result& r)
             return ix;
 
         std::array<float, kBands> wetDb = toDb (wet);
+        const auto wetBalOpen = balance (wetDb);   // 2.2: the voices as PSOLA makes them (render cut 16 kHz)
         for (size_t b = 0; b < (size_t) kBands; ++b)
             wetDb[b] += lowpassDb (centre ((int) b), (double) c) - lowpassDb (centre ((int) b), 16000.0);
         const auto wetBal = balance (wetDb);
         const double f0 = noteHz ((double) lowestVoice, a4);
+
+        // 2.2: the dullness against the same string, without and with the high-cut
+        if (ownWeight > 0.0)
+        {
+            double sumOpen = 0.0, sumCut = 0.0;
+            int n = 0;
+            for (size_t b = 0; b < (size_t) kBands; ++b)
+            {
+                const double fc = centre ((int) b);
+                if (fc < 0.8 * f0 || fc < 2500.0 * 0.99 || fc > 8000.0 * 1.01)
+                    continue;
+                const double refDb = 10.0 * std::log10 (own[b] / ownWeight + 1.0e-30);
+                sumOpen += (double) wetBalOpen[b] - refDb;
+                sumCut += (double) wetBal[b] - refDb;
+                ++n;
+            }
+            if (n > 0)
+            {
+                ix.dullOwn = (float) std::max (0.0, -sumOpen / n);
+                ix.dullCut = (float) std::max (0.0, -sumCut / n) - ix.dullOwn;
+                ix.dullCut = std::max (0.0f, ix.dullCut);
+            }
+        }
 
         double shrillMax = -1.0e9, dullSum = 0.0, thinSum = 0.0, mudSum = 0.0;
         int dullN = 0, thinN = 0, mudN = 0;
@@ -794,11 +873,20 @@ void analyseSound (const SoundInputs& si, Result& r)
             r.findings.push_back ({ "sound-safety-edge-" + std::to_string (d.anchor), "sound", Verdict::ok, 1,
                                     zoneName (d.anchor) + ": Sicherheitsgrenze erreicht \xe2\x80\x93 erneutes Einmessen kann weiter verbessern.",
                                     "the best value lies at the +-0.3 or c0/2 edge of one run", "{}" });
-        if (zw.atEnd.dull > 3.0f && d.applied)
+        // 2.2: dullness of the voices themselves (same string, without the cut); the cut's share apart
+        if (zw.atEnd.dullOwn > 3.0f && d.applied)
             r.findings.push_back ({ "sound-dull-" + std::to_string (d.anchor), "sound", Verdict::ok, 1,
-                                    zoneName (d.anchor) + ": Stimmen " + number (zw.atEnd.dull, 1)
-                                    + " dB dumpfer als die Geige (der High-Cut wird beim Einmessen nie angehoben).",
-                                    "voices duller than the dry reference; the calibration never raises the cut-off", "{}" });
+                                    zoneName (d.anchor) + ": Stimmen " + number (zw.atEnd.dullOwn, 1)
+                                    + " dB dumpfer als die Geige auf derselben Saite (ohne High-Cut gemessen).",
+                                    "voices duller than the same string's dry tone with the cut-off open (PSOLA)",
+                                    format ("{\"dullDb\":%.2f,\"hiCutShareDb\":%.2f}", (double) zw.atEnd.dullOwn, (double) zw.atEnd.dullCut) });
+        if (zw.atEnd.dullCut > 3.0f && d.applied)
+            r.findings.push_back ({ "sound-hicut-" + std::to_string (d.anchor), "sound", Verdict::ok, 1,
+                                    zoneName (d.anchor) + ": Der High-Cut (" + number (zw.cAfter / 1000.0f, 1) + " kHz) macht die Stimmen "
+                                    + number (zw.atEnd.dullCut, 1) + " dB dunkler â klingen sie zu matt, den High-Cut dort "
+                                    "etwas hÃ¶her stellen und nach GehÃ¶r vergleichen.",
+                                    "high-cut share of the dullness against the same string; the calibration does not raise the cut-off",
+                                    format ("{\"hiCutShareDb\":%.2f,\"cutHz\":%.0f}", (double) zw.atEnd.dullCut, (double) zw.cAfter) });
         if (! d.applied && zw.needsSearch && gZone->measured)
         {
             const float gK = gZone->kAfter, gC = gZone->cAfter;
@@ -850,7 +938,8 @@ void analyseSound (const SoundInputs& si, Result& r)
         z.shrillDb = zw.atEnd.shrill;
         z.thinDb = zw.atEnd.thin;
         z.muddyDb = zw.atEnd.muddy;
-        z.dullDb = zw.atEnd.dull;
+        z.dullDb = zw.atEnd.dullOwn;
+        z.dullCutDb = zw.atEnd.dullCut;
         z.kBefore = zw.k0;
         z.cutBefore = zw.c0;
         z.kAfter = zw.measured ? zw.kAfter : zw.k0;
@@ -884,6 +973,7 @@ void analyseSound (const SoundInputs& si, Result& r)
     mixSettings.audioHarmony = true;
     mixSettings.dryKill = true;
     mixSettings.harmonyGainDb = 0.0f;
+    mixSettings.harmonyLevelCurve = curve::flat (0.0f);   // 2.2: measured flat, then filled per string
     mixSettings.midiChannel = 1;
     r.soundVoices = voicesAt69 (mixSettings);
 
@@ -962,6 +1052,26 @@ void analyseSound (const SoundInputs& si, Result& r)
     bool mixMeasured = wetSum > 0.0 && drySum > 0.0;
     float gainWanted = r.soundBefore.harmonyGainDb;
     Limit gainLimit = Limit::none;
+    // 2.2: the level curve, one point per measured string, so that every string's voices sit as far
+    // under the violin as the overall level puts them (0 where a string was not measured)
+    std::vector<float> levelOf ((size_t) in.instrument.strings, 0.0f);
+    std::vector<bool> levelMeasured ((size_t) in.instrument.strings, false);
+    if (mixMeasured)
+    {
+        const float wetMinusDry = (float) (10.0 * std::log10 (wetSum / drySum));
+        for (int s = 0; s < in.instrument.strings; ++s)
+            if (perStringWet[(size_t) s] > 0.0 && perStringDry[(size_t) s] > 0.0)
+            {
+                const float d = (float) (10.0 * std::log10 (perStringWet[(size_t) s] / perStringDry[(size_t) s]));
+                levelOf[(size_t) s] = roundHalf (clampF (wetMinusDry - d, curve::kLevelLowDb, curve::kLevelHighDb));
+                levelMeasured[(size_t) s] = true;
+            }
+    }
+    const auto levelOfTake = [&] (int t)
+    {
+        const int s = in.takes[(size_t) t].id.string;
+        return s >= 0 && s < in.instrument.strings ? levelOf[(size_t) s] : 0.0f;
+    };
     if (mixMeasured)
     {
         const float wetMinusDry = (float) (10.0 * std::log10 (wetSum / drySum));
@@ -979,11 +1089,11 @@ void analyseSound (const SoundInputs& si, Result& r)
         bool lowered = false;
         for (int guard = 0; guard < 80; ++guard)
         {
-            const double lin = std::pow (10.0, (double) g / 20.0);
             double peak = 0.0;
             for (size_t i = 0; i < mixTakes.size(); ++i)
             {
                 const Take& tk = in.takes[(size_t) mixTakes[i]];
+                const double lin = std::pow (10.0, (double) (g + levelOfTake (mixTakes[i])) / 20.0);
                 if (before.dryKill)
                     peak = std::max (peak, mix[i].peakWet * lin);
                 else
@@ -1002,6 +1112,20 @@ void analyseSound (const SoundInputs& si, Result& r)
                                     "harmony level lowered so that the output peak stays below -1 dBFS", "{}" });
         r.soundAfter.harmonyGainDb = g;
 
+        // 2.2: the per-string level as a curve over the played pitch (points at the open strings)
+        Curve level;
+        for (int s = 0; s < in.instrument.strings && level.count < Curve::kMaxPoints; ++s)
+            if (levelMeasured[(size_t) s])
+            {
+                level.x[level.count] = (float) in.instrument.open[s];
+                level.y[level.count] = levelOf[(size_t) s];
+                ++level.count;
+                if ((size_t) s < r.strings.size())
+                    r.strings[(size_t) s].harmonyLevelDb = levelOf[(size_t) s];
+            }
+        if (level.count > 0)
+            r.soundAfter.level = curve::sanitised (level, curve::kLevelLowDb, curve::kLevelHighDb, curve::defaultLevel());
+
         std::vector<float> spread;
         for (int s = 0; s < in.instrument.strings; ++s)
             if (perStringWet[(size_t) s] > 0.0 && perStringDry[(size_t) s] > 0.0)
@@ -1015,9 +1139,10 @@ void analyseSound (const SoundInputs& si, Result& r)
         {
             const float range = *std::max_element (spread.begin(), spread.end()) - *std::min_element (spread.begin(), spread.end());
             if (range > 6.0f)
-                r.findings.push_back ({ "mix-per-string", "sound", Verdict::parameter, 2,
-                                        "Stimmen-Pegel je Saite unterschiedlich (" + number (range, 1) + " dB) \xe2\x80\x93 ein Pegel f\xc3\xbcr alle.",
-                                        "wet minus dry differs by more than 6 dB between strings; one harmonyGainDb for all", "{}" });
+                r.findings.push_back ({ "mix-per-string", "sound", Verdict::ok, 1,
+                                        "Stimmen-Pegel je Saite unterschiedlich (" + number (range, 1)
+                                        + " dB) \xe2\x80\x93 die Pegel-Kurve gleicht die Saiten aus.",
+                                        "wet minus dry differs by more than 6 dB between strings; harmonyLevelCurve compensates per string", "{}" });
         }
         r.soundMeasured = true;
     }
@@ -1069,6 +1194,22 @@ void analyseSound (const SoundInputs& si, Result& r)
         c.reason = mixMeasured ? "Stimmen " + number (-kMixTargetDb, 0) + " dB unter der Geige" : std::string ("nicht gemessen");
         r.changes.push_back (c);
     }
+    // 2.2: the level curve at every open string
+    for (int s = 0; s < in.instrument.strings; ++s)
+    {
+        const int open = in.instrument.open[s];
+        Change c;
+        c.key = "harmonyLevelCurve@" + std::to_string (open);
+        c.label = changeLabel (c.key);
+        c.unit = "dB";
+        c.before = (double) curve::value (r.soundBefore.level, (float) open);
+        c.after = (double) curve::value (r.soundAfter.level, (float) open);
+        c.wanted = c.after;
+        c.measured = levelMeasured[(size_t) s];
+        c.changed = std::abs (c.after - c.before) > 1.0e-4;
+        c.reason = c.measured ? "gleich laut wie die anderen Saiten" : std::string ("nicht gemessen");
+        r.changes.push_back (c);
+    }
 
     if (si.progress)
         si.progress (0.9f);
@@ -1104,12 +1245,14 @@ void analyseSound (const SoundInputs& si, Result& r)
             const size_t m1 = (size_t) ((prev.tOn + 0.6 * (prev.tOff - prev.tOn)) * tk.sampleRate);
             if (at < w20 || m1 <= m0 + w20)
                 continue;
-            const double steadyWet = jumpRatio (wet, m0, m1, tk.sampleRate);
-            const double steadyDry = jumpRatio (tk.audio, m0, m1, tk.sampleRate);
-            if (steadyWet <= 0.0 || steadyDry <= 0.0)
+            // 2.2: the sharpest bend of the waveform at the bow change against the steady tone's,
+            // the voices' and the violin's apart; a quiet gap alone is no click
+            const double steadyWet = maxCurvature (wet, m0, m1);
+            const double steadyDry = maxCurvature (tk.audio, m0, m1);
+            if (steadyWet <= 1.0e-7 || steadyDry <= 1.0e-7)
                 continue;
-            const double c = jumpRatio (wet, at - w20, at + w20, tk.sampleRate) / steadyWet;
-            const double cDry = jumpRatio (tk.audio, at - w20, at + w20, tk.sampleRate) / steadyDry;
+            const double c = maxCurvature (wet, at - w20, at + w20) / steadyWet;
+            const double cDry = maxCurvature (tk.audio, at - w20, at + w20) / steadyDry;
             const int z = zoneIndexOf (openOf (t), nr[k].note);
             if (z < 0)
                 continue;
@@ -1175,10 +1318,14 @@ void analyseSound (const SoundInputs& si, Result& r)
         {
             const int t = list[(size_t) i];
             const Take& tk = in.takes[(size_t) t];
-            const Render rd = render (tk, mixSettings, si.cancel, false);
+            // 2.2: the voices' own accuracy, with full vibrato coupling: a coupling below 1 moves the
+            // voices on purpose and is reported apart
+            Settings coupled = mixSettings;
+            coupled.vibratoCoupling = 1.0f;
+            const Render rd = render (tk, coupled, si.cancel, false);
             if (rd.cancelled)
                 return;
-            Settings vs = mixSettings;
+            Settings vs = coupled;
             vs.ensemble = 0.0f;
             vs.stereoSpread = 0.0f;
             for (int voice = 0; voice < 4; ++voice)
@@ -1264,7 +1411,8 @@ void analyseSound (const SoundInputs& si, Result& r)
             r.findings.push_back ({ "clicks-" + std::to_string (open), "sound", Verdict::program, 3,
                                     "Knackser beim Bogenwechsel auf der " + stringName (open) + " (" + std::to_string (clicks)
                                     + " von " + std::to_string (bounds) + ").",
-                                    "voice output jumps at bow changes more than the dry signal: kStartFadeMs 5 / kShortFadeMs 10 in Harmonizer.cpp",
+                                    "the voices' largest second difference at bow changes exceeds 1.5x their steady tone's and 1.2x the dry signal's ratio: "
+                                    "a real discontinuity (e.g. the live-to-loop handoff in Harmonizer::capture)",
                                     format ("{\"clicks\":%d,\"boundaries\":%d}", clicks, bounds) });
         if (! lat.empty() && ! ana.empty() && median (lat) > median (ana) + 5.0f)
             r.findings.push_back ({ "voice-latency-" + std::to_string (open), "sound", Verdict::program, 2,
@@ -1276,9 +1424,16 @@ void analyseSound (const SoundInputs& si, Result& r)
             r.findings.push_back ({ "voice-pitch-" + std::to_string (open), "sound", Verdict::program, 2,
                                     "Die Stimmen sind auf der " + stringName (open) + " unsauber (90 %: "
                                     + number (percentile (pitch, 90.0f), 0) + " Cent).",
-                                    "voice pitch error P90 above 12 cents in the legato runs",
+                                    "voice pitch error P90 above 12 cents in the legato runs (vibrato coupling forced to 1)",
                                     format ("{\"p90Cents\":%.2f}", (double) percentile (pitch, 90.0f)) });
     }
+    // 2.2: what the vibrato coupling does, as information (not an error of the voices)
+    if (before.vibratoCoupling < 0.7f)
+        r.findings.push_back ({ "vibrato-coupling", "sound", Verdict::ok, 1,
+                                "Vibrato-Kopplung " + number (before.vibratoCoupling * 100.0f, 0) + " %: Die Stimmen folgen deinem Vibrato "
+                                "und deiner Intonation nur zu diesem Teil. Klingen sie dagegen verstimmt, die Kopplung h\xc3\xb6her stellen.",
+                                "voice pitch is measured with coupling 1; a lower coupling keeps the voices tempered on purpose",
+                                format ("{\"vibratoCoupling\":%.2f}", (double) before.vibratoCoupling) });
     if (si.progress)
         si.progress (1.0f);
 }

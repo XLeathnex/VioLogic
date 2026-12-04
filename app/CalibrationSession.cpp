@@ -1,6 +1,7 @@
 // One run of the automatic calibration (see CalibrationSession.h).
 #include "CalibrationSession.h"
 
+#include "CalibrationExample.h"
 #include "SettingsFields.h"
 
 #include <algorithm>
@@ -19,6 +20,7 @@ namespace
     constexpr size_t kHopScratch = 1024;
     constexpr float  kRingOutQuietSec = 0.4f;    // a finished take records on until the violin is quiet ...
     constexpr float  kRingOutMaxSec = 2.5f;      // ... for at most this long
+    constexpr double kExampleGapMs = 400.0;      // 2.2: after the example, before the take records
 
     /** Every session arms the capture with a number of its own; stamps of another are thrown away. */
     std::atomic<uint32_t> sessionCounter { 0 };
@@ -76,8 +78,8 @@ private:
 CalibrationSession::CalibrationSession (CalibrationHost& h) : host (h)
 {
     strings = calib::Instrument::fromLowestNote (host.savedEngine().lowestNote);
-    takes = calib::protocol (strings);
     chosenMode = host.calibrationMode() == 1 ? Mode::professional : Mode::normal;
+    takes = calib::protocol (strings, chosenMode == Mode::professional);
 }
 
 CalibrationSession::~CalibrationSession()
@@ -96,6 +98,7 @@ void CalibrationSession::setMode (Mode m)
     if (current != State::intro || m == chosenMode)
         return;
     chosenMode = m;
+    takes = calib::protocol (strings, chosenMode == Mode::professional);   // 2.2: Profimodus adds the double stops
     if (onChange)
         onChange();
 }
@@ -105,7 +108,7 @@ void CalibrationSession::setStrings (int count)
     if (current != State::intro)
         return;
     strings = calib::Instrument::withStrings (count);
-    takes = calib::protocol (strings);
+    takes = calib::protocol (strings, chosenMode == Mode::professional);
     stringsChosen = true;
     if (onChange)
         onChange();
@@ -142,7 +145,7 @@ void CalibrationSession::start()
     host.setCalibrating (true);
     calibrating = true;
 
-    takes = calib::protocol (strings);
+    takes = calib::protocol (strings, chosenMode == Mode::professional);
     recorded.assign (takes.size(), calib::Take());
     for (size_t i = 0; i < takes.size(); ++i)
         recorded[i].id = takes[i];
@@ -258,7 +261,7 @@ void CalibrationSession::next()
         startAnalysis();
     else if (flow.next())
     {
-        requestTake (flow.current());
+        requestWithExample (flow.current());   // 2.2: a new step starts with its example
         followFlow();
     }
 
@@ -271,6 +274,7 @@ void CalibrationSession::repeatCurrent()
     const int t = flow.current();
     if (demo || ! started || t < 0)
         return;
+    cancelExample();
     requestTake (t);   // a new serial: the capture thread starts this take again
     if (onChange)
         onChange();
@@ -282,6 +286,7 @@ void CalibrationSession::skipCurrent()
     if (demo || ! started || t <= 0)   // the quiet take cannot be left out
         return;
 
+    cancelExample();
     calib::Take left;
     left.id = takes[(size_t) t];
     left.skipped = true;
@@ -302,6 +307,7 @@ void CalibrationSession::redo (int takeIndex)
     const bool steps = current == State::silence || current == State::take || current == State::stepDone;
     if (demo || ! steps || ! flow.redo (takeIndex))
         return;
+    cancelExample();
     requestTake (takeIndex);
     followFlow();
     if (onChange)
@@ -333,6 +339,81 @@ void CalibrationSession::requestTake (int index)
         dropCamera (index);   // a take recorded again keeps only its new camera frames
 }
 
+//==============================================================================
+// 2.2: the sound examples
+
+void CalibrationSession::setExamples (bool on)
+{
+    if (on == examplesOn)
+        return;
+    examplesOn = on;
+    if (! on && examplePending >= 0)
+    {
+        const int t = examplePending;
+        cancelExample();
+        if (t == flow.current())
+            requestTake (t);
+    }
+    if (onChange)
+        onChange();
+}
+
+int CalibrationSession::stepCount() const noexcept
+{
+    return juce::jmax (calib::kSteps, calib::lastStep (takes));
+}
+
+bool CalibrationSession::hasExample() const
+{
+    const int t = flow.current();
+    return started && ! demo && t > 0 && t < (int) takes.size() && calib::exampleLength (takes[(size_t) t], strings, 48000.0) > 0;
+}
+
+void CalibrationSession::replayExample()
+{
+    const int t = flow.current();
+    if (demo || ! started || t <= 0)
+        return;
+    const bool was = examplesOn;
+    examplesOn = true;   // asked for: plays even with the switch off
+    requestWithExample (t);
+    examplesOn = was;
+    if (onChange)
+        onChange();
+}
+
+void CalibrationSession::requestWithExample (int index)
+{
+    cancelExample();
+    const double rate = liveRate.load() > 1000.0 ? liveRate.load() : lastMeters.sampleRate;
+    if (examplesOn && index > 0 && index < (int) takes.size() && audioHost != nullptr && lastMeters.running && rate > 1000.0)
+    {
+        const int length = calib::exampleLength (takes[(size_t) index], strings, rate);
+        if (length > 0)
+        {
+            if ((int) exampleBuffer.size() < length)
+                exampleBuffer.resize ((size_t) length);
+            const int n = calib::renderExample (takes[(size_t) index], strings, rate, exampleBuffer.data(), (int) exampleBuffer.size());
+            if (n > 0)
+            {
+                audioHost->playOneShot (exampleBuffer.data(), n);
+                examplePending = index;
+                exampleUntil = juce::Time::getMillisecondCounterHiRes() + 1000.0 * (double) n / rate + kExampleGapMs;
+                requestTake (-1);   // nothing records while it plays: the take must not hear the example
+                return;
+            }
+        }
+    }
+    requestTake (index);
+}
+
+void CalibrationSession::cancelExample()
+{
+    if (examplePending >= 0 && audioHost != nullptr)
+        audioHost->stopOneShot();
+    examplePending = -1;
+}
+
 void CalibrationSession::dropCamera (int takeIndex)
 {
     camera.erase (std::remove_if (camera.begin(), camera.end(),
@@ -355,7 +436,14 @@ void CalibrationSession::collectTakes()
             continue;
         recorded[(size_t) f.index] = std::move (f.take);
         flow.finishCurrent();
-        requestTake (flow.current());
+        // 2.2: within a step no example again, except for the variants of steps 7 and 8 (another style each)
+        const int nextTake = flow.current();
+        const bool variant = nextTake > 0 && takes[(size_t) nextTake].variant > 0
+                          && (takes[(size_t) nextTake].step == calib::Step::eHigh || takes[(size_t) nextTake].step == calib::Step::doubleStop);
+        if (variant)
+            requestWithExample (nextTake);
+        else
+            requestTake (nextTake);
     }
     followFlow();
 }
@@ -575,6 +663,7 @@ void CalibrationSession::stopCapture()
 
 void CalibrationSession::startAnalysis()
 {
+    cancelExample();
     requestTake (-1);
     stopCapture();
 
@@ -651,6 +740,16 @@ void CalibrationSession::poll()
         case State::silence:
         case State::take:
         case State::stepDone:
+            // 2.2: the example has ended: the take records now
+            if (examplePending >= 0 && juce::Time::getMillisecondCounterHiRes() >= exampleUntil)
+            {
+                const int t = examplePending;
+                examplePending = -1;
+                if (audioHost != nullptr)
+                    audioHost->stopOneShot();
+                if (t == flow.current())
+                    requestTake (t);
+            }
             collectTakes();
             changed = true;   // the progress moves
             break;
@@ -984,6 +1083,7 @@ void CalibrationSession::shutdown (bool discard)
     finished = true;
     ticker.stopTimer();
     ticker.tick = nullptr;
+    cancelExample();
     stopCapture();
     if (analysisThread.joinable())
     {

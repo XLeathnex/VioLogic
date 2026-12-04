@@ -135,6 +135,19 @@ public:
     /** "Diese Saite neu aufnehmen": a take that is done, again. */
     void redo (int takeIndex);
 
+    // --- 2.2: the sound examples (played once at the start of each step, before it records)
+    /** The intro's switch "Hoerbeispiele" (on by default). */
+    void setExamples (bool on);
+    bool examples() const noexcept         { return examplesOn; }
+    /** An example plays; the take records once it has ended. */
+    bool examplePlaying() const noexcept   { return examplePending >= 0; }
+    /** "Beispiel anhoeren": the current take's example again; the take then records from the start. */
+    void replayExample();
+    /** The current take has an example. */
+    bool hasExample() const;
+    /** The last step of the protocol: 7, or 8 with the Profimodus double stops. */
+    int stepCount() const noexcept;
+
     // --- analysis
     float analysisProgress() const noexcept;    ///< 0..1
     int   analysisPhase() const noexcept;       ///< 0 detection, 1 harmonizer, 2 report
@@ -192,6 +205,8 @@ private:
     // message thread
     void poll();
     void requestTake (int index);
+    void requestWithExample (int index);   // 2.2
+    void cancelExample();                  // 2.2
     void collectTakes();
     void followFlow();
     void dropCamera (int takeIndex);
@@ -238,6 +253,12 @@ private:
     juce::String lastCalibrationBefore, saveProblem;
     vm::calib::Progress demoProgress;
     std::shared_ptr<int> alive { std::make_shared<int> (0) };   // for closeLater()
+
+    // --- 2.2: the sound examples (message thread)
+    bool   examplesOn = true;
+    int    examplePending = -1;                        ///< the take that records once the example has ended
+    double exampleUntil = 0.0;                         ///< ms counter
+    std::vector<float> exampleBuffer;                  ///< rendered here, copied by AudioHost::playOneShot
 
     // --- analysis and report
     std::unique_ptr<vm::calib::Inputs> inputs;

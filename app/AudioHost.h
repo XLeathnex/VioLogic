@@ -112,6 +112,20 @@ public:
     /** Written by the camera queue (a cam::packCue word), read once per chunk by the audio thread. */
     std::atomic<uint64_t>& bowCueSlot() noexcept   { return bowCue; }
 
+    //==========================================================================
+    // 2.2: a one-shot sound on the main output (the calibration's examples)
+
+    /** The longest one-shot in samples (about 5 s at 192 kHz); longer sounds are cut. */
+    static constexpr int kOneShotMax = 1 << 20;
+    /** Message thread: plays these samples (mono) once over the main output, mixed in after the
+        engine, whether the harmonizer is on or not. A sound still playing stops first. The samples
+        are copied into a buffer the host keeps (allocated at the first call). */
+    void playOneShot (const float* samples, int count);
+    /** Message thread: stops the sound; when it returns, the audio thread no longer reads it. */
+    void stopOneShot() noexcept;
+    /** The sound has not ended yet. */
+    bool oneShotPlaying() const noexcept   { return shotData.load() != nullptr; }
+
     juce::String lastError() const;
 
     //==========================================================================
@@ -172,6 +186,14 @@ private:
 
     // the camera's bow cue: when a chunk was heard
     double inputLatencySec = 0.0;                  // set in audioDeviceAboutToStart, read by the audio thread
+
+    // 2.2: the one-shot sound: the message thread fills shotBuffer while shotData is null, the
+    // audio thread mixes from shotData and clears it at the end (no lock, no allocation there)
+    std::unique_ptr<float[]> shotBuffer;           // message thread; kept until the host goes
+    std::atomic<const float*> shotData { nullptr };
+    std::atomic<int> shotLength { 0 }, shotPos { 0 };
+    std::atomic<bool> shotReading { false };       // the audio thread is inside its mix
+    void mixOneShot (float* left, float* right, int numSamples) noexcept;
 
     // meters (2.1)
     hostparts::LevelRange levelRange;              // the display's min/max band

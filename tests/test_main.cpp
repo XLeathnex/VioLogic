@@ -6,6 +6,7 @@
 #include "Harness.h"
 #include "../core/Calibration.h"
 #include "../core/CalibrationReport.h"
+#include "../core/CalibrationExample.h"   // 2.2
 #include "../core/Chord.h"
 #include "../core/ChordTracker.h"
 #include "../core/OutputStage.h"
@@ -115,6 +116,7 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_chord.h"
 #include "test_chordstage.h"
 #include "test_calibration.h"
+#include "test_calibration22.h"   // 2.2: calibration examples, double stops, analyzer fixes
 #include "test_profiles.h"
 #include "test_update_policy.h"
 #include "test_marker.h"
@@ -1234,6 +1236,11 @@ const TestCase kTests[] = {
     { "calibration: settings text", calibSettingsText },
     { "calibration: fields", calibFields },
     { "calibration: end to end", calibEndToEnd },
+    // 2.2: calibration
+    { "calibration 2.2: example synth", calib22Example },
+    { "calibration 2.2: protocol", calib22Protocol },
+    { "calibration 2.2: search keeps the value", calib22Search },
+    { "calibration 2.2: re-strikes", calib22Restrikes },
     // 2.1: instrument profiles and the updater
     { "profiles: values", profilesValues },
     { "profiles: outside changes", profilesOutsideChanges },

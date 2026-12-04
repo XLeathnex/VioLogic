@@ -53,6 +53,7 @@ private:
 
     juce::TextButton cancelButton, startButton, skipButton, repeatButton, nextButton;
     juce::TextButton allPresetsButton, resetButton, saveButton, revealButton, keepButton;
+    juce::TextButton examplesButton, exampleButton;   // 2.2: the intro's switch, "Beispiel anhoeren"
     juce::TextButton modeButtons[2], stringButtons[4], sideButtons[2];
     ButtonRow modeRow, stringsRow, sideRow;
     LevelMeter meter;
