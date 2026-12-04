@@ -510,6 +510,21 @@ inline void stageSecondNote()
         rig.stage.setSecondNote (64, 80);
         rig.hop();
         s22Expect (rig, "E again", 15, "64 72");
+
+        // Harmony freeze: the second note's voices stay with the frozen chord, also when it ends.
+        s22Expect (rig, "E's octaves with 72's", 16, "52 60 76 84");
+        rig.s.freezeHarmony = true;
+        rig.hop();
+        rig.stage.setSecondNote (-1, 0);
+        rig.hop();
+        s22Expect (rig, "frozen: the second note ends", 15, "72");
+        s22Expect (rig, "frozen: its voices stay", 16, "52 60 76 84");
+        rig.s.freezeHarmony = false;
+        rig.hop();
+        s22Expect (rig, "released: its voices end", 16, "60 84");
+        rig.stage.setSecondNote (64, 0);
+        rig.hop();
+        s22Expect (rig, "velocity 0: the main note's", 15, "64 72");
         rig.releaseAll();
         check (rig.countAll() == 0, "%s: releaseAll ends the second note too, found %s", rig.where().c_str(), rig.soundingText().c_str());
     }

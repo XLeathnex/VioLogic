@@ -1557,10 +1557,12 @@ void OutputStage::updateSecond (int offset, MidiEventList& out)
         note = wanted;
 
     // Its harmony: octave voices only (R4h), without what the main note's harmony has.
+    // While the harmony is frozen, its voices stay as they are (part of the frozen chord).
+    const bool harmFrozen = harmFreeze == Freeze::On && cfg.doubleString && ! cfg.mpe;
     int voices[scale::kMaxVoices];
     int count = 0;
     const int harmonyChannel = cfg.triadChannel - 1;
-    if (note >= 0 && mirror() && harmActive && harmFreeze != Freeze::On && triadChan == harmonyChannel)
+    if (note >= 0 && mirror() && harmActive && ! harmFrozen && triadChan == harmonyChannel)
     {
         const scale::Voices v = voicesFor (note, cfg, false);
         for (int i = 0; i < v.count; ++i)
@@ -1575,7 +1577,7 @@ void OutputStage::updateSecond (int offset, MidiEventList& out)
         if (secondHarmChan == harmonyChannel)
             for (int k = 0; k < count && ! stays; ++k)
                 stays = voices[k] == secondHarm[i];
-        if (! stays)
+        if (! stays && ! harmFrozen)
         {
             emitAlways (offset, 0x80, secondHarmChan, secondHarm[i], 0, out);
             secondHarm[i] = secondHarm[--secondHarmCount];
@@ -1591,7 +1593,7 @@ void OutputStage::updateSecond (int offset, MidiEventList& out)
 
     if (note >= 0 && second.note < 0)
     {
-        secondVel = clampi (secondWantedVel, 1, 127);
+        secondVel = clampi (secondWantedVel > 0 ? secondWantedVel : velocity, 1, 127);
         emitAlways (offset, 0x90, channel, note, secondVel, out);
         second.note = note;
         second.channel = channel;

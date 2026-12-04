@@ -96,6 +96,7 @@ void Engine::prepare (double sampleRate)
     liveHops = 0;
     // 2.2 beta: allocated here, run only in double-string mode
     doubles.prepare (fs);
+    doubleSettleHops = (long long) std::ceil (0.2 * fs / hop);   // the analysis window and a little
     octaves.prepare (fsIn);
     octaveOn = false;
     audioAnchorReset();   // 2.2
@@ -266,6 +267,7 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
                 const auto started = std::chrono::steady_clock::now();   // 2.2: harmonizerSeconds(), the OctaveShifter too
                 octaves.process (input + spanStart, left + spanStart, right + spanStart, i + 1 - spanStart, settings);
                 spanStart = i + 1;
+                currentMeter.harmonyClip = octaves.clipping();
                 octaves.setState (DoubleString::octaveShifts (settings), DoubleString::rootVoice (settings),
                                   stage.isSounding() && (tracker.isActive() || currentMeter.levelDb >= settings.gateOffDb),
                                   tracker.isActive() ? tracker.trackedPitch() : (float) std::max (stage.note(), 0),
@@ -638,15 +640,44 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
     // the tracker cannot hear as one period is handed to it as its lower note
     if (s.doubleString)
     {
+        // After hops without it (mode or master switch off) nothing of the old analysis is kept.
+        if (hopCount != doubleLastHop + 1)
+            doubles.reset();
+        doubleLastHop = hopCount;
+        if ((tracker.isActive() ? tracker.note() : -1) != doubleNote)
+        {
+            doubleNote = tracker.isActive() ? tracker.note() : -1;
+            doubleNoteHop = hopCount;
+        }
         doubles.push (hopBuffer.data(), hop, s, tracker.isActive() || levelDb >= s.gateOffDb);
+        // The tracker hears neither note of a stable pair (two strings of equal strength have no clear
+        // single period): it starts on the lower note, or leaves a note well under the pair (their
+        // common subharmonic) for it, and keeps a note of the pair it has against an estimate inside or
+        // under the pair. Another note it keeps: at a note change the window still holds the old note
+        // or an open string ringing along, and that pair must not replace a correct main note.
         float lower = 0.0f, upper = 0.0f;
         if (doubles.stablePair (lower, upper)
             && ! (in.voiced && (std::abs (in.pitch - lower) < 0.5f || std::abs (in.pitch - upper) < 0.5f)))
         {
-            in.voiced = true;
-            in.pitch = lower;
-            in.clarity = in.hintClarity = std::max (in.clarity, 0.95f);
-            in.octaveDoubt = false;
+            const int held = tracker.isActive() ? tracker.note() : -1;
+            // A note held longer than the analysis window that the pair still leaves out is not new:
+            // the tracker lost the double stop, unless the estimate hears that note.
+            const bool lost = held >= 0 && hopCount - doubleNoteHop > doubleSettleHops
+                           && ! (in.voiced && std::abs (in.pitch - (float) held) < 0.5f);
+            float feed = 0.0f;
+            const bool confident = in.voiced && in.clarity >= 0.85f && ! DoubleString::subharmonic (in.pitch, lower, upper);
+            if (held < 0 ? ! confident : (held <= (int) std::lround (lower) - 5 || lost))
+                feed = lower;
+            else if ((held == (int) std::lround (lower) || held == (int) std::lround (upper))
+                     && (! in.voiced || in.pitch < upper))
+                feed = held == (int) std::lround (lower) ? lower : upper;
+            if (feed > 0.0f)
+            {
+                in.voiced = true;
+                in.pitch = feed;
+                in.clarity = in.hintClarity = std::max (in.clarity, 0.95f);
+                in.octaveDoubt = false;
+            }
         }
     }
 
@@ -654,7 +685,7 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
     tracker.process (in, s, offset, hopEvents);
     // 2.2: the glissando lock watches what the tracker plays (OutputStage R4g)
     stage.setGlide (tracker.isActive() ? tracker.note() : -1, tracker.trackedPitch());
-    const size_t stageStart = out.size();   // 2.2
+    stage.setSecondNote (s.doubleString ? doubles.note2() : -1, 0);   // 2.2 beta: R10, the stage sends it
     stage.process (hopEvents.data(), (int) hopEvents.size(), levelDb, s, offset, out);
 
     currentMeter.levelDb = levelDb;
@@ -676,39 +707,36 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
     fillChordMeter();
 
     // 2.2 beta: the second string; while doubleString is off nothing of it runs
-    if (s.doubleString || doubles.sounding() || currentMeter.note2 >= 0)
-        doubleHop (s, offset, out, stageStart);
+    if (s.doubleString)
+        doubleHop (s);
+    else
+    {
+        currentMeter.note2 = -1;
+        currentMeter.pitch2 = 0.0f;
+    }
 
     if (trace != nullptr || telemetry != nullptr)
         pushTrace (r, in, levelDb);
 }
 
-void Engine::doubleHop (const Settings& s, int offset, MidiEventList& out, size_t stageStart)
+void Engine::doubleHop (const Settings& s)
 {
-    if (! s.doubleString)
-    {
-        doubles.end (offset, out);
-        currentMeter.note2 = -1;
-        currentMeter.pitch2 = 0.0f;
-        return;
-    }
-
     // A main note sounds and the player is playing (the tracker may lose a double stop for a moment).
-    const bool playing = stage.isSounding() && (tracker.isActive() || currentMeter.levelDb >= s.gateOffDb);
-
-    int harmony[scale::kMaxVoices];
     DoubleString::Main main;
-    main.sounding = playing;
+    main.sounding = stage.isSounding() && (tracker.isActive() || currentMeter.levelDb >= s.gateOffDb);
     main.note = stage.note();
     main.trackerNote = tracker.isActive() ? tracker.note() : -1;
-    main.harmonyCount = std::min (stage.triadCount(), scale::kMaxVoices);
-    for (int i = 0; i < main.harmonyCount; ++i)
-        harmony[i] = stage.triadNote (i);
-    main.harmony = harmony;
-    doubles.midi (s, main, offset, out, stageStart);
+    doubles.follow (main);
 
-    currentMeter.note2 = doubles.note2();
-    currentMeter.pitch2 = doubles.pitch2();
+    // What the stage sends (R10): the second note, and its octave voices beside the main harmony.
+    currentMeter.note2 = stage.secondNote();
+    currentMeter.pitch2 = currentMeter.note2 >= 0 ? doubles.pitch2() : 0.0f;
+    for (int i = 0; i < stage.secondTriadCount() && currentMeter.triadCount < scale::kMaxVoices; ++i)
+    {
+        const int v = stage.secondTriadNote (i);
+        if (std::find (currentMeter.triad, currentMeter.triad + currentMeter.triadCount, v) == currentMeter.triad + currentMeter.triadCount)
+            currentMeter.triad[currentMeter.triadCount++] = v;
+    }
 
     // The audio voices: octaves of both notes.
     if (s.audioHarmony)
@@ -718,7 +746,7 @@ void Engine::doubleHop (const Settings& s, int offset, MidiEventList& out, size_
         int n = 0;
         for (int k = 0; k < (currentMeter.active ? 2 : 0); ++k)
         {
-            const float p = k == 0 ? (tracker.isActive() ? tracker.trackedPitch() : (float) stage.note()) : currentMeter.pitch2;
+            const float p = k == 0 ? (tracker.isActive() ? tracker.trackedPitch() : (float) stage.note()) : doubles.pitch2();
             if (p <= 0.0f)
                 continue;
             for (int v = 0; v < OctaveShifter::kShifts + 1 && n < scale::kMaxVoices; ++v)
@@ -776,7 +804,7 @@ void Engine::shutdown (MidiEventList& out)
     tracker.shutdown (0, hopEvents);
     stage.process (hopEvents.data(), (int) hopEvents.size(), -120.0f, lastSettings, 0, out);
     stage.releaseAll (0, out);
-    doubles.end (0, out);   // 2.2
+    doubles.forget();   // 2.2: the stage ended the second note (R10)
     currentMeter.note2 = -1;
     currentMeter.active = currentMeter.held = false;
     currentMeter.note = -1;
@@ -792,7 +820,7 @@ void Engine::silenceOutput (const Settings& s, int offset, MidiEventList& out)
     tracker.shutdown (offset, hopEvents);
     stage.process (hopEvents.data(), (int) hopEvents.size(), -120.0f, s, offset, out);
     stage.releaseAll (offset, out);
-    doubles.end (offset, out);   // 2.2
+    doubles.forget();   // 2.2: the stage ended the second note (R10)
 
     // All notes off as well, in case the instrument missed something earlier.
     appendAllNotesOff (s, offset, out);

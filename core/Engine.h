@@ -160,7 +160,7 @@ private:
     void fillChordMeter() noexcept;
     void pushTrace (const PitchDetector::Result& r, const NoteTracker::Input& in, float levelDb);
     // 2.2 beta: the second string, after the output stage (DoubleString)
-    void doubleHop (const Settings& s, int offset, MidiEventList& out, size_t stageStart);
+    void doubleHop (const Settings& s);
 
     double fsIn = 48000.0, fs = 48000.0;
     int decim = 1, decimPhase = 0;
@@ -198,6 +198,9 @@ private:
 
     // 2.2 beta: two strings at once (Settings::doubleString); nothing of it runs while that is off
     DoubleString doubles;
+    long long doubleLastHop = -2;    // the last hop the analysis ran in (a gap resets it)
+    long long doubleNoteHop = 0, doubleSettleHops = 150;   // since when the tracker holds doubleNote
+    int doubleNote = -1;
     OctaveShifter octaves;           // the audio voices in that mode: whole octaves of everything played
     bool octaveOn = false;
 

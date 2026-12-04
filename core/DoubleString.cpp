@@ -29,7 +29,6 @@ namespace
     constexpr int    kOffAnalyses = 4;         // ... and ends after this many without it
     constexpr int    kSwitchAnalyses = 6;      // a sounding second note moves to another after this many
     constexpr int    kOctaveSwitchAnalyses = 12;   // ... to its own octave (a weak fundamental read either way)
-    constexpr int    kOctaves[5] = { -24, -12, 0, 12, 24 };
     constexpr int    kPairAnalyses = 2;        // the same two notes this often in a row: a double stop
 
     inline float hzToNote (float hz, float a4) noexcept { return 69.0f + 12.0f * std::log2 (hz / a4); }
@@ -94,14 +93,12 @@ void DoubleString::reset() noexcept
     decimSum = 0.0f;
     found = Pitches();
     peakCount = 0;
+    candidateCount = 0;
+    stage = 0;
     fresh = false;
     pairAgree = 0;
     pairNotes[0] = pairNotes[1] = -1;
-    second = pending = -1;
-    secondPitch = pendingPitch = 0.0f;
-    agree = misses = voiceCount = 0;
-    std::fill (std::begin (stageMain), std::end (stageMain), false);
-    std::fill (std::begin (stageHarmony), std::end (stageHarmony), false);
+    forget();
 }
 
 bool DoubleString::push (const float* x, int n, const Settings& s, bool wanted) noexcept
@@ -118,16 +115,30 @@ bool DoubleString::push (const float* x, int n, const Settings& s, bool wanted) 
         filled = std::min (filled + 1, kMaxFft);
         ++sinceAnalysis;
     }
-    if (sinceAnalysis < step)
+    // An analysis takes two hops, so no hop carries all of it: the spectrum and its peaks, then the
+    // sieves. (Spread wider, the result came later and the tracker lost the double stop on s2-f.)
+    bool done = false;
+    while (stage > 0 && ! done)
+        done = analyseStep();
+    if (sinceAnalysis >= step)
+    {
+        sinceAnalysis = 0;
+        while (stage > 0)   // not reached with the engine's hops; never two analyses at once
+            done = analyseStep();
+        if (wanted && ! analyseBegin (s))
+            done = analyseStep();   // the spectrum and its peaks in this hop, the sieves in the next
+        else if (wanted)
+            done = true;
+        else
+        {
+            found = Pitches();
+            done = true;
+        }
+    }
+    if (! done)
         return false;
 
-    sinceAnalysis = 0;
-    if (wanted)
-        analyse (s);
-    else
-        found = Pitches();
     fresh = true;
-
     if (found.count == 2)
     {
         const int a = (int) std::lround (std::min (found.pitch[0], found.pitch[1]));
@@ -141,7 +152,7 @@ bool DoubleString::push (const float* x, int n, const Settings& s, bool wanted) 
         pairAgree = 0;
         pairNotes[0] = pairNotes[1] = -1;
     }
-    return wanted;
+    return true;
 }
 
 bool DoubleString::stablePair (float& lower, float& upper) const noexcept
@@ -153,8 +164,17 @@ bool DoubleString::stablePair (float& lower, float& upper) const noexcept
     return true;
 }
 
+bool DoubleString::subharmonic (float note, float lower, float upper) noexcept
+{
+    const auto whole = [note] (float over) {
+        const float r = std::exp2 ((over - note) / 12.0f), k = std::round (r);
+        return k >= 2.0f && k <= 8.0f && std::abs (r - k) <= 0.04f * k;
+    };
+    return whole (lower) && whole (upper);
+}
+
 //==============================================================================
-void DoubleString::fft (int n) noexcept
+void DoubleString::fftReorder (int n) noexcept
 {
     float* r = re.data();
     float* m = im.data();
@@ -170,7 +190,13 @@ void DoubleString::fft (int n) noexcept
             std::swap (m[i], m[j]);
         }
     }
-    for (int len = 2; len <= n; len <<= 1)
+}
+
+void DoubleString::fftStages (int n, int fromLen, int toLen) noexcept
+{
+    float* r = re.data();
+    float* m = im.data();
+    for (int len = fromLen; len <= std::min (n, toLen); len <<= 1)
     {
         const int half = len >> 1, stride = kMaxFft / len;
         for (int i = 0; i < n; i += len)
@@ -265,377 +291,252 @@ DoubleString::Fit DoubleString::fitRefined (float f0, uint64_t explained, float 
     return second.score >= first.score ? second : first;
 }
 
-void DoubleString::analyse (const Settings& s) noexcept
+bool DoubleString::analyseBegin (const Settings& s) noexcept
 {
     ++analysisCount;
-    found = Pitches();
+    work = Pitches();
     peakCount = 0;
+    stage = 0;
 
-    const int lowest  = clampi (s.lowestNote, kAbsLowestNote, kAbsHighestNote - 12);
-    const int highest = clampi (s.highestNote, lowest + 12, kAbsHighestNote);
-    const float a4 = std::isfinite (s.a4Hz) ? std::min (std::max (s.a4Hz, kMinA4Hz), kMaxA4Hz) : 440.0f;
+    lowestA = clampi (s.lowestNote, kAbsLowestNote, kAbsHighestNote - 12);
+    highestA = clampi (s.highestNote, lowestA + 12, kAbsHighestNote);
+    a4A = std::isfinite (s.a4Hz) ? std::min (std::max (s.a4Hz, kMinA4Hz), kMaxA4Hz) : 440.0f;
 
     // Low strings need the longer window to tell their partials apart.
-    const int n = lowest < 48 ? kMaxFft : kMaxFft / 2;
-    if (filled < n)
-        return;
+    fftN = lowestA < 48 ? kMaxFft : kMaxFft / 2;
+    if (filled < fftN)
+        return finish();
 
-    const int stride = kMaxFft / n;
-    int at = (ringPos - n) & (kMaxFft - 1);
-    for (int i = 0; i < n; ++i)
+    const int stride = kMaxFft / fftN;
+    int at = (ringPos - fftN) & (kMaxFft - 1);
+    for (int i = 0; i < fftN; ++i)
     {
         re[(size_t) i] = ring[(size_t) at] * window[(size_t) (i * stride)];
         im[(size_t) i] = 0.0f;
         at = (at + 1) & (kMaxFft - 1);
     }
-    fft (n);
+    fftReorder (fftN);
+    fftStages (fftN, 2, kSplitLen);
+    stage = 1;
+    return false;
+}
 
-    binHz = (float) (fsD / n);
-    fLo = noteToHz ((float) lowest - 0.5f, a4);
-    fHi = std::min (noteToHz ((float) highest + 0.5f, a4), (float) (0.2 * fsD));
-    fTop = std::min (kTopHz, (float) (0.45 * fsD));
-    const int kLo = std::max (1, (int) (0.8f * fLo / binHz));
-    const int kHi = std::min (n / 2 - 1, (int) (fTop / binHz) + 1);
-    if (kHi - kLo < 4)
-        return;
+bool DoubleString::analyseStep() noexcept
+{
+    const int now = stage;
+    stage = now + 1 < kStages ? now + 1 : 0;
+    const float a4 = a4A;
 
-    const float toFullScale = 4.0f / (float) n;   // a full-scale sine reads 0 dB
-    float maxDb = -200.0f;
-    for (int k = kLo - 1; k <= kHi + 1; ++k)
+    if (now == 1)
     {
-        const float mag = toFullScale * std::sqrt (re[(size_t) k] * re[(size_t) k] + im[(size_t) k] * im[(size_t) k]);
-        db[(size_t) k] = 20.0f * std::log10 (mag + 1.0e-9f);
-        if (k >= kLo && k <= kHi)
-            maxDb = std::max (maxDb, db[(size_t) k]);
-    }
-    if (maxDb < kFloorDbFs)
-        return;
+        // The rest of the transform, the spectrum, its peaks and the candidates.
+        fftStages (fftN, kSplitLen * 2, fftN);
+        const int n = fftN;
+        binHz = (float) (fsD / n);
+        fLo = noteToHz ((float) lowestA - 0.5f, a4);
+        fHi = std::min (noteToHz ((float) highestA + 0.5f, a4), (float) (0.2 * fsD));
+        fTop = std::min (kTopHz, (float) (0.45 * fsD));
+        const int kLo = std::max (1, (int) (0.8f * fLo / binHz));
+        const int kHi = std::min (n / 2 - 1, (int) (fTop / binHz) + 1);
+        candidateCount = 0;
+        if (kHi - kLo < 4)
+            return finish();
 
-    // Peaks in rising order; with too many, the threshold rises until they fit.
-    const float floorDb = maxDb - kRangeDb;
-    for (float threshold = floorDb; threshold < maxDb; threshold += 3.0f)
-    {
-        peakCount = 0;
-        bool full = false;
-        for (int k = kLo; k <= kHi && ! full; ++k)
+        const float toFullScale = 4.0f / (float) n;   // a full-scale sine reads 0 dB
+        maxDb = -200.0f;
+        for (int k = kLo - 1; k <= kHi + 1; ++k)
         {
-            const float a = db[(size_t) k - 1], b = db[(size_t) k], c = db[(size_t) k + 1];
-            if (! (b > threshold && b > a && b >= c))
-                continue;
-            if (peakCount == kMaxPeaks)
+            const float mag = toFullScale * std::sqrt (re[(size_t) k] * re[(size_t) k] + im[(size_t) k] * im[(size_t) k]);
+            db[(size_t) k] = 20.0f * std::log10 (mag + 1.0e-9f);
+            if (k >= kLo && k <= kHi)
+                maxDb = std::max (maxDb, db[(size_t) k]);
+        }
+        if (maxDb < kFloorDbFs)
+            return finish();
+
+        // Peaks in rising order; with too many, the threshold rises until they fit.
+        const float floorDb = maxDb - kRangeDb;
+        for (float threshold = floorDb; threshold < maxDb; threshold += 3.0f)
+        {
+            peakCount = 0;
+            bool full = false;
+            for (int k = kLo; k <= kHi && ! full; ++k)
             {
-                full = true;
-                break;
+                const float a = db[(size_t) k - 1], b = db[(size_t) k], c = db[(size_t) k + 1];
+                if (! (b > threshold && b > a && b >= c))
+                    continue;
+                if (peakCount == kMaxPeaks)
+                {
+                    full = true;
+                    break;
+                }
+                const float d = a - 2.0f * b + c;
+                const float delta = d < 0.0f ? std::min (0.5f, std::max (-0.5f, 0.5f * (a - c) / d)) : 0.0f;
+                Peak& p = peaks[peakCount++];
+                p.hz = ((float) k + delta) * binHz;
+                p.db = b - 0.25f * (a - c) * delta;
+                p.sal = std::min (1.0f, std::max (0.0f, (p.db - floorDb) / kRangeDb));
             }
-            const float d = a - 2.0f * b + c;
-            const float delta = d < 0.0f ? std::min (0.5f, std::max (-0.5f, 0.5f * (a - c) / d)) : 0.0f;
-            Peak& p = peaks[peakCount++];
-            p.hz = ((float) k + delta) * binHz;
-            p.db = b - 0.25f * (a - c) * delta;
-            p.sal = std::min (1.0f, std::max (0.0f, (p.db - floorDb) / kRangeDb));
+            if (! full)
+                break;
         }
-        if (! full)
-            break;
-    }
-    if (peakCount == 0)
-        return;
+        if (peakCount == 0)
+            return finish();
 
-    // Candidates: each strong partial as the 1st to 4th harmonic of a note in range.
-    float candidates[4 * kMaxPeaks];
-    int candidateCount = 0;
-    for (int p = 0; p < peakCount; ++p)
-    {
-        if (peaks[p].sal < 0.15f)
-            continue;
-        for (int h = 1; h <= 4; ++h)
+        // Candidates: each strong partial as the 1st to 4th harmonic of a note in range.
+        for (int p = 0; p < peakCount; ++p)
         {
-            const float c = peaks[p].hz / (float) h;
-            if (c < fLo || c > fHi)
+            if (peaks[p].sal < 0.15f)
                 continue;
-            bool seen = false;
-            for (int i = 0; i < candidateCount && ! seen; ++i)
-                seen = std::abs (std::log2 (c / candidates[i])) < 0.02f;
-            if (! seen)
-                candidates[candidateCount++] = c;
+            for (int h = 1; h <= 4; ++h)
+            {
+                const float c = peaks[p].hz / (float) h;
+                if (c < fLo || c > fHi)
+                    continue;
+                bool seen = false;
+                for (int i = 0; i < candidateCount && ! seen; ++i)
+                    seen = std::abs (std::log2 (c / candidates[i])) < 0.02f;
+                if (! seen)
+                    candidates[candidateCount++] = c;
+            }
         }
+        return false;
     }
 
-    // The first note: the strongest harmonic series.
-    Fit first;
-    for (int i = 0; i < candidateCount; ++i)
+    if (now == 2)
     {
-        const Fit f = fitRefined (candidates[i], 0, 1.0f);
-        if (f.score > first.score)
-            first = f;
-    }
-    if (first.hits < 1 || first.score < 0.5f)
-        return;
+        // The first note: the strongest harmonic series.
+        firstFit = Fit();
+        for (int i = 0; i < candidateCount; ++i)
+        {
+            const Fit f = fitRefined (candidates[i], 0, 1.0f);
+            if (f.score > firstFit.score)
+                firstFit = f;
+        }
+        if (firstFit.hits < 1 || firstFit.score < 0.5f)
+            return finish();
 
-    found.count = 1;
-    found.pitch[0] = hzToNote (first.f0, a4);
-    found.salience[0] = first.score;
-    found.ownDb[0] = first.ownDb - maxDb;
+        work.count = 1;
+        work.pitch[0] = hzToNote (firstFit.f0, a4);
+        work.salience[0] = firstFit.score;
+        work.ownDb[0] = firstFit.ownDb - maxDb;
+        return false;
+    }
 
     // The second note: the strongest series among the rest, on partials of its own.
-    Fit other;
-    for (int i = 0; i < candidateCount; ++i)
+    if (work.count == 1)
     {
-        if (std::abs (hzToNote (candidates[i], a4) - found.pitch[0]) < 0.7f)
-            continue;
-        const Fit f = fitRefined (candidates[i], first.used, kShared);
-        if (f.fresh >= 2 && f.freshLow >= 1 && f.score >= kMinSecondScore && f.score >= kMinSecondRatio * first.score
-            && f.ownDb >= maxDb - kSecondLevelDb && f.score > other.score)
-            other = f;
-    }
+        Fit other;
+        for (int i = 0; i < candidateCount; ++i)
+        {
+            if (std::abs (hzToNote (candidates[i], a4) - work.pitch[0]) < 0.7f)
+                continue;
+            const Fit f = fitRefined (candidates[i], firstFit.used, kShared);
+            if (f.fresh >= 2 && f.freshLow >= 1 && f.score >= kMinSecondScore && f.score >= kMinSecondRatio * firstFit.score
+                && f.ownDb >= maxDb - kSecondLevelDb && f.score > other.score)
+                other = f;
+        }
 
-    if (other.hits > 0)
-    {
-        found.count = 2;
-        found.pitch[1] = hzToNote (other.f0, a4);
-        found.salience[1] = other.score;
-        found.ownDb[1] = other.ownDb - maxDb;
+        if (other.hits > 0)
+        {
+            work.count = 2;
+            work.pitch[1] = hzToNote (other.f0, a4);
+            work.salience[1] = other.score;
+            work.ownDb[1] = other.ownDb - maxDb;
+        }
     }
+    return finish();
+}
+
+bool DoubleString::finish() noexcept
+{
+    stage = 0;
+    found = work;   // the last complete analysis stays until this one is done
+    return true;
 }
 
 //==============================================================================
-void DoubleString::noteOn (int channel, int note, int velocity, int offset, MidiEventList& out) noexcept
+void DoubleString::forget() noexcept
 {
-    MidiEvent e;
-    e.sampleOffset = offset;
-    e.size = 3;
-    e.bytes[0] = (uint8_t) (0x90 | channel);
-    e.bytes[1] = (uint8_t) note;
-    e.bytes[2] = (uint8_t) clampi (velocity, 1, 127);
-    out.push_back (e);
-}
-
-void DoubleString::noteOff (int channel, int note, int offset, MidiEventList& out, size_t from) noexcept
-{
-    MidiEvent e;
-    e.sampleOffset = offset;
-    e.size = 3;
-    e.bytes[0] = (uint8_t) (0x80 | channel);
-    e.bytes[1] = (uint8_t) note;
-    e.bytes[2] = 0;
-
-    // The stage starts this very note in this hop: the note-off goes before its note-on.
-    for (size_t i = from; i < out.size(); ++i)
-    {
-        const MidiEvent& o = out[i];
-        if (o.size >= 3 && o.bytes[0] == (uint8_t) (0x90 | channel) && o.bytes[1] == (uint8_t) note && o.bytes[2] > 0)
-        {
-            if (out.size() < out.capacity())   // never allocates; without room the stage's note-on takes the key over
-            {
-                e.sampleOffset = o.sampleOffset;
-                out.insert (out.begin() + (std::ptrdiff_t) i, e);
-            }
-            return;
-        }
-    }
-    out.push_back (e);
-}
-
-void DoubleString::learnStage (const MidiEventList& out, size_t from) noexcept
-{
-    for (size_t i = from; i < out.size(); ++i)
-    {
-        const MidiEvent& e = out[i];
-        if (e.size < 3)
-            continue;
-        const int type = e.bytes[0] & 0xF0, channel = e.bytes[0] & 0x0F, note = e.bytes[1] & 0x7F;
-        bool* map = channel == mainChannel ? stageMain : (channel == harmonyChannel ? stageHarmony : nullptr);
-        if (map == nullptr)
-            continue;
-
-        if (type == 0x90 && e.bytes[2] > 0)
-        {
-            map[note] = true;
-            if (channel == mainChannel)
-                mainVelocity = e.bytes[2];
-            else
-            {
-                harmonyVelocity = e.bytes[2];
-                harmonyKnown = true;
-            }
-        }
-        else if (type == 0x80 || type == 0x90)
-        {
-            map[note] = false;
-        }
-        else if (type == 0xB0 && (e.bytes[1] == 123 || e.bytes[1] == 120))
-        {
-            std::fill (map, map + 128, false);
-        }
-    }
-}
-
-void DoubleString::end (int offset, MidiEventList& out) noexcept
-{
-    if (second >= 0)
-        noteOff (mainChannel, second, offset, out, out.size());
-    for (int i = 0; i < voiceCount; ++i)
-        noteOff (harmonyChannel, voices[i], offset, out, out.size());
     second = pending = -1;
-    agree = misses = voiceCount = 0;
+    secondPitch = pendingPitch = 0.0f;
+    agree = misses = 0;
 }
 
-void DoubleString::midi (const Settings& s, const Main& main, int offset, MidiEventList& out, size_t stageStart) noexcept
+void DoubleString::follow (const Main& main) noexcept
 {
-    const int mc = clampi (s.midiChannel, 1, 16) - 1;
-    const int hc = clampi (s.triadChannel, 1, 16) - 1;
-    if (mc != mainChannel || hc != harmonyChannel)
+    if (! main.sounding)
     {
-        end (offset, out);
-        mainChannel = mc;
-        harmonyChannel = hc;
-        std::fill (std::begin (stageMain), std::end (stageMain), false);
-        std::fill (std::begin (stageHarmony), std::end (stageHarmony), false);
-    }
-    const bool sameChannel = mc == hc;
-    bool* harmonyMap = sameChannel ? stageMain : stageHarmony;
-
-    // What the stage holds: its events of this hop, and its notes now (after switching on).
-    learnStage (out, stageStart);
-    if (main.note >= 0 && main.note < 128)
-        stageMain[main.note] = true;
-    for (int i = 0; i < main.harmonyCount; ++i)
-        if (main.harmony[i] >= 0 && main.harmony[i] < 128)
-            harmonyMap[main.harmony[i]] = true;
-
-    // MPE has no shared main channel for a second note.
-    if (! main.sounding || s.mpe)
-    {
-        if (second >= 0 || voiceCount > 0)
-        {
-            if (second >= 0)
-                noteOff (mc, second, offset, out, stageStart);
-            second = -1;
-            if (! s.freezeHarmony)
-            {
-                for (int i = 0; i < voiceCount; ++i)
-                    noteOff (hc, voices[i], offset, out, stageStart);
-                voiceCount = 0;
-            }
-        }
-        pending = -1;
-        agree = misses = 0;
+        forget();
         fresh = false;
         return;
     }
 
-    // The stage took the key of the second note (a new main note or one still ringing).
-    if (second >= 0 && stageMain[second])
+    // The main note took the key of the second note (the stage ended it).
+    if (second >= 0 && (second == main.note || second == main.trackerNote))
     {
-        noteOff (mc, second, offset, out, stageStart);
         second = -1;
         misses = 0;
     }
 
-    if (fresh)
-    {
-        fresh = false;
-
-        // Of the two notes found, the one that is not the main note.
-        int candidate = -1;
-        float candidatePitch = 0.0f;
-        if (found.count == 2)
-        {
-            const int a = (int) std::lround (found.pitch[0]), b = (int) std::lround (found.pitch[1]);
-            const auto isMain = [&main] (int x) { return x == main.note || x == main.trackerNote; };
-            const auto nearMain = [&main] (int x) {
-                return std::abs (x - main.note) <= 1 || (main.trackerNote >= 0 && std::abs (x - main.trackerNote) <= 1);
-            };
-            int pick = -1;
-            if (isMain (a) != isMain (b))
-                pick = isMain (a) ? 1 : 0;
-            else if (! isMain (a) && nearMain (a) != nearMain (b))
-                pick = nearMain (a) ? 1 : 0;
-            if (pick >= 0)
-            {
-                candidate = pick == 0 ? a : b;
-                candidatePitch = found.pitch[pick];
-            }
-        }
-        if (candidate == main.note || candidate < 0 || candidate > 127)
-            candidate = -1;
-
-        if (candidate >= 0 && candidate == pending)
-            ++agree;
-        else
-        {
-            pending = candidate;
-            agree = candidate >= 0 ? 1 : 0;
-        }
-        pendingPitch = candidatePitch;
-
-        if (second >= 0)
-        {
-            if (candidate == second)
-            {
-                misses = 0;
-                secondPitch = candidatePitch;
-            }
-            else if (++misses >= kOffAnalyses)
-            {
-                noteOff (mc, second, offset, out, stageStart);
-                second = -1;
-                misses = 0;
-            }
-        }
-
-        // Nothing new on a frozen solo track.
-        const int needed = second < 0 ? kOnAnalyses
-                         : (std::abs (candidate - second) % 12 == 0 ? kOctaveSwitchAnalyses : kSwitchAnalyses);
-        if (candidate >= 0 && candidate != second && agree >= needed && ! s.freezeSolo && ! stageMain[candidate])
-        {
-            if (second >= 0)
-                noteOff (mc, second, offset, out, stageStart);
-            second = candidate;
-            secondPitch = pendingPitch;
-            misses = 0;
-            noteOn (mc, second, mainVelocity, offset, out);
-        }
-    }
-
-    // Its octave voices on the harmony channel (nothing changes there while the harmony is frozen).
-    if (s.freezeHarmony)
+    if (! fresh)
         return;
+    fresh = false;
 
-    int want[5];
-    int wantCount = 0;
-    if (second >= 0 && s.triad)
+    // Of the two notes found, the one that is not the main note.
+    int candidate = -1;
+    float candidatePitch = 0.0f;
+    if (found.count == 2)
     {
-        const uint64_t mask = voicingMask (s) & kOctaveBits;
-        for (int o : kOctaves)
+        const int a = (int) std::lround (found.pitch[0]), b = (int) std::lround (found.pitch[1]);
+        const auto isMain = [&main] (int x) { return x == main.note || x == main.trackerNote; };
+        const auto nearMain = [&main] (int x) {
+            return std::abs (x - main.note) <= 1 || (main.trackerNote >= 0 && std::abs (x - main.trackerNote) <= 1);
+        };
+        int pick = -1;
+        if (isMain (a) != isMain (b))
+            pick = isMain (a) ? 1 : 0;
+        else if (! isMain (a) && nearMain (a) != nearMain (b))
+            pick = nearMain (a) ? 1 : 0;
+        if (pick >= 0)
         {
-            if ((mask & scale::maskBit (o)) == 0 || (o == 0 && (! s.rootInHarmony || sameChannel)))
-                continue;
-            const int v = second + o;
-            if (v < 0 || v > 127 || harmonyMap[v] || (sameChannel && (v == main.note || v == second)))
-                continue;
-            want[wantCount++] = v;
+            candidate = pick == 0 ? a : b;
+            candidatePitch = found.pitch[pick];
+        }
+    }
+    if (candidate == main.note || candidate < 0 || candidate > 127)
+        candidate = -1;
+
+    if (candidate >= 0 && candidate == pending)
+        ++agree;
+    else
+    {
+        pending = candidate;
+        agree = candidate >= 0 ? 1 : 0;
+    }
+    pendingPitch = candidatePitch;
+
+    if (second >= 0)
+    {
+        if (candidate == second)
+        {
+            misses = 0;
+            secondPitch = candidatePitch;
+        }
+        else if (++misses >= kOffAnalyses)
+        {
+            second = -1;
+            misses = 0;
         }
     }
 
-    int kept = 0;
-    for (int i = 0; i < voiceCount; ++i)
+    const int needed = second < 0 ? kOnAnalyses
+                     : (std::abs (candidate - second) % 12 == 0 ? kOctaveSwitchAnalyses : kSwitchAnalyses);
+    if (candidate >= 0 && candidate != second && agree >= needed)
     {
-        const int v = voices[i];
-        if (std::find (want, want + wantCount, v) != want + wantCount)
-            voices[kept++] = v;
-        else
-            noteOff (hc, v, offset, out, stageStart);
-    }
-    voiceCount = kept;
-
-    const int velocity = harmonyKnown ? harmonyVelocity
-                                      : (int) std::lround (mainVelocity * (1.0f + std::min (0.0f, std::max (-0.5f, s.harmonyOffset))));
-    for (int i = 0; i < wantCount && voiceCount < 5; ++i)
-    {
-        if (std::find (voices, voices + voiceCount, want[i]) != voices + voiceCount)
-            continue;
-        voices[voiceCount++] = want[i];
-        noteOn (hc, want[i], velocity, offset, out);
+        second = candidate;
+        secondPitch = pendingPitch;
+        misses = 0;
     }
 }
 
