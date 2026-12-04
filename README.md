@@ -26,8 +26,9 @@ Tonabnehmer ausgelegt (B♭1 bis A7).
 - **Geigen-Preset und Sound-Presets:** Was zur Geige gehört (Saitenzahl 4/5/6/7, tiefster Ton,
   Verstärkung, Schwellen, Sprungschutz, Einmess-Werte, Pegel je Saite) bleibt beim Songwechsel;
   das Sound-Preset bringt alles Musikalische mit, jetzt auch die Kamera-Zuordnungen.
-- **Neue Schalter:** „Grundton in Harmonien“, „Glissando-Sperre“ und „Double-String-Erkennung
-  (Beta)“; der Harmonie-Kanal sendet nie Pitch Bend.
+- **Neue Schalter:** „Grundton in Harmonien“, „Glissando-Sperre“, „Double-String-Erkennung
+  (Beta)“, „MIDI-Hauptstimme“ und „MIDI-Harmonien“ (MIDI getrennt abschaltbar, der
+  Audio-Harmonizer spielt weiter); der Harmonie-Kanal sendet nie Pitch Bend.
 - **[Audio-Harmonizer](#audio-harmonizer):** kein Knacksen beim Bogenwechsel, Formant und High-Cut
   je Stimme, Trim mit Clip-Lampe, Pegel je Saite, weiches „Harmonie halten“, Limiter.
 - **[Performance-Ansicht](#performance-ansicht):** Ton, Akkord, externer Akkord, große Schalter, CPU
@@ -143,7 +144,8 @@ Expression-Pedale, deshalb können sich Regler anderer Geräte mitbewegen.
 | **Voicing** | Ganz oben „Total Free Voicing“: bis zu 10 eigene Stimmen zwischen −24 und +24 Halbtönen. Dann Enger Dreiklang (1-3-5), Septakkord (1-3-5-7), Open (1-5-10), Power (1-5-8), Quart (1-4-7), Terz-Duett, Sexten-Duett und fünf Oktav-Voicings (bei diesen klingen nur die genannten Oktaven). Nach der Wahl öffnet sich die Intervall-Matrix mit den Stimmen der Harmonieart (wieder über „…“). Dort lassen sich Töne hinzufügen und abwählen; die veränderte Harmonieart heißt dann zum Beispiel „Enger Dreiklang FV“, „Zurücksetzen“ holt die reine zurück. Mit dem Preset gespeichert. |
 | **Harmonie-Modus** | Diatonisch: Jeder Abstand der Matrix wird als Tonstufe gelesen (kleine oder große Terz = die Terz, Quinte = die Quinte) und in der Tonart abgezählt, so entstehen je nach Stufe Dur-, Moll- oder verminderte Akkorde. Das gilt für alle Harmoniearten, auch das Total Free Voicing. Chromatisch: genau die Halbtonabstände der Matrix. Ein Ton außerhalb der Tonart bekommt auch diatonisch die Abstände, wie sie sind. Bei externen Chords stehen hier vier Modi, siehe [Externe Chords](#externe-chords). |
 | **Grundton in Harmonien** | An (Standard): Enthält das Voicing den Grundton (0 Halbtöne), klingt er auf dem Harmonie-Kanal mit; im Audio-Harmonizer kommt dafür die Geige selbst unbearbeitet in die Harmoniespur, wenn „Nur Harmoniestimmen“ an ist. Aus: nur die eigentlichen Harmonie-Intervalle. Die Hauptstimme bleibt davon unberührt. |
-| **Glissando-Sperre** | An: Rutscht der Finger ohne neuen Bogenstrich, bleibt die Harmonie (MIDI und Audio) auf der zuletzt angestrichenen Note; ein sauberer Fingerwechsel oder ein neuer Strich nimmt sie sofort mit. Vibrato folgt weiter über die Vibrato-Kopplung. Aus: Die Harmonie folgt jeder Bewegung. |
+| **Glissando-Sperre** | An: Rutscht der Finger ohne neuen Bogenstrich, bleibt die Harmonie (MIDI und Audio) auf der zuletzt angestrichenen Note; ein sauberer Fingerwechsel oder ein neuer Strich nimmt sie sofort mit. Vibrato folgt weiter über die Vibrato-Kopplung. MIDI-Harmonie und Audio-Harmonizer entscheiden dabei immer gleich; die Sperre braucht einen eigenen Harmonie-Kanal, sehr langsames Rutschen (unter etwa 6 Halbtönen pro Sekunde) nimmt die Harmonie mit. Aus: Die Harmonie folgt jeder Bewegung. |
+| **MIDI-Hauptstimme / MIDI-Harmonien** | An (Standard): VioLogic sendet die Hauptstimme bzw. die Harmonien als MIDI. Aus: Diese MIDI-Ausgabe schweigt, klingende Noten enden sofort; der Audio-Harmonizer spielt weiter. Im Hauptfenster als „Aus“ bei MIDI-Kanal und Harmonie-Kanal, in der Performance-Ansicht als großer Schalter, per MIDI und im Preset. |
 | **Double (Beta)** | Double-String-Erkennung: erkennt zwei gleichzeitig gestrichene Saiten und sendet beide Töne auf dem Hauptkanal. Die Harmonien bestehen dann nur aus Oktaven (−24, −12, +12, +24) für beide Töne, der Sprungschutz ist aus und gesperrt angezeigt; beim Ausschalten gilt wieder das Geigen-Preset. Oktav-Doppelgriffe erkennt die Beta nicht, und eine stark mitklingende leere Saite kann als zweiter Ton erscheinen. Aus: läuft nichts davon mit. |
 | **Solo halten / Harmonie halten** | Freeze: Was auf der Spur gerade klingt, bleibt stehen, bis der Taster wieder gelöst wird; auf der anderen Spur wird weitergespielt. Klingt nichts, wird der nächste Ton eingefroren. „Alle Noten aus“ und „Erkennung aus“ lösen beide. |
 | **In-Schwelle / Out-Schwelle** | Über der In-Schwelle kann ein Ton beginnen, erst unter der Out-Schwelle endet er. Die Out-Schwelle liegt nie über der In-Schwelle. |
@@ -211,7 +213,7 @@ Nullpunkt setzen“, „Kamera: Totzone mittig setzen“, „Akkord zurücksetze
 halten (Auto-Latch)“.
 
 Neu in 2.2: „Grundton in Harmonien“, „Glissando-Sperre“, „Double-String-Erkennung (Beta)“,
-„Harmonizer-Eingang (Trim)“, „Kamera: Kopfnicken an/aus“, „Kamera: Kopfschütteln an/aus“ und
+„MIDI-Hauptstimme“, „MIDI-Harmonien“, „Harmonizer-Eingang (Trim)“, „Kamera: Kopfnicken an/aus“, „Kamera: Kopfschütteln an/aus“ und
 „Performance-Ansicht an/aus“.
 
 **Rückmeldung:** Unter „Rückmeldung an“ auf derselben Seite einen Ausgang wählen, den eigenen Port
@@ -276,14 +278,15 @@ Harmonizer aus, rechnet er nichts.
 
 ### Performance-Ansicht
 
-Der Knopf mit der Anzeige-Nadel oben rechts (oder per MIDI) zeigt eine Bühnen-Ansicht über dem
+Der Knopf mit der Anzeige-Nadel oben rechts (oder die Taste P, oder per MIDI) zeigt eine Bühnen-Ansicht über dem
 Fenster: groß der gespielte Ton (bei Double-String beide), der Akkord, den alle klingenden Töne
-bilden, und der externe Akkord; große Schalter für Erkennung, MIDI-Harmonien, Audio-Harmonizer,
+bilden, und der externe Akkord; große Schalter für Erkennung, MIDI-Hauptstimme, MIDI-Harmonien, Audio-Harmonizer,
 Grundton in Harmonien, Glissando-Sperre, Harmonie halten, Double-String, Kopfgesten und Alle Noten
 aus. Darunter die CPU-Last von VioLogic (Tonhöhenerkennung, Audio-Harmonizer, Kamera und
 Oberfläche), die aller anderen Programme zusammen, die Spitze des Audio-Puffers mit
 Aussetzer-Zähler und die Latenz: Treiber-Ein- und -Ausgang, wie das Gerät sie meldet, und die
-Erkennungs- und Harmonizer-Latenz von VioLogic. 100 % CPU ist ein Prozessorkern, wie in der
+Erkennungs- und Harmonizer-Latenz von VioLogic (mit der Verzögerung des Ensemble-Effekts) und der
+Einsatz neuer Töne im Audio-Harmonizer. 100 % CPU ist ein Prozessorkern, wie in der
 Aktivitätsanzeige. ESC oder „Zur Hauptansicht“ schließt sie.
 
 ### Kamera-Steuerung
