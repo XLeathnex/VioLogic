@@ -35,6 +35,8 @@ namespace
     {
         if (id.step == Step::eHigh)
             return kOpenNotes[kMaxStrings - 1];
+        if (id.step == Step::doubleStop)
+            return doubleStopOf (id, in).low[0];
         return id.string >= 0 && id.string < in.strings ? in.open[id.string] : -1;
     }
 }
@@ -92,6 +94,8 @@ namespace detail
         if (key == "harmonyGainDb")
             return "Harmonie-Pegel";
         const auto at = key.find ('@');
+        if (at != std::string::npos && key.compare (0, at, "harmonyLevelCurve") == 0)
+            return "Harmonie-Pegel " + stringName (std::atoi (key.c_str() + at + 1));   // 2.2
         if (at != std::string::npos)
         {
             const int anchor = std::atoi (key.c_str() + at + 1);
@@ -175,6 +179,7 @@ std::string stepTitle (Step s)
         case Step::runDetache:   return "Lauf auf jeder Saite, d\xc3\xa9tach\xc3\xa9";
         case Step::runStaccato:  return "Lauf auf jeder Saite, staccato";
         case Step::eHigh:        return "E-Saite, 3. Lage";
+        case Step::doubleStop:   return "Doppelgriffe";
     }
     return {};
 }
@@ -192,6 +197,7 @@ std::string stepTarget (Step s)
         case Step::runDetache:   return "Alltags-Spielgef\xc3\xbchl, Durchgangst\xc3\xb6ne im Hybrid-Modus, Saiten-Balance";
         case Step::runStaccato:  return "schnelle Notenfolgen, Oktavsprung-Sicherheit, Neuanschlag";
         case Step::eHigh:        return "High-Cut- und Formant-Kurve im oberen Register";
+        case Step::doubleStop:   return "Aufnahmen f\xc3\xbcr die Doppelgriff-Erkennung (noch ohne Auswertung)";
     }
     return {};
 }
@@ -204,11 +210,13 @@ std::string instruction (const TakeId& id, const Instrument& in)
         case Step::silence:
             return "Ruhe-Messung: 3 Sekunden nicht spielen und die Saiten mit der linken Hand abd\xc3\xa4mpfen.";
         case Step::openLong:
-            return "Streiche die leere " + saite + " kr\xc3\xa4" "ftig (forte) mit ganzem Bogen und halte den Ton etwa 4 Sekunden aus.";
+            return "Streiche die leere " + saite + " kr\xc3\xa4" "ftig (forte) mit ganzem Bogen und halte den Ton etwa 4 Sekunden aus. "
+                   "Nur die leere Saite, keine gegriffenen T\xc3\xb6ne.";
         case Step::openShort:
-            return "Spiele auf der leeren " + saite + " 6 deutlich getrennte Striche, mittlere Lautst\xc3\xa4rke, mit kurzer Pause dazwischen.";
+            return "Spiele auf der leeren " + saite + " 6 deutlich getrennte Striche, mittlere Lautst\xc3\xa4rke, mit kurzer Pause dazwischen. "
+                   "Nur die leere Saite, keine gegriffenen T\xc3\xb6ne.";
         case Step::openStaccato:
-            return "Spiele auf der leeren " + saite + " 8 kurze, knackige Staccato-Striche.";
+            return "Spiele auf der leeren " + saite + " 8 kurze, knackige Staccato-Striche. Nur die leere Saite, keine gegriffenen T\xc3\xb6ne.";
         case Step::runLegato:
             return "Spiele auf der " + saite + " in der ersten Lage einen Lauf hinauf und hinunter, gebunden (mehrere T\xc3\xb6ne pro Bogen), leise.";
         case Step::runDetache:
@@ -220,6 +228,16 @@ std::string instruction (const TakeId& id, const Instrument& in)
             static const char* const how[3] = { "legato", "normal (d\xc3\xa9tach\xc3\xa9)", "staccato" };
             return std::string ("Spiele auf der E-Saite in der 3. Lage (A5 bis E6) einen Lauf \xe2\x80\x93 ")
                    + how[std::min (std::max (id.variant, 0), 2)] + ".";
+        }
+        case Step::doubleStop:
+        {
+            const DoubleStop ds = doubleStopOf (id, in);
+            const auto pair = [&ds] (int k) { return noteText ((float) ds.low[k], false) + " + " + noteText ((float) ds.high[k], false); };
+            if (id.variant <= 0)
+                return "Streiche die leeren Saiten " + pair (0) + " zusammen (Quinte) und halte den Doppelgriff etwa 4 Sekunden aus.";
+            if (id.variant == 1)
+                return "Spiele die Oktave " + pair (0) + " als Doppelgriff und halte sie etwa 4 Sekunden aus.";
+            return "Spiele die Terz " + pair (0) + ", danach die Sexte " + pair (1) + " als Doppelgriff, je etwa 2 Sekunden.";
         }
     }
     return {};
@@ -235,6 +253,12 @@ std::string hintText (const Progress& p, const TakeId& id, const Instrument& in)
 
     const Goal g = goalFor (id, in);
     const int open = openOfTake (id, in);
+    // 2.2: the open-string steps want nothing but the open string (other notes made the gate rise)
+    const bool openOnly = id.step == Step::openLong || id.step == Step::openShort || id.step == Step::openStaccato;
+    if (openOnly && p.wrongNotes >= 1)
+        return "Nur die leere " + stringName (open) + " spielen, keine gegriffenen T\xc3\xb6ne"
+               + (p.heardPitch > 0.0f && std::abs (p.heardPitch - (float) open) >= 0.5f ? " \xe2\x80\x93 geh\xc3\xb6rt: " + noteText (p.heardPitch, false) : std::string())
+               + (p.wrongNotes >= 3 ? ". Richtige Saite?" : ".");
     if (p.wrongNotes >= 3)
     {
         const bool openString = g.highNote - g.lowNote < 1.5f;

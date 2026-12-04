@@ -24,6 +24,7 @@ SoundValues SoundValues::of (const Settings& s) noexcept
     v.formant = s.formantCurve;
     v.hiCut = s.hiCutCurve;
     v.harmonyGainDb = s.harmonyGainDb;
+    v.level = s.harmonyLevelCurve;
     return v;
 }
 
@@ -32,6 +33,7 @@ void SoundValues::applyTo (Settings& s) const noexcept
     s.formantCurve = formant;
     s.hiCutCurve = hiCut;
     s.harmonyGainDb = harmonyGainDb;
+    s.harmonyLevelCurve = level;
 }
 
 void copyCalibratedFields (const Settings& from, Settings& into) noexcept
@@ -161,6 +163,9 @@ DetectionRun runDetection (const Take& take, const Settings& settings, const std
     Settings s = neutralised (settings);
     s.triad = false;
     s.audioHarmony = false;
+    // 2.2: the musical release and overlap would move every note end to the next note-on
+    s.releaseMs = 0.0f;
+    s.overlapMs = 0.0f;
     const int channel = std::min (std::max (s.midiChannel, 1), 16) - 1;
     const double pre = prerollSec (take);
 
@@ -356,6 +361,16 @@ namespace
         return m < 1.0e8f ? m : levelAt (trace, a);
     }
 
+    float maxLevelBetween (const std::vector<Engine::TraceRow>& trace, double a, double b) noexcept
+    {
+        float m = -1.0e9f;
+        auto it = std::lower_bound (trace.begin(), trace.end(), a,
+                                    [] (const Engine::TraceRow& r, double v) { return r.timeSec < v; });
+        for (; it != trace.end() && it->timeSec <= b; ++it)
+            m = std::max (m, it->levelDb);
+        return m > -1.0e8f ? m : levelAt (trace, a);
+    }
+
     /** Share of the hops in [a, b] that carry a clear tone near `note` (or an octave of it). */
     float clearShare (const std::vector<Engine::TraceRow>& trace, double a, double b, int note) noexcept
     {
@@ -418,7 +433,10 @@ EvalDetail evaluateDetail (const Take& take, const std::vector<RefNote>& refsIn,
         {
             // a clear tone nobody asked for (a wrong string) is not a ghost note
             if (! (length >= 0.06 && clearShare (run.trace, s.on, s.off, s.note) >= 0.6f))
+            {
                 ++d.m.spurious;
+                d.spuriousPeakDb.push_back (maxLevelBetween (run.trace, s.on, s.off));
+            }
             continue;
         }
         if (matched)
@@ -539,6 +557,16 @@ EvalDetail evaluateDetail (const Take& take, const std::vector<RefNote>& refsIn,
         for (const Span* s : same)
             if (s->off < r.tOff - kNear && s->off > r.tOn + kNear)
             {
+                // 2.2: a new stroke of the same note right where this one ends (the tracker's re-attack) is a
+                // re-strike, not a dropout; a note that comes back later is a real gap
+                bool restrike = false;
+                for (const Span& o : spans)
+                    restrike = restrike || (&o != s && o.note == s->note && std::abs (o.on - s->off) <= 0.002);
+                if (restrike)
+                {
+                    ++d.restrikes;
+                    continue;
+                }
                 bool takenOver = false;
                 for (const Span& o : spans)
                     takenOver = takenOver || (o.note != s->note && std::abs (o.on - s->off) <= 0.005);
@@ -624,8 +652,8 @@ std::vector<RefNote> referenceNotes (const std::vector<MeasureRow>& rows, const 
                                      float noiseDb0)
 {
     std::vector<RefNote> notes;
-    if (take.id.step == Step::silence || take.skipped || rows.size() < 4)
-        return notes;
+    if (take.id.step == Step::silence || take.id.step == Step::doubleStop || take.skipped || rows.size() < 4)
+        return notes;   // 2.2: the double stops have no reference yet
 
     const Goal goal = goalFor (take.id, in);
     const bool openString = take.id.step == Step::openLong || take.id.step == Step::openShort
@@ -751,6 +779,46 @@ std::vector<RefNote> referenceNotes (const std::vector<MeasureRow>& rows, const 
                 bowed.push_back (x);
         return detail::median (bowed, -120.0f);
     };
+
+    // 2.2: a run also splits where the level dips 9 dB under the bowed level of both sides and
+    // comes back (a new stroke on a string that keeps a clear pitch through the bow change); a
+    // free decay that does not come back stays one note
+    {
+        std::vector<Note> split;
+        for (const Note& whole : kept)
+        {
+            Note n = whole;
+            for (int guard = 0; guard < 64; ++guard)
+            {
+                const float bowed = medianLevel (n.a, n.b);
+                size_t cut = 0;
+                for (size_t i = n.a + 1; i < n.b && cut == 0; ++i)
+                {
+                    if (rows[i].levelDb0 >= bowed - 9.0f)
+                        continue;
+                    // the lowest point of this dip, then a rise back to within 6 dB of the bowed level
+                    size_t low = i, j = i;
+                    for (; j <= n.b && rows[j].levelDb0 < bowed - 6.0f; ++j)
+                        if (rows[j].levelDb0 < rows[low].levelDb0)
+                            low = j;
+                    if (j > n.b)
+                        break;                                  // no rise: the end of the note
+                    const bool longEnough = rows[low].t - rows[n.a].t >= 0.04 && rows[n.b].t - rows[low].t >= 0.04;
+                    if (longEnough && std::min (medianLevel (n.a, low), medianLevel (low, n.b)) - rows[low].levelDb0 >= 9.0f)
+                        cut = low;
+                    i = j;
+                }
+                if (cut == 0)
+                    break;
+                Note left = n;
+                left.b = cut;
+                split.push_back (left);
+                n.a = cut;
+            }
+            split.push_back (n);
+        }
+        kept.swap (split);
+    }
     std::vector<Note> merged;
     for (const Note& n : kept)
     {
@@ -836,7 +904,7 @@ Metrics evaluate (const Take& take, const std::vector<RefNote>& refs, const Sett
 }
 
 float pickSmallestMinimal (const std::vector<float>& candidates, const std::function<int (float)>& errorsFor,
-                           int marginSteps, Limit& limit, int* evaluated)
+                           int marginSteps, Limit& limit, int* evaluated, float current)
 {
     limit = Limit::none;
     if (evaluated != nullptr)
@@ -844,12 +912,14 @@ float pickSmallestMinimal (const std::vector<float>& candidates, const std::func
     if (candidates.empty())
         return 0.0f;
 
-    int best = -1, bestIndex = 0, cleanInARow = 0, count = 0, lastErrors = 0;
+    int best = -1, bestIndex = 0, cleanInARow = 0, count = 0, lastErrors = 0, atCurrent = -1;
     for (size_t i = 0; i < candidates.size(); ++i)
     {
         const int e = errorsFor (candidates[i]);
         ++count;
         lastErrors = e;
+        if (current >= 0.0f && detail::near (candidates[i], current))
+            atCurrent = e;
         if (best < 0 || e < best)
         {
             best = e;
@@ -864,7 +934,24 @@ float pickSmallestMinimal (const std::vector<float>& candidates, const std::func
     if (count == (int) candidates.size() && lastErrors > 0)
         limit = Limit::high;
     const int index = std::min (bestIndex + std::max (marginSteps, 0), (int) candidates.size() - 1);
-    return candidates[(size_t) index];
+    if (current < 0.0f)
+        return candidates[(size_t) index];
+
+    // 2.2: measured error-free values: the smallest + the margin, as before. While errors remain at
+    // every value, the current value stays unless a candidate has fewer errors (no evidence, no
+    // change), and the protection is never lowered.
+    if (best == 0)
+        return candidates[(size_t) index];
+    if (atCurrent < 0)
+    {
+        atCurrent = errorsFor (current);
+        ++count;
+        if (evaluated != nullptr)
+            *evaluated = count;
+    }
+    if (best >= atCurrent)
+        return current;
+    return std::max (candidates[(size_t) index], current);
 }
 
 float deadZoneFrom (const std::vector<CameraSample>& camera, const std::vector<Take>& takes, int& samples,
@@ -1069,7 +1156,8 @@ Result Analyzer::run (const Inputs& in, Control& ctl, int threadCount)
     for (size_t i = 0; i < count; ++i)
     {
         const Take& t = in.takes[i];
-        a.forLevels[i] = ! t.skipped && t.audio.size() > (size_t) t.preroll + 256;
+        // 2.2: the double stops are only recorded for later (no metrics yet)
+        a.forLevels[i] = ! t.skipped && t.audio.size() > (size_t) t.preroll + 256 && t.id.step != Step::doubleStop;
         a.forPassB[i] = a.forLevels[i] && ! t.interrupted && t.lostSamples == 0;
     }
 
@@ -1133,17 +1221,14 @@ Result Analyzer::run (const Inputs& in, Control& ctl, int threadCount)
         if (t.id.step != Step::openLong)
             continue;
 
-        std::vector<float> sustain;
-        for (const RefNote& n : a.refs[i])
-            sustain.push_back (n.sustainDb0);
-        loudOf[(size_t) t.id.string] = detail::median (sustain);
-        sr.loudDb0 = loudOf[(size_t) t.id.string];
-
-        // tuning, settling and octave squeak from the longest note
+        // tuning, settling, octave squeak and (2.2) the forte level from the longest note: a short
+        // reference made from the decaying tail must not pull the string's level down
         const RefNote* longest = &a.refs[i][0];
         for (const RefNote& n : a.refs[i])
             if (n.tOff - n.tOn > longest->tOff - longest->tOn)
                 longest = &n;
+        loudOf[(size_t) t.id.string] = longest->sustainDb0;
+        sr.loudDb0 = loudOf[(size_t) t.id.string];
         const double mid0 = longest->tOn + 0.25 * (longest->tOff - longest->tOn);
         const double mid1 = longest->tOn + 0.75 * (longest->tOff - longest->tOn);
         std::vector<float> pitches;
@@ -1351,6 +1436,8 @@ Result Analyzer::run (const Inputs& in, Control& ctl, int threadCount)
         std::vector<int> checkTakes = quietTakes;
         checkTakes.insert (checkTakes.end(), softTakes.begin(), softTakes.end());
         const float inCeiling = softKnown ? soft - 6.0f : -20.0f;
+        int spuriousBefore = -1;
+        bool raisedLast = false, raiseUseless = false;
         for (int round = 0; round < 10 && ! checkTakes.empty(); ++round)
         {
             const auto res = a.evalSet (checkTakes, a.candidate (v));
@@ -1361,8 +1448,11 @@ Result Analyzer::run (const Inputs& in, Control& ctl, int threadCount)
             {
                 const int t = checkTakes[k];
                 const Step st = in.takes[(size_t) t].id.step;
+                // 2.2: a ghost note as loud as played notes is a note played outside the task, which
+                // no gate removes: only the quieter ones count for In
                 if (st == Step::silence || st == Step::openShort || st == Step::openStaccato)
-                    spurious += res[k].m.spurious;
+                    for (float peak : res[k].spuriousPeakDb)
+                        spurious += ! softKnown || peak < inCeiling ? 1 : 0;
                 if (st == Step::openShort || st == Step::openStaccato)
                     missed += res[k].m.missed;
                 if (st == Step::openShort)
@@ -1374,12 +1464,27 @@ Result Analyzer::run (const Inputs& in, Control& ctl, int threadCount)
             hangLeft = hangP90 > 150.0f;
             dropLeft = outDrops > 0;
 
+            // 2.2: a raise of In that removed no ghost note is taken back, and In rises no further
+            // (notes played outside the task are loud; the gate cannot remove them)
+            if (raisedLast && spurious >= spuriousBefore)
+            {
+                v.gateDb -= 2.0f;
+                --inUp;
+                raiseUseless = true;
+                raisedLast = false;
+                v.gateOffDb = std::min (v.gateOffDb, v.gateDb - 3.0f);
+                continue;
+            }
+            raisedLast = false;
+            spuriousBefore = spurious;
+
             bool changed = false;
-            if (spurious > 0 && inUp < 4 && v.gateDb + 2.0f <= inCeiling && v.gateDb + 2.0f <= -20.0f)
+            if (spurious > 0 && ! raiseUseless && inUp < 4 && v.gateDb + 2.0f <= inCeiling && v.gateDb + 2.0f <= -20.0f)
             {
                 v.gateDb += 2.0f;
                 ++inUp;
                 changed = true;
+                raisedLast = true;
             }
             else if (spurious == 0 && missed > 0 && inDown < 2 && v.gateDb - 2.0f >= noise + 6.0f && v.gateDb - 2.0f >= -70.0f)
             {
@@ -1472,7 +1577,8 @@ Result Analyzer::run (const Inputs& in, Control& ctl, int threadCount)
         {
             const std::vector<float> candidates = attack ? std::vector<float> { 10, 20, 30, 40, 50, 60 }
                                                          : std::vector<float> { 5, 11, 20, 30, 45, 60, 80, 100 };
-            ms = pickSmallestMinimal (candidates, [&] (float value) { return a.cancelled() ? 0 : errors (true, value); }, 1, limit);
+            ms = pickSmallestMinimal (candidates, [&] (float value) { return a.cancelled() ? 0 : errors (true, value); }, 1, limit,
+                                      nullptr, wasOn ? wasMs : -1.0f);
             if (limit == Limit::high)
             {
                 const int left = errors (true, ms);
@@ -1515,9 +1621,11 @@ Result Analyzer::run (const Inputs& in, Control& ctl, int threadCount)
         }
         addChange (r, keyOn, "", wasOn ? 1.0 : 0.0, on ? 1.0 : 0.0, on ? 1.0 : 0.0, Limit::none, true,
                    ! wasOn && on ? "eingeschaltet: " + std::to_string (offErrors) + " Oktavfehler ohne Schutz" : std::string());
+        const bool kept = wasOn && search && detail::near (ms, wasMs);
         addChange (r, keyMs, "ms", wasMs, ms, ms, limit, true,
-                   limit == Limit::high ? std::string ("Fehler bleiben auch beim gr\xc3\xb6\xc3\x9ften Wert")
-                                        : (search ? "kleinster fehlerfreier Wert + 1 Stufe" : std::string ("ohne Fehler, bleibt aus")));
+                   kept ? std::string ("bleibt: kein anderer Wert hat weniger Fehler")
+                   : limit == Limit::high ? std::string ("Fehler bleiben auch beim gr\xc3\xb6\xc3\x9ften Wert")
+                                          : (search ? "kleinster fehlerfreier Wert + 1 Stufe" : std::string ("ohne Fehler, bleibt aus")));
     };
     guardSearch (true);
     a.progress (0.45f);
@@ -1547,13 +1655,14 @@ Result Analyzer::run (const Inputs& in, Control& ctl, int threadCount)
                     e += d.pitchDropouts;
                 return e;
             };
-            v.bridgeMs = pickSmallestMinimal ({ 10, 20, 30, 45, 60, 80, 100, 130, 160, 200 }, errors, 1, limit);
+            v.bridgeMs = pickSmallestMinimal ({ 10, 20, 30, 45, 60, 80, 100, 130, 160, 200 }, errors, 1, limit, nullptr, wasMs);
             if (limit == Limit::high)
                 a.finding ("dropouts-remaining", "detection", Verdict::program, 3,
                            "Aussetzer beim Bogenwechsel trotz 200 ms \xc3\x9c" "berbr\xc3\xbc" "ckung.",
                            "pitch lost for longer than the bridge's maximum while the level stays above Out");
             addChange (r, "bridgeMs", "ms", wasMs, v.bridgeMs, v.bridgeMs, limit, true,
-                       limit == Limit::high ? std::string ("Aussetzer bleiben") : std::string ("kleinster aussetzerfreier Wert + 1 Stufe"));
+                       detail::near (v.bridgeMs, wasMs) ? std::string ("bleibt: kein anderer Wert hat weniger Aussetzer")
+                       : limit == Limit::high ? std::string ("Aussetzer bleiben") : std::string ("kleinster aussetzerfreier Wert + 1 Stufe"));
         }
 
         // the unusable stretches inside the notes of steps 4 and 5, per string

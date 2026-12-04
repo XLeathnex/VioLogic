@@ -56,11 +56,17 @@ struct Instrument
     int lowest() const noexcept   { return open[0]; }
 };
 
-enum class Step : int { silence = 0, openLong = 1, openShort, openStaccato, runLegato, runDetache, runStaccato, eHigh };
-constexpr int kSteps = 7;   ///< the protocol's steps; the quiet take comes before step 1
+enum class Step : int { silence = 0, openLong = 1, openShort, openStaccato, runLegato, runDetache, runStaccato, eHigh,
+                        doubleStop };   ///< 2.2: Profimodus only, recorded for later analysis (no metrics yet)
+constexpr int kSteps = 7;      ///< the protocol's steps; the quiet take comes before step 1
+constexpr int kStepsPro = 8;   ///< 2.2: Profimodus adds the double stops
+constexpr int kDoubleStopVariants = 3;   ///< 2.2: open fifth, octave, third and sixth
+
+/** 2.2: the open notes of a double-stop example (variant 0 .. 2), both pairs of variant 2. */
+struct DoubleStop { int count = 0; int low[2] = {}, high[2] = {}; };
 
 /** One take. `string` indexes Instrument::open (-1 for the quiet take); `variant` is step 7's
-    0/1/2 = legato / detache / staccato. */
+    0/1/2 = legato / detache / staccato (2.2: the double stops' 0/1/2 = fifth / octave / third+sixth). */
 struct TakeId
 {
     Step step = Step::silence;
@@ -69,8 +75,13 @@ struct TakeId
 };
 
 /** The quiet take, then step 1 for every string (lowest first), step 2 ..., step 7 with three
-    variants on the E string: 1 + 6 * strings + 3 takes. */
-std::vector<TakeId> protocol (const Instrument&);
+    variants on the E string: 1 + 6 * strings + 3 takes. 2.2: `professional` adds step 8, three
+    double-stop takes. */
+std::vector<TakeId> protocol (const Instrument&, bool professional = false);
+/** 2.2: the last step of a protocol (7, or 8 with the double stops). */
+int lastStep (const std::vector<TakeId>&) noexcept;
+/** 2.2: the notes of a double-stop take (the upper strings of the instrument). */
+DoubleStop doubleStopOf (const TakeId&, const Instrument&) noexcept;
 
 /** When a take is complete. */
 struct Goal
@@ -166,11 +177,12 @@ struct SoundValues
 {
     Curve formant = curve::defaultFormant(), hiCut = curve::defaultHiCut();
     float harmonyGainDb = 0;
+    Curve level = curve::defaultLevel();   ///< 2.2: Settings::harmonyLevelCurve, one point per string
     static SoundValues of (const Settings&) noexcept;
     void applyTo (Settings&) const noexcept;
 };
 
-/** The 16 engine fields the calibration sets (13 detection, 3 sound), from `from` into `into`. */
+/** The 17 engine fields the calibration sets (13 detection, 4 sound), from `from` into `into`. */
 void copyCalibratedFields (const Settings& from, Settings& into) noexcept;
 
 //==============================================================================
@@ -199,6 +211,7 @@ struct SoundZone
 {
     int anchor = 55; float lo = 0, hi = 0; bool measured = false, changed = false;
     float shrillDb = 0, thinDb = 0, muddyDb = 0, dullDb = 0;      ///< at the values after
+    float dullCutDb = 0;     ///< 2.2: the share of the high-cut in the dullness (dullDb is without it)
     float shrillBefore = 0, thinBefore = 0, muddyBefore = 0;
     float kBefore = 0, kAfter = 0, cutBefore = 0, cutAfter = 0; Limit kLimit = Limit::none, cutLimit = Limit::none;
     float coverage = 0;                                            ///< share of voice weight with a dry reference
@@ -210,6 +223,7 @@ struct StringReport
     int open = 0; bool played = false;
     float loudDb0 = 0, softDb0 = 0, tuningCents = 0, settleMs = 0, octaveSqueakMs = 0, releaseMs = 0,
           bridgeGapP95Ms = 0, wetMinusDryDb = 0;
+    float harmonyLevelDb = 0;   ///< 2.2: the point of the harmony level curve at the open note
     Metrics before, after;
 };
 
@@ -279,9 +293,10 @@ Metrics evaluate (const Take&, const std::vector<RefNote>&, const Settings& cand
 
 /** Ascending search: the smallest candidate with the fewest errors, then `marginSteps` further
     up. Stops after two error-free candidates in a row. `limit` = high when errors remain at the
-    last candidate. */
+    last candidate. 2.2: with a `current` value (>= 0) the current value stays unless a candidate
+    has fewer errors than it, and while errors remain (limit high) it is never lowered. */
 float pickSmallestMinimal (const std::vector<float>& candidates, const std::function<int (float)>& errorsFor,
-                           int marginSteps, Limit& limit, int* evaluated = nullptr);
+                           int marginSteps, Limit& limit, int* evaluated = nullptr, float current = -1.0f);
 
 /** The camera dead zone from the samples of the takes (4.3.9): 0.03 .. 0.25, rounded up to 0.01. */
 float deadZoneFrom (const std::vector<CameraSample>&, const std::vector<Take>&, int& samples, float& p50, float& p95, Limit&);

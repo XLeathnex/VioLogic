@@ -29,7 +29,7 @@ Instrument Instrument::withStrings (int count) noexcept
     return in;
 }
 
-std::vector<TakeId> protocol (const Instrument& in)
+std::vector<TakeId> protocol (const Instrument& in, bool professional)
 {
     std::vector<TakeId> list;
     list.push_back (TakeId());
@@ -49,7 +49,43 @@ std::vector<TakeId> protocol (const Instrument& in)
         id.variant = variant;
         list.push_back (id);
     }
+    // 2.2: the double stops, Profimodus only
+    if (professional)
+        for (int variant = 0; variant < kDoubleStopVariants; ++variant)
+        {
+            TakeId id;
+            id.step = Step::doubleStop;
+            id.string = -1;
+            id.variant = variant;
+            list.push_back (id);
+        }
     return list;
+}
+
+int lastStep (const std::vector<TakeId>& takes) noexcept
+{
+    int last = 0;
+    for (const TakeId& t : takes)
+        last = std::max (last, (int) t.step);
+    return last;
+}
+
+DoubleStop doubleStopOf (const TakeId& id, const Instrument& in) noexcept
+{
+    // the four upper strings, G D A E on any instrument
+    const int n = std::min (std::max (in.strings, 4), kMaxStrings);
+    const int g = in.open[n - 4], d = in.open[n - 3], a = in.open[n - 2];
+    DoubleStop ds;
+    if (id.step != Step::doubleStop)
+        return ds;
+    switch (std::min (std::max (id.variant, 0), kDoubleStopVariants - 1))
+    {
+        case 0:  ds.count = 1; ds.low[0] = d; ds.high[0] = a; break;                  // open fifth D4 + A4
+        case 1:  ds.count = 1; ds.low[0] = g; ds.high[0] = d + 5; break;              // octave G3 + G4
+        default: ds.count = 2; ds.low[0] = d + 3; ds.high[0] = a;                     // major third F4 + A4
+                 ds.low[1] = g + 3; ds.high[1] = d + 5; break;                        // major sixth B-flat 3 + G4
+    }
+    return ds;
 }
 
 namespace
@@ -58,6 +94,8 @@ namespace
     {
         if (id.step == Step::eHigh)
             return kOpenNotes[kMaxStrings - 1];
+        if (id.step == Step::doubleStop)
+            return doubleStopOf (id, in).low[0];
         if (id.string < 0 || id.string >= in.strings)
             return -1;
         return in.open[id.string];
@@ -80,6 +118,15 @@ Goal goalFor (const TakeId& id, const Instrument& in) noexcept
         case Step::runDetache:   g.lowNote = o - 1.0f; g.highNote = o + 10.0f; g.notes = 12; break;
         case Step::runStaccato:  g.lowNote = o - 1.0f; g.highNote = o + 10.0f; g.notes = 12; g.separated = true; break;
         case Step::eHigh:        g.lowNote = 79.0f; g.highNote = 90.0f; g.notes = 10; g.separated = id.variant == 2; break;
+        case Step::doubleStop:
+        {
+            // any detected note counts: the detector follows one string or the common period
+            const DoubleStop ds = doubleStopOf (id, in);
+            g.lowNote = (float) ds.low[0] - 13.0f;
+            g.highNote = (float) ds.high[0] + 13.0f;
+            g.sustainSec = 3.0f;
+            break;
+        }
     }
     return g;
 }
@@ -95,6 +142,12 @@ std::string takeName (const TakeId& id, const Instrument& in)
     for (int i = 0; i < kMaxStrings; ++i)
         if (kOpenNotes[i] == open)
             letter = letters[i];
+
+    if (id.step == Step::doubleStop)
+    {
+        static const char* const variants[kDoubleStopVariants] = { "s8-doppel-quinte", "s8-doppel-oktave", "s8-doppel-terz-sexte" };
+        return variants[std::min (std::max (id.variant, 0), kDoubleStopVariants - 1)];
+    }
 
     std::string name = "s" + std::to_string ((int) id.step) + "-" + letter;
     if (id.step == Step::eHigh)
@@ -191,12 +244,12 @@ bool TakeFlow::canGoOn() const noexcept
 
 bool TakeFlow::complete() const noexcept
 {
-    return reached >= kSteps && canGoOn();
+    return reached >= lastStep (takes) && canGoOn();
 }
 
 bool TakeFlow::next()
 {
-    if (! canGoOn() || reached >= kSteps)
+    if (! canGoOn() || reached >= lastStep (takes))
         return false;
     ++reached;
     advance();
@@ -301,6 +354,7 @@ void LiveCounter::push (const float* samples, int count)
     const bool silenceTake = d.take.step == Step::silence;
     const bool strokes = d.take.step == Step::openShort || d.take.step == Step::openStaccato;
     const bool sustainGoal = g.sustainSec > 0.0f && ! silenceTake;
+    const bool doubleStop = d.take.step == Step::doubleStop;   // 2.2: any sounding note counts
     const double dt = (double) d.engine.hopSize() * (double) d.engine.decimation() / d.fs;
 
     for (int pos = 0; pos < count; pos += 256)
@@ -390,7 +444,9 @@ void LiveCounter::push (const float* samples, int count)
             }
             else if (sustainGoal)
             {
-                if (row.active && row.note == d.open)
+                // 2.2: a double stop counts while it sounds; the detector may follow either string, the
+                // common period below the lowest note, or nothing
+                if (doubleStop ? level > floorRef + 20.0f : (row.active && row.note == d.open))
                     d.steady += dt;
                 else
                     d.steady = 0.0;
@@ -402,7 +458,7 @@ void LiveCounter::push (const float* samples, int count)
             if (d.note >= 0 && ! silenceTake)
             {
                 const double length = t - d.noteOn;
-                if (! inRange (g, d.note))
+                if (! inRange (g, d.note) && ! doubleStop)
                 {
                     if (! d.noteWrong && length >= 0.1)
                     {

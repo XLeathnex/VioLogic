@@ -2218,7 +2218,8 @@ bool MainComponent::saveSound (const vm::calib::SoundValues& values)
     values.applyTo (settings.engine);
     bool ok = true;
     if (const int slot = presetBar->currentSlot(); slot > 0)
-        ok = presets->patch (slot, fields::subset (settings.engine, { "formantCurve", "hiCutCurve", "harmonyGainDb" }));
+        ok = presets->patch (slot, fields::subset (settings.engine, { "formantCurve", "hiCutCurve", "harmonyGainDb",
+                                                                     "harmonyLevelCurve" }));   // 2.2: the level per string
     refreshPresetImage();
     applySettingsToControls();   // writes the settings file
     store->flush();
@@ -2248,7 +2249,8 @@ bool MainComponent::applySoundToAllPresets (const vm::calib::SoundValues& values
 
         PresetUndo::Entry undoEntry;
         undoEntry.slot = entry.slot;
-        if (presets->patch (entry.slot, fields::subset (preset, { "formantCurve", "hiCutCurve", "harmonyGainDb" }), &undoEntry.previous))
+        if (presets->patch (entry.slot, fields::subset (preset, { "formantCurve", "hiCutCurve", "harmonyGainDb",
+                                                                  "harmonyLevelCurve" }), &undoEntry.previous))   // 2.2
             undo.entries.push_back (std::move (undoEntry));
         else
             ok = false;

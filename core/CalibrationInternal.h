@@ -78,7 +78,9 @@ struct EvalDetail
     int octaveOnset = 0, octaveInside = 0;    ///< octave errors within 120 ms of a reference's start / later
     int pitchDropouts = 0, outDropouts = 0;   ///< a note ended early with the level above / below Out
     int interruptions = 0;                    ///< ... because another note took over (also in m.dropouts)
+    int restrikes = 0;                        ///< 2.2: a new stroke of the same note: no dropout
     int spuriousCount = 0;
+    std::vector<float> spuriousPeakDb;        ///< 2.2: the loudest hop of each ghost note (at the candidate's gain)
     std::vector<Blip> blips;
     std::vector<float> latencyMs, hangMs;
     std::vector<float> retriggerDips;         ///< level dips (dB) of the missed re-bows

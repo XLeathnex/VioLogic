@@ -49,6 +49,7 @@ namespace
     constexpr int kSideW = 180;
     constexpr int kTableBottom = 440, kReportY = 450, kReportH = 26;
     constexpr int kRevealW = 130, kKeepW = 190, kLatchW = 210, kSkipW = 150;
+    constexpr int kExamplesY = 452, kExamplesW = 200, kExampleW = 150;   // 2.2: the examples' switch and button
 
     // the scale of LevelMeter (Widgets.cpp), for the noise-floor tick over it
     constexpr float kMeterLowDb = -72.0f, kMeterHighDb = 0.0f;
@@ -97,6 +98,11 @@ namespace
         "An: Der Bericht bleibt auf dem Schreibtisch, auch wenn du abbrichst. Aus: \xe2\x80\x9e" "Abbrechen\xe2\x80\x9c legt ihn in den "
         "Papierkorb.";
     const char* const kRevealTip = "Zeigt den Diagnose-Ordner im Finder.";
+    const char* const kExamplesTip =
+        "An: Zu Beginn jedes Schritts spielt VioLogic einmal \xc3\xbc" "ber den Hauptausgang vor, wie der Schritt klingen soll "
+        "\xe2\x80\x93 passend zur Saitenzahl, zu den T\xc3\xb6nen und zur Spielweise. Die Aufnahme beginnt erst danach.";
+    const char* const kExampleTip =
+        "Spielt das H\xc3\xb6rbeispiel dieses Schritts noch einmal vor. Die Aufnahme dieser Saite beginnt danach von vorn.";
     const char* const kMeterTip =
         "Pegel am Eingang mit der eingestellten Verst\xc3\xa4rkung. Lange Marke: In-Schwelle, kurze Marke: Out-Schwelle, "
         "graue Marke: das gemessene Grundrauschen.";
@@ -112,6 +118,7 @@ namespace
                                         "Phrygisch Dominant", "Dur-Pentatonik", "Moll-Pentatonik", "Blues-Skala" };
     const char* const kRootNames[] = { "C", "C\xe2\x99\xaf", "D", "D\xe2\x99\xaf", "E", "F", "F\xe2\x99\xaf", "G", "G\xe2\x99\xaf", "A", "A\xe2\x99\xaf", "B" };
     const char* const kVariantNames[] = { "legato", "d\xc3\xa9tach\xc3\xa9", "staccato" };
+    const char* const kDoubleStopNames[] = { "Quinte", "Oktave", "Terz + Sexte" };   // 2.2
 
     template <size_t N>
     juce::String pick (const char* const (&names)[N], int index)
@@ -515,6 +522,13 @@ CalibrationWizard::CalibrationWizard (CalibrationSession& s)
     setupButton (nextButton, U ("Weiter"), U (kNextTip), true);
     nextButton.onClick = [this] { session.next(); };
 
+    // 2.2: the sound examples
+    setupButton (examplesButton, U ("H\xc3\xb6rbeispiele vorspielen"), U (kExamplesTip), false);
+    setSwitchStyle (examplesButton, SwitchStyle::latch);
+    examplesButton.onClick = [this] { session.setExamples (! session.examples()); };
+    setupButton (exampleButton, U ("Beispiel anh\xc3\xb6ren"), U (kExampleTip), false);
+    exampleButton.onClick = [this] { session.replayExample(); };
+
     setupButton (allPresetsButton, U ("Auf alle Presets anwenden"), U (kAllPresetsTip), false);
     allPresetsButton.onClick = [this]
     {
@@ -666,6 +680,8 @@ void CalibrationWizard::refresh()
     for (int i = 0; i < 4; ++i)
         stringButtons[i].setToggleState (session.instrument().strings == 4 + i, juce::dontSendNotification);
     startButton.setEnabled (session.startProblem().isEmpty());
+    examplesButton.setVisible (intro);
+    examplesButton.setToggleState (session.examples(), juce::dontSendNotification);
 
     // --- steps
     const bool steps = p == Page::step && st != State::closed;
@@ -680,6 +696,8 @@ void CalibrationWizard::refresh()
     nextButton.setVisible (steps);
     nextButton.setEnabled (session.canGoOn());
     nextButton.setButtonText (session.flow.complete() ? U ("Auswerten") : U ("Weiter"));
+    exampleButton.setVisible (steps && shown > 0);
+    exampleButton.setEnabled (session.hasExample() && ! session.examplePlaying());
 
     if (steps)
     {
@@ -690,7 +708,7 @@ void CalibrationWizard::refresh()
         for (int i = 0; i < (int) protocol.size(); ++i)
             if ((int) protocol[(size_t) i].step == listStep)
                 indices.push_back (i);
-        if (listStep != (int) calib::Step::eHigh)
+        if (listStep != (int) calib::Step::eHigh && listStep != (int) calib::Step::doubleStop)
             std::reverse (indices.begin(), indices.end());   // E at the top
 
         std::vector<TakeList::Row> rows;
@@ -700,8 +718,10 @@ void CalibrationWizard::refresh()
             TakeList::Row row;
             row.index = i;
             row.open = id.step == calib::Step::eHigh ? calib::kOpenNotes[calib::kMaxStrings - 1]
-                                                     : inst.open[juce::jlimit (0, inst.strings - 1, id.string)];
-            row.name = id.step == calib::Step::eHigh ? pick (kVariantNames, id.variant) : U (calib::stringName (row.open));
+                     : (id.step == calib::Step::doubleStop ? calib::doubleStopOf (id, inst).low[0]
+                                                           : inst.open[juce::jlimit (0, inst.strings - 1, id.string)]);
+            row.name = id.step == calib::Step::eHigh ? pick (kVariantNames, id.variant)
+                     : (id.step == calib::Step::doubleStop ? pick (kDoubleStopNames, id.variant) : U (calib::stringName (row.open)));
             row.state = shown == 0 ? TakeState::open : session.takeState (i);
             row.clickable = shown > 0 && (row.state == TakeState::done || row.state == TakeState::skipped);
             rows.push_back (row);
@@ -972,6 +992,10 @@ void CalibrationWizard::rebuildTable()
                differs (r->soundBefore.harmonyGainDb, r->soundAfter.harmonyGainDb), { c },
                c != nullptr ? decibel (c->wanted, true) : juce::String());
     }
+    // 2.2: the harmony level per string (the curve's point at each open string), strings with E first
+    for (auto it = r->changes.rbegin(); it != r->changes.rend(); ++it)
+        if (it->key.rfind ("harmonyLevelCurve@", 0) == 0 && it->measured)
+            value (U (it->label), decibel (it->before, true), decibel (it->after, true), it->changed, { &*it }, decibel (it->wanted, true));
 
     // --- what the measurement found before and after
     section (U ("Messung (alle Aufnahmen)"));
@@ -1041,6 +1065,8 @@ void CalibrationWizard::resized()
     }
 
     modeRow.setBounds (kMargin, kSwitchY, kModeW, kSwitchH);
+    examplesButton.setBounds (kMargin, kExamplesY, kExamplesW, kReportH);              // 2.2
+    exampleButton.setBounds (kMargin + kButtonW + kButtonGap, kButtonY, kExampleW, kButtonH);
     stringsRow.setBounds (kGroupRightX, kSwitchY, kStringsW, kSwitchH);
 
     takeList->setBounds (kMargin, kContentY, kListW, kContentBottom - kContentY);
@@ -1107,13 +1133,14 @@ void CalibrationWizard::paintHeader (juce::Graphics& g, Page p)
     {
         case Page::intro:
             title = U ("Automatisch einmessen");
-            right = U ("7 Schritte \xc2\xb7 etwa 10 Minuten");
+            right = session.stepCount() > calib::kSteps ? U ("8 Schritte \xc2\xb7 etwa 11 Minuten")
+                                                        : U ("7 Schritte \xc2\xb7 etwa 10 Minuten");
             break;
         case Page::step:
         {
             const int step = session.shownStep();
             title = step == 0 ? U ("Ruhe-Messung") : U (calib::stepTitle ((calib::Step) step));
-            right = step == 0 ? U ("Vorbereitung") : "Schritt " + juce::String (step) + " von " + juce::String (calib::kSteps);
+            right = step == 0 ? U ("Vorbereitung") : "Schritt " + juce::String (step) + " von " + juce::String (session.stepCount());
             break;
         }
         case Page::analysis:
@@ -1153,13 +1180,14 @@ void CalibrationWizard::paintHeader (juce::Graphics& g, Page p)
 
 void CalibrationWizard::paintStrip (juce::Graphics& g, Page p)
 {
-    // 7 segments: done emerald, the current step crimson, the rest open
-    const float w = (float) (kContentW - (calib::kSteps - 1) * kStripGap) / (float) calib::kSteps;
+    // 7 segments (8 with the Profimodus double stops): done emerald, the current step crimson, the rest open
+    const int count = session.stepCount();
+    const float w = (float) (kContentW - (count - 1) * kStripGap) / (float) count;
     const int reached = session.flow.step();
     const int shown = session.shownStep();
     const bool waiting = session.currentTake() < 0;
 
-    for (int s = 1; s <= calib::kSteps; ++s)
+    for (int s = 1; s <= count; ++s)
     {
         juce::Colour c = colour::control.brighter (0.08f);
         switch (p)
@@ -1285,7 +1313,7 @@ void CalibrationWizard::paintStep (juce::Graphics& g)
             title = U ("Ruhe-Messung fertig");
             text = U ("Das Grundrauschen ist gemessen. \xe2\x80\x9eWeiter\xe2\x80\x9c startet Schritt 1: ") + U (calib::stepTitle (calib::Step::openLong)) + ".";
         }
-        else if (step < calib::kSteps)
+        else if (step < session.stepCount())
         {
             title = "Schritt " + juce::String (step) + U (" geschafft");
             text = U ("Alle Saiten sind aufgenommen. \xe2\x80\x9eWeiter\xe2\x80\x9c startet Schritt ") + juce::String (step + 1) + ": "
@@ -1325,12 +1353,15 @@ void CalibrationWizard::paintStep (juce::Graphics& g)
     const calib::Goal goal = calib::goalFor (id, inst);
     const bool quiet = id.step == calib::Step::silence;
     const int open = id.step == calib::Step::eHigh ? calib::kOpenNotes[calib::kMaxStrings - 1]
-                                                   : inst.open[juce::jlimit (0, inst.strings - 1, juce::jmax (id.string, 0))];
+                   : (id.step == calib::Step::doubleStop ? calib::doubleStopOf (id, inst).low[0]
+                                                         : inst.open[juce::jlimit (0, inst.strings - 1, juce::jmax (id.string, 0))]);
 
     // the take and what to play
     juce::String takeTitle = quiet ? U ("Stille") : U (calib::stringName (open));
     if (id.step == calib::Step::eHigh)
         takeTitle << U (" \xe2\x80\x93 ") << pick (kVariantNames, id.variant);
+    if (id.step == calib::Step::doubleStop)
+        takeTitle = U ("Doppelgriff \xe2\x80\x93 ") + pick (kDoubleStopNames, id.variant);
     g.setFont (font (13.0f, true));
     g.setColour (colour::text);
     g.drawText (takeTitle, kRightX, kTakeTitleY, kRightW, kNameH, juce::Justification::centredLeft, true);
@@ -1365,7 +1396,9 @@ void CalibrationWizard::paintStep (juce::Graphics& g)
         nameLine (g, U ("Geh\xc3\xb6rt"), U (calib::noteText (prog.heardPitch, true)), { kRightX, kHeardY, kRightW, kNameH });
 
         juce::String progressText;
-        if (prog.done)
+        if (session.examplePlaying())
+            progressText = U ("H\xc3\xb6rbeispiel l\xc3\xa4uft \xe2\x80\x93 danach spielen");   // 2.2
+        else if (prog.done)
             progressText = U ("geschafft \xe2\x80\x93 ausklingen lassen");
         else if (goal.sustainSec > 0.0f)
             progressText = num (juce::jmin (prog.sustainSec, goal.sustainSec), 1) + " von " + num (goal.sustainSec, 0) + " s";

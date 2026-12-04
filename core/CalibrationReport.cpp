@@ -247,7 +247,7 @@ namespace
                 d.probe = detail::runDetection (t, probeS, nullptr);
                 d.runBefore = detail::runDetection (t, sBefore, nullptr);
                 d.runAfter = detail::runDetection (t, sAfter, nullptr);
-                if (! t.interrupted && t.lostSamples == 0)
+                if (! t.interrupted && t.lostSamples == 0 && t.id.step != Step::doubleStop)   // 2.2: no metrics yet
                 {
                     d.before = detail::evaluateDetail (t, d.refs, sBefore, nullptr).m;
                     d.after = detail::evaluateDetail (t, d.refs, sAfter, nullptr).m;
@@ -339,6 +339,7 @@ namespace
                + ",\"tuningCents\":" + jsonNumber (sr.tuningCents) + ",\"settleMs\":" + jsonOptional (sr.settleMs)
                + ",\"octaveSqueakMs\":" + jsonNumber (sr.octaveSqueakMs) + ",\"releaseMs\":" + jsonOptional (sr.releaseMs)
                + ",\"bridgeGapP95Ms\":" + jsonNumber (sr.bridgeGapP95Ms) + ",\"wetMinusDryDb\":" + jsonNumber (sr.wetMinusDryDb)
+               + ",\"harmonyLevelDb\":" + jsonNumber (sr.harmonyLevelDb)
                + ",\"metricsBefore\":" + metricsJson (sr.before) + ",\"metricsAfter\":" + metricsJson (sr.after) + "}";
         }
         j += "\n    ],\n    \"zones\": [";
@@ -355,7 +356,8 @@ namespace
                + ",\"before\":{\"shrillDb\":" + jsonNumber (sz.shrillBefore) + ",\"thinDb\":" + jsonNumber (sz.thinBefore)
                + ",\"muddyDb\":" + jsonNumber (sz.muddyBefore) + "}"
                + ",\"after\":{\"shrillDb\":" + jsonNumber (sz.shrillDb) + ",\"thinDb\":" + jsonNumber (sz.thinDb)
-               + ",\"muddyDb\":" + jsonNumber (sz.muddyDb) + ",\"dullDb\":" + jsonNumber (sz.dullDb) + "}"
+               + ",\"muddyDb\":" + jsonNumber (sz.muddyDb) + ",\"dullDb\":" + jsonNumber (sz.dullDb)
+               + ",\"dullHiCutDb\":" + jsonNumber (sz.dullCutDb) + "}"
                + ",\"clickShare\":" + jsonOptional (sz.clickShare) + ",\"clickP90\":" + jsonOptional (sz.clickP90)
                + ",\"voicePitchP90Cents\":" + jsonOptional (sz.voicePitchP90Cents)
                + ",\"voiceLatencyMs\":" + jsonOptional (sz.voiceLatencyMs) + "}";
@@ -379,7 +381,8 @@ namespace
         for (size_t c = 0; c < r.changes.size(); ++c)
         {
             const Change& ch = r.changes[c];
-            const bool preset = ch.key.rfind ("formantCurve", 0) == 0 || ch.key.rfind ("hiCutCurve", 0) == 0 || ch.key == "harmonyGainDb";
+            const bool preset = ch.key.rfind ("formantCurve", 0) == 0 || ch.key.rfind ("hiCutCurve", 0) == 0 || ch.key == "harmonyGainDb"
+                              || ch.key.rfind ("harmonyLevelCurve", 0) == 0;
             j += std::string (c > 0 ? "," : "") + "\n    {\"key\":" + jsonString (ch.key) + ",\"label\":" + jsonString (ch.label)
                + ",\"scope\":" + jsonString (preset ? "preset" : "profile") + ",\"unit\":" + jsonString (ch.unit)
                + ",\"before\":" + jsonNumber (ch.before) + ",\"after\":" + jsonNumber (ch.after) + ",\"wanted\":" + jsonNumber (ch.wanted)
@@ -390,7 +393,10 @@ namespace
 
         // metrics overall and per step
         j += "  \"metrics\": {\"before\":" + metricsJson (r.before) + ",\"after\":" + metricsJson (r.after) + ",\"perStep\":[";
-        for (int step = 0; step <= kSteps; ++step)
+        int last = kSteps;   // 2.2: step 8, the double stops, in Profimodus
+        for (const Take& t : in.takes)
+            last = std::max (last, (int) t.id.step);
+        for (int step = 0; step <= last; ++step)
         {
             Metrics b, a;
             for (size_t i = 0; i < in.takes.size() && i < data.size(); ++i)
@@ -726,7 +732,7 @@ bool readDiagnosis (const std::string& folder, Inputs& into, ExportInfo& info, s
         if (f.size() < 11)
             continue;
         Take t;
-        t.id.step = static_cast<Step> (std::min<long long> (std::max<long long> (toWhole (f[1]), 0), kSteps));
+        t.id.step = static_cast<Step> (std::min<long long> (std::max<long long> (toWhole (f[1]), 0), kStepsPro));
         t.id.string = (int) toWhole (f[2], -1);
         t.id.variant = (int) toWhole (f[4]);
         t.sampleRate = rate;
