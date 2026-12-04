@@ -468,6 +468,9 @@ private:
     juce::String audioInitError;
     bool midiPortOk = false, loading = false, audioReady = false;
     int silentTicks = 0, clipTicks = 0;
+    // 2.2: UI rates - ticks of the main timer, and whether the camera makes its preview picture
+    unsigned uiTicks = 0;
+    bool cameraPreviewOn = true;
     int lastBufferSize = 0;          // to notice a change made in the settings window
     float lastLevelDb = -120.0f;
     double demoTime = 0.0;

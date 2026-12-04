@@ -2508,6 +2508,7 @@ CameraTracker::Tracking MainComponent::trackingFor (const CameraSettings& c) con
     t.bow = c.bowOn;
     t.bowSettings = c.bow;
     t.bowSettings.violinRightHand = c.pad.rightHand;   // the bow is in the other hand
+    t.preview = cameraPreviewOn;   // 2.2
     return t;
 }
 
@@ -3076,7 +3077,13 @@ void MainComponent::timerCallback()
         f.triad[i] = m.triad[i];
 
     showChord (m, f);
-    display.push (f, e.a4Hz, e.gateDb, e.gateOffDb);
+
+    // 2.2: minimised or hidden, the main window draws nothing; the meters were still taken above,
+    // so peaks, clip and silence counters stay right. Other windows (camera, harmonizer) go on.
+    const bool mainShown = isShowing();
+    ++uiTicks;
+    if (mainShown)
+        display.push (f, e.a4Hz, e.gateDb, e.gateOffDb);
 
     // 2.1: Chord Freeze, whatever switched it, and the bow tab's counters
     const bool frozen = e.enabled && e.triad && e.freezeHarmony;
@@ -3087,17 +3094,27 @@ void MainComponent::timerCallback()
         cameraPanel->setFreeze (frozen);
         cameraPanel->setBowStats (bowChangesSeen, bowStrokesNow - bowStrokesAtStart);
     }
-    levelMeter.update (f.levelDb, e.gateDb, e.gateOffDb, clipTicks > 0);
+    if (mainShown)   // 2.2
+        levelMeter.update (f.levelDb, e.gateDb, e.gateOffDb, clipTicks > 0);
+
+    // 2.2: the camera's preview picture is only made while it can be seen
+    const bool previewWanted = cameraPanel != nullptr && cameraPanel->isShowing();
+    if (previewWanted != cameraPreviewOn)
+    {
+        cameraPreviewOn = previewWanted;
+        camera.setTracking (trackingFor (cameraSettings));
+    }
 
     // The harmonizer's curves show where the played pitch is on them.
-    if (audioDialog != nullptr)
+    // 2.2: at half the rate (15 per second), and only while that window can be seen
+    if (audioDialog != nullptr && (uiTicks & 1u) == 0 && audioDialog->isShowing())
         if (auto* panel = dynamic_cast<AudioPanel*> (audioDialog->getContentComponent()))
             // the pitch the curves are keyed on: what is heard, or while a note rings on
             // without a detected pitch (bow change, bridged gap) the note that sounds
             panel->setPlayhead (f.heard ? f.pitch : (f.active ? f.outputPitch : -1.0f));
 
     // the level as a number; a change of a whole dB is enough to read it
-    if (std::abs (f.levelDb - lastLevelDb) >= 1.0f)
+    if (mainShown && std::abs (f.levelDb - lastLevelDb) >= 1.0f)   // 2.2: mainShown
     {
         lastLevelDb = f.levelDb;
         const int db = juce::roundToInt (f.levelDb);
@@ -3106,7 +3123,8 @@ void MainComponent::timerCallback()
                             juce::dontSendNotification);
     }
 
-    updateStatus (m);
+    if (mainShown)   // 2.2: the status line is drawn again once the window is back
+        updateStatus (m);
 }
 
 void MainComponent::updateStatus (const AudioHost::Meters& m)
