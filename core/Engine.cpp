@@ -76,6 +76,10 @@ void Engine::prepare (double sampleRate)
     frameFrozen = false;
     lastRoot = -1;
     liveHops = 0;
+    // 2.2 beta: allocated here, run only in double-string mode
+    doubles.prepare (fs);
+    octaves.prepare (fsIn);
+    octaveOn = false;
     hopEvents.clear();
     hopEvents.reserve (64);
     wasEnabled = true;
@@ -93,6 +97,7 @@ void Engine::reset()
     tracker.reset();
     stage.reset();
     lastRevoices = stage.revoiceCount();
+    doubles.reset();   // 2.2
     hopFill = 0;
     decimPhase = 0;
     currentMeter = Meter();
@@ -101,7 +106,7 @@ void Engine::reset()
 int Engine::maxEventsFor (int numSamples) const noexcept
 {
     const int hops = numSamples / std::max (1, hop * decim) + 2;
-    return hops * kMaxOutputEventsPerHop + 8;
+    return hops * (kMaxOutputEventsPerHop + DoubleString::kMaxEventsPerHop) + 8;   // 2.2: + the second string
 }
 
 void Engine::configure (const Settings& s)
@@ -144,6 +149,9 @@ Settings Engine::effective (const Settings& s) noexcept
     Settings e = s;
     if (e.mpe)
         e.bendRangeSemis = kMpeBendRange;
+    // 2.2 beta: double-string mode plays only octave voices, without the jump guard
+    if (e.doubleString)
+        e = DoubleString::restrict (e);
     return e;
 }
 
@@ -163,6 +171,16 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
         harmonizer.reset();
         frame = Harmonizer::Frame();
         harmonizerOn = audio;
+    }
+
+    // 2.2 beta: in double-string mode the audio voices are octaves of the whole signal (OctaveShifter)
+    const bool octaveAudio = audio && settings.doubleString;
+    if (octaveAudio != octaveOn)
+    {
+        harmonizer.reset();
+        frame = Harmonizer::Frame();
+        octaves.reset();
+        octaveOn = octaveAudio;
     }
 
     if (hasOutput && ! audio)
@@ -192,7 +210,16 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
             hopFill = 0;
             analyseHop (settings, i, out);
 
-            if (audio)
+            if (octaveAudio)   // 2.2
+            {
+                octaves.process (input + spanStart, left + spanStart, right + spanStart, i + 1 - spanStart, settings);
+                spanStart = i + 1;
+                octaves.setState (DoubleString::octaveShifts (settings), DoubleString::rootVoice (settings),
+                                  stage.isSounding() && (tracker.isActive() || currentMeter.levelDb >= settings.gateOffDb),
+                                  tracker.isActive() ? tracker.trackedPitch() : (float) std::max (stage.note(), 0),
+                                  doubles.pitch2());
+            }
+            else if (audio)
             {
                 harmonizer.process (input + spanStart, left + spanStart, right + spanStart, i + 1 - spanStart, settings);
                 spanStart = i + 1;
@@ -202,7 +229,9 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
         }
     }
 
-    if (audio && spanStart < numSamples)
+    if (octaveAudio && spanStart < numSamples)   // 2.2
+        octaves.process (input + spanStart, left + spanStart, right + spanStart, numSamples - spanStart, settings);
+    else if (audio && spanStart < numSamples)
         harmonizer.process (input + spanStart, left + spanStart, right + spanStart, numSamples - spanStart, settings);
 }
 
@@ -336,8 +365,25 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
     in.levelDb = levelDb;
     in.bowCue = bowCue;
 
+    // 2.2 beta: in double-string mode the spectrum is searched for two notes; a double stop
+    // the tracker cannot hear as one period is handed to it as its lower note
+    if (s.doubleString)
+    {
+        doubles.push (hopBuffer.data(), hop, s, tracker.isActive() || levelDb >= s.gateOffDb);
+        float lower = 0.0f, upper = 0.0f;
+        if (doubles.stablePair (lower, upper)
+            && ! (in.voiced && (std::abs (in.pitch - lower) < 0.5f || std::abs (in.pitch - upper) < 0.5f)))
+        {
+            in.voiced = true;
+            in.pitch = lower;
+            in.clarity = in.hintClarity = std::max (in.clarity, 0.95f);
+            in.octaveDoubt = false;
+        }
+    }
+
     hopEvents.clear();
     tracker.process (in, s, offset, hopEvents);
+    const size_t stageStart = out.size();   // 2.2
     stage.process (hopEvents.data(), (int) hopEvents.size(), levelDb, s, offset, out);
 
     currentMeter.levelDb = levelDb;
@@ -355,8 +401,61 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
     currentMeter.frozenNote = stage.frozenNote();
     fillChordMeter();
 
+    // 2.2 beta: the second string; while doubleString is off nothing of it runs
+    if (s.doubleString || doubles.sounding() || currentMeter.note2 >= 0)
+        doubleHop (s, offset, out, stageStart);
+
     if (trace != nullptr || telemetry != nullptr)
         pushTrace (r, in, levelDb);
+}
+
+void Engine::doubleHop (const Settings& s, int offset, MidiEventList& out, size_t stageStart)
+{
+    if (! s.doubleString)
+    {
+        doubles.end (offset, out);
+        currentMeter.note2 = -1;
+        currentMeter.pitch2 = 0.0f;
+        return;
+    }
+
+    // A main note sounds and the player is playing (the tracker may lose a double stop for a moment).
+    const bool playing = stage.isSounding() && (tracker.isActive() || currentMeter.levelDb >= s.gateOffDb);
+
+    int harmony[scale::kMaxVoices];
+    DoubleString::Main main;
+    main.sounding = playing;
+    main.note = stage.note();
+    main.trackerNote = tracker.isActive() ? tracker.note() : -1;
+    main.harmonyCount = std::min (stage.triadCount(), scale::kMaxVoices);
+    for (int i = 0; i < main.harmonyCount; ++i)
+        harmony[i] = stage.triadNote (i);
+    main.harmony = harmony;
+    doubles.midi (s, main, offset, out, stageStart);
+
+    currentMeter.note2 = doubles.note2();
+    currentMeter.pitch2 = doubles.pitch2();
+
+    // The audio voices: octaves of both notes.
+    if (s.audioHarmony)
+    {
+        const unsigned shifts = DoubleString::octaveShifts (s);
+        const bool root = DoubleString::rootVoice (s) && s.dryKill;
+        int n = 0;
+        for (int k = 0; k < (currentMeter.active ? 2 : 0); ++k)
+        {
+            const float p = k == 0 ? (tracker.isActive() ? tracker.trackedPitch() : (float) stage.note()) : currentMeter.pitch2;
+            if (p <= 0.0f)
+                continue;
+            for (int v = 0; v < OctaveShifter::kShifts + 1 && n < scale::kMaxVoices; ++v)
+            {
+                const bool isRoot = v == OctaveShifter::kShifts;
+                if (isRoot ? root : ((shifts >> v) & 1u) != 0)
+                    currentMeter.audioVoice[n++] = p + (isRoot ? 0.0f : (float) OctaveShifter::kShiftSemis[v]);
+            }
+        }
+        currentMeter.audioVoiceCount = n;
+    }
 }
 
 void Engine::fillChordMeter() noexcept
@@ -402,6 +501,8 @@ void Engine::shutdown (MidiEventList& out)
     tracker.shutdown (0, hopEvents);
     stage.process (hopEvents.data(), (int) hopEvents.size(), -120.0f, lastSettings, 0, out);
     stage.releaseAll (0, out);
+    doubles.end (0, out);   // 2.2
+    currentMeter.note2 = -1;
     currentMeter.active = currentMeter.held = false;
     currentMeter.note = -1;
     currentMeter.triadCount = 0;
@@ -414,6 +515,7 @@ void Engine::silenceOutput (const Settings& s, int offset, MidiEventList& out)
     tracker.shutdown (offset, hopEvents);
     stage.process (hopEvents.data(), (int) hopEvents.size(), -120.0f, s, offset, out);
     stage.releaseAll (offset, out);
+    doubles.end (offset, out);   // 2.2
 
     // All notes off as well, in case the instrument missed something earlier.
     appendAllNotesOff (s, offset, out);

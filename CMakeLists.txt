@@ -18,6 +18,8 @@ add_library(violinmidi_core STATIC
     core/NoteTracker.cpp
     core/OutputStage.cpp
     core/Harmonizer.cpp
+    core/DoubleString.cpp
+    core/OctaveShifter.cpp
     core/Engine.cpp
     core/SettingsText.cpp
     core/Chord.cpp

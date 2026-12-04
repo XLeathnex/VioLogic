@@ -121,6 +121,7 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_bow.h"
 #include "test_bowcue.h"
 #include "test_ui.h"
+#include "test_doublestring.h"   // 2.2 beta
 
 //==============================================================================
 // Single bowed notes over the whole range of a 7-string violin.
@@ -1259,6 +1260,13 @@ const TestCase kTests[] = {
     { "zoom steps", zoomSteps },
     { "loudness window", loudnessWindow },
     { "output routing", outputRouting },
+    // 2.2 beta: double-string mode
+    { "double string: intervals", doubleStringIntervals },
+    { "double string: single notes", doubleStringSingleNotes },
+    { "double string: octave voices", doubleStringOctaveVoices },
+    { "double string: off and switching", doubleStringOffAndSwitching },
+    { "double string: real time", doubleStringRealtime },
+    { "octave shifter", octaveShifter },
 };
 
 } // namespace
