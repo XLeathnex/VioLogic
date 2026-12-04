@@ -180,6 +180,61 @@ namespace
             expect (again.patch (11, before) && again.load (11, undone) && image (undone) == image (wanted), "patch: undo restores the preset");
             expect (! again.patch (12, before), "patch: no such preset");
 
+            // 2.2: the camera assignments in a Sound-Preset, and none in a 2.1 preset
+            {
+                CameraSettings song;
+                song.xTarget = 11;
+                song.yTarget = CameraSettings::targetHarmonyMix;
+                song.pad.responseY = cam::PadTracker::fast;
+                song.pad.speed = 1.5f;
+                song.nodAction = CameraSettings::actionFreezeSolo;
+                song.shakeAction = CameraSettings::actionHarmony;
+                song.shakeOn = false;
+                song.pad.flick = true;
+                const auto cameraImage = [] (const CameraSettings& c) { return juce::JSON::toString (c.assignmentsToVar()); };
+
+                CameraSettings live;   // what the camera has before a preset is loaded
+                live.deviceName = "Seitenkamera";
+                live.pad.deadZone = 0.2f;
+                live.gestures.sensitivity = 0.8f;
+                live.bowOn = true;
+
+                expect (again.save (13, "Mit Kamera", wanted, false, song.assignmentsToVar()) && again.save (14, "Aus 2.1", wanted),
+                        "save presets with and without camera assignments");
+                vm::Settings withCamera, without;
+                juce::var camera, none = juce::var (1);
+                expect (again.load (13, withCamera, &camera) && camera.isObject() && image (withCamera) == image (wanted),
+                        "camera: a preset with camera assignments hands them back");
+                expect (again.load (14, without, &none) && none.isVoid(), "camera: a 2.1 preset has none");
+
+                auto applied = live;
+                applied.applyAssignments (camera);
+                expect (cameraImage (applied) == cameraImage (song), "camera: the assignments come back as saved");
+                expect (applied.deviceName == live.deviceName && std::abs (applied.pad.deadZone - live.pad.deadZone) < 1.0e-6f
+                            && std::abs (applied.gestures.sensitivity - live.gestures.sensitivity) < 1.0e-6f && applied.bowOn,
+                        "camera: the set-up (device, dead zone, sensitivity, bow hand) is not part of a preset");
+                auto kept = live;
+                kept.applyAssignments (none);
+                expect (cameraImage (kept) == cameraImage (live), "camera: a 2.1 preset leaves the live assignments");
+
+                auto broken = juce::JSON::parse ("{\"xTarget\":500,\"nodAction\":-3,\"padSpeed\":\"fast\",\"nodOn\":false}");
+                auto clamped = live;
+                clamped.applyAssignments (broken);
+                expect (clamped.xTarget == 127 && clamped.nodAction == 0 && std::abs (clamped.pad.speed - live.pad.speed) < 1.0e-6f
+                            && ! clamped.nodOn && clamped.shakeOn == live.shakeOn,
+                        "camera: broken values are skipped or clamped, missing ones stay");
+
+                // carried over: rename, patch, and a save back into its own slot without camera (as by an older version)
+                juce::var after;
+                vm::Settings scratch;
+                expect (again.rename (13, "Umbenannt") && again.patch (13, fields::subset (louder, { "harmonyGainDb" }))
+                            && again.save (13, "Umbenannt", wanted, true)
+                            && again.load (13, scratch, &after) && juce::JSON::toString (after) == juce::JSON::toString (camera),
+                        "camera: rename, patch and a save without camera keep the assignments");
+                expect (again.save (13, "Umbenannt", wanted, false) && again.load (13, scratch, &after) && after.isVoid(),
+                        "camera: another preset without assignments written over it: they go");
+            }
+
             // 2.1: the preset image leaves out the instrument profile and the wiring.
             const auto presetPart = fields::toVar (wanted, fields::Part::presetImage);
             expect (fields::toVar (wanted).hasProperty ("gainDb") && ! presetPart.hasProperty ("gainDb") && ! presetPart.hasProperty ("dryKill")
@@ -311,6 +366,10 @@ namespace
 
         // 2.1: the calibration's host - a draft never on disk, "Speichern" writes the after values
         for (const auto& line : MainComponent::calibrationSelfTest())
+            expect (false, line.toRawUTF8());
+
+        // 2.2: the camera assignments in the Sound-Presets, on a main view
+        for (const auto& line : MainComponent::presetCameraSelfTest())
             expect (false, line.toRawUTF8());
 
         say (ok ? "storage: presets, settings file, instrument profiles and the calibration's saving read back what was written" : "storage: FAILED");

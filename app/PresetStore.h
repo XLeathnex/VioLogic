@@ -35,13 +35,21 @@ public:
     juce::File folder() const                            { return dir; }
 
     /** False: no such preset or unreadable; `into` is untouched then. The master
-        switch and the freeze buttons are not part of a preset and stay as they are in `into`. */
-    bool load (int slot, vm::Settings& into) const;
+        switch and the freeze buttons are not part of a preset and stay as they are in `into`.
+        2.2: `camera` (if given) receives the preset's camera assignments, the object of
+        CameraSettings::assignmentsToVar(), or void if the preset has none (2.1 and older). */
+    bool load (int slot, vm::Settings& into, juce::var* camera = nullptr) const;
 
     /** Creates or replaces the preset in that slot. `keepUnknown`: the preset is saved
         back into its own slot, so keys this version does not know (those of other
-        versions, e.g. 1.5's harmonizer values) are carried over, as rename() does. */
-    bool save (int slot, const juce::String& name, const vm::Settings&, bool keepUnknown = false);
+        versions, e.g. 1.5's harmonizer values) are carried over, as rename() does.
+        2.2: `camera`, an object, is written as the preset's camera assignments (key "camera"
+        inside "settings", so rename(), patch() and older versions carry it over). */
+    bool save (int slot, const juce::String& name, const vm::Settings&, bool keepUnknown = false,
+               const juce::var& camera = juce::var());
+
+    /** 2.2: the key of the camera assignments inside a preset's settings. */
+    static constexpr const char* kCameraKey = "camera";
     bool rename (int slot, const juce::String& newName);
     bool remove (int slot);
 
