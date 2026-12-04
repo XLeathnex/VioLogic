@@ -867,8 +867,8 @@ void analyseSound (const SoundInputs& si, Result& r)
         if (zw.atEnd.dullCut > 3.0f && d.applied)
             r.findings.push_back ({ "sound-hicut-" + std::to_string (d.anchor), "sound", Verdict::ok, 1,
                                     zoneName (d.anchor) + ": Der High-Cut (" + number (zw.cAfter / 1000.0f, 1) + " kHz) macht die Stimmen "
-                                    + number (zw.atEnd.dullCut, 1) + " dB dunkler â klingen sie zu matt, den High-Cut dort "
-                                    "etwas hÃ¶her stellen und nach GehÃ¶r vergleichen.",
+                                    + number (zw.atEnd.dullCut, 1) + " dB dunkler \xe2\x80\x93 klingen sie zu matt, den High-Cut dort "
+                                    "etwas h\xc3\xb6her stellen und nach Geh\xc3\xb6r vergleichen.",
                                     "high-cut share of the dullness against the same string; the calibration does not raise the cut-off",
                                     format ("{\"hiCutShareDb\":%.2f,\"cutHz\":%.0f}", (double) zw.atEnd.dullCut, (double) zw.cAfter) });
         if (! d.applied && zw.needsSearch && gZone->measured)
