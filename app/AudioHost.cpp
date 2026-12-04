@@ -235,7 +235,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
     events.clear();
     for (auto& slot : pendingController)
     {
-        if (const int packed = slot.exchange (-1); packed >= 0 && settings.enabled)
+        if (const int packed = slot.exchange (-1); packed >= 0 && settings.enabled && settings.midiMain)   // 2.2: MIDI-Hauptstimme
         {
             vm::MidiEvent e;
             e.size = 3;

@@ -89,7 +89,7 @@ inline void settingsTable21()
     };
     const auto& table = sf::table();
     const size_t n = std::size (old);
-    check (table.size() == n + 4 + 4, "table: %d rows, expected %d (2.0) + 4 (2.1) + 4 (2.2)", (int) table.size(), (int) n);
+    check (table.size() == n + 4 + 6, "table: %d rows, expected %d (2.0) + 4 (2.1) + 6 (2.2)", (int) table.size(), (int) n);
     for (size_t i = 0; i < n && i < table.size(); ++i)
     {
         const auto& f = table[i];

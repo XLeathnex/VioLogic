@@ -50,7 +50,8 @@ public:
     struct DspLatency
     {
         float detectionMs = 0.0f;        ///< from a note's start to its MIDI note-on, about
-        float harmonizerMs = 0.0f;       ///< the audio harmonizer's own delay
+        float harmonizerMs = 0.0f;       ///< the audio harmonizer's own delay (its earliest voice)
+        float harmonizerMaxMs = 0.0f;    ///< 2.2: ... its latest voice (ensemble decoupling: 8..22 ms at 1)
     };
 
     /** An estimate from the settings and the played note (the same numbers the engine uses:
@@ -67,7 +68,7 @@ public:
     /** 30 times a second: what the live display gets, and the settings. */
     void update (const LiveFrame&, const vm::Settings&, const ExternalChord&);
     /** About 10 times a second: the load and the driver's figures. */
-    void measure (const AudioHost::Load&, const Driver&, bool cameraOn);
+    void measure (const AudioHost::Load&, const Driver&, bool cameraOn, double cameraSec = 0.0);   ///< 2.2: CameraTracker::cpuSeconds()
 
     /** "Zur Hauptansicht". */
     std::function<void()> onClose;
@@ -109,6 +110,8 @@ private:
     bool   hasLoad = false;
     float  ownCpu = -1.0f, othersCpu = -1.0f, trackingCpu = -1.0f, harmonizerCpu = -1.0f, restCpu = -1.0f;
     float  peakLoad = -1.0f;
+    float  cameraCpu = -1.0f;      // 2.2: the camera's queue
+    double lastCameraSec = 0.0;
     unsigned dropouts = 0;
     Driver driver;
     bool   camera = false;

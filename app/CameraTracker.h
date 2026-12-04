@@ -68,6 +68,10 @@ public:
         cam::packCue word). It must outlive this tracker; stop() writes 0 there and nothing after. */
     void setBowCueSink (std::atomic<uint64_t>*) noexcept;
 
+    /** 2.2: CPU seconds the camera's analyses have used on its queue since the app started (the
+        performance view). Any thread. 0 without camera support. */
+    double cpuSeconds() const noexcept;
+
     struct Native;   // the platform's part
 
 private:

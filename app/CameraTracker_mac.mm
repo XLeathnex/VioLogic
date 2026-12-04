@@ -9,6 +9,7 @@
 #include "CameraTracker.h"
 
 #include <atomic>
+#include <ctime>
 
 namespace
 {
@@ -78,6 +79,7 @@ struct CameraTracker::Native
 
     std::atomic<bool> running { false };
     double lastAnalysis = 0.0;          // camera queue only
+    std::atomic<double> cpuSeconds { 0.0 };   // 2.2: the camera queue's CPU time for the analyses (written there only)
 
     juce::CriticalSection lock;
     juce::String errorText;
@@ -218,6 +220,20 @@ void CameraTracker::Native::handle (CMSampleBufferRef sample)
     if (now - lastAnalysis < (want.bow ? kSecondsBetweenBowAnalyses : kSecondsBetweenAnalyses))
         return;
     lastAnalysis = now;
+
+    // 2.2: this frame's analysis (Vision, marker, preview) in the thread's own CPU time, for the performance view
+    struct CpuClock
+    {
+        std::atomic<double>& total;
+        timespec start {};
+        explicit CpuClock (std::atomic<double>& t) : total (t)   { clock_gettime (CLOCK_THREAD_CPUTIME_ID, &start); }
+        ~CpuClock()
+        {
+            timespec end {};
+            clock_gettime (CLOCK_THREAD_CPUTIME_ID, &end);
+            total.store (total.load() + (double) (end.tv_sec - start.tv_sec) + (double) (end.tv_nsec - start.tv_nsec) * 1.0e-9);
+        }
+    } cpuClock (cpuSeconds);
 
     CVPixelBufferRef pixels = CMSampleBufferGetImageBuffer (sample);
     if (pixels == nullptr)
@@ -441,4 +457,9 @@ void CameraTracker::setTracking (const Tracking& t)
 void CameraTracker::setBowCueSink (std::atomic<uint64_t>* sink) noexcept
 {
     native->cueSink.store (sink);
+}
+
+double CameraTracker::cpuSeconds() const noexcept   // 2.2
+{
+    return native->cpuSeconds.load();
 }

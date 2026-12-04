@@ -189,8 +189,8 @@ namespace
         "Wie bisher: Der Standard-Ausgang von macOS wird ge\xc3\xb6" "ffnet, sobald der Harmonizer an ist.";
 
     const char* const kApplyTip =
-        "\xc3\x9c" "bertr\xc3\xa4gt die Formant- und High-Cut-Kurve und den Harmonie-Pegel dieses Fensters in alle "
-        "gespeicherten Presets. Ihre \xc3\xbc" "brigen Einstellungen bleiben, wie sie sind. Vorher wird nachgefragt.";
+        "\xc3\x9c" "bertr\xc3\xa4gt die Formant- und High-Cut-Kurve, den Harmonie-Pegel und den Harmonizer-Eingang (Trim) "
+        "dieses Fensters in alle gespeicherten Presets. Ihre \xc3\xbc" "brigen Einstellungen bleiben, wie sie sind. Vorher wird nachgefragt.";
 
     const char* const kClockDetailTip =
         "VioLogic gleicht die beiden Taktgeber schon selbst aus (Drift-Korrektur von macOS). Ein eigenes "

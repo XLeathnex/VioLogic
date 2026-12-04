@@ -131,6 +131,7 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_stage22.h"   // 2.2: harmony channel, root switch, glissando lock, short notes, second note
 #include "test_doublestring.h"   // 2.2 beta
 #include "test_harmonizer22.h"   // 2.2: audio harmonizer
+#include "test_midiout22.h"   // 2.2: MIDI-Hauptstimme / MIDI-Harmonien
 
 //==============================================================================
 // Single bowed notes over the whole range of a 7-string violin.
@@ -1311,6 +1312,8 @@ const TestCase kTests[] = {
     // 2.2: audio harmonizer
     { "harmonizer 2.2: level, tone per voice, root, freeze, limiter", harmonizer22 },
     { "harmonizer 2.2: engine voice targets", harmonizer22Engine },
+    // 2.2: the MIDI output switches
+    { "midi outputs 2.2: main voice and harmony switches", midiOutputs22 },
 };
 
 } // namespace

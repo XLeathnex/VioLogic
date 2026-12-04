@@ -36,8 +36,9 @@ public:
     /** Optional: the harmony mode changed while the panel is open. */
     void setDiatonic (bool);
 
-    /** 2.2: Double-String is on: only the octaves (-24, -12, +12, +24) can be added; other voices
-        that are set can still be taken away. */
+    /** 2.2: Double-String is on: only the octaves (-24, -12, +12, +24) and the played note itself can
+        be added; other voices that are set can still be taken away. "Dreiklang" is locked, and
+        "Zuruecksetzen" brings back only the preset's octave voices. */
     void setOctavesOnly (bool);
 
     std::function<void (uint64_t voices)> onChange;   // after every click that changed the set
@@ -71,7 +72,9 @@ private:
     bool diatonicMode = true;
     int hovered = -1;
     bool octavesOnly = false;   // 2.2
-    static bool isOctaveCell (int cell) noexcept   { return cell == 0 || cell == 12 || cell == 36 || cell == 48; }
+    static bool isOctaveCell (int cell) noexcept   { return cell % 12 == 0; }   // the octaves and the played note (cell 24)
+    static juce::String lockedTip();
+    juce::String triadTip, resetTip;
 
     juce::TextButton triadButton { "Dreiklang" }, resetButton, clearButton { "Leeren" };
 

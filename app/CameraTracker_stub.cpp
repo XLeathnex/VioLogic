@@ -22,3 +22,4 @@ juce::String CameraTracker::error() const
 
 void CameraTracker::setTracking (const Tracking&)                {}
 void CameraTracker::setBowCueSink (std::atomic<uint64_t>*) noexcept {}
+double CameraTracker::cpuSeconds() const noexcept                 { return 0.0; }   // 2.2

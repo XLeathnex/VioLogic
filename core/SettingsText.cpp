@@ -184,7 +184,9 @@ const std::vector<Field>& table()
         flag   ("rootInHarmony", &E::rootInHarmony),
         flag   ("glissLock",     &E::glissLock),
         number ("harmonyTrimDb", &E::harmonyTrimDb, -24.0, 12.0),
-        flag   ("doubleString",  &E::doubleString)
+        flag   ("doubleString",  &E::doubleString),
+        flag   ("midiMain",      &E::midiMain),      // 2.2: MIDI outputs
+        flag   ("midiHarmony",   &E::midiHarmony)
     };
     return list;
 }

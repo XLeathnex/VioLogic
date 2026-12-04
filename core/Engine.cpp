@@ -94,6 +94,7 @@ void Engine::prepare (double sampleRate)
     octaves.prepare (fsIn);
     octaveOn = false;
     audioAnchorReset();   // 2.2
+    midiOutputsReset();   // 2.2
     hopEvents.clear();
     hopEvents.reserve (64);
     wasEnabled = true;
@@ -120,7 +121,8 @@ void Engine::reset()
 int Engine::maxEventsFor (int numSamples) const noexcept
 {
     const int hops = numSamples / std::max (1, hop * decim) + 2;
-    return hops * (kMaxOutputEventsPerHop + DoubleString::kMaxEventsPerHop) + 8;   // 2.2: + the second string
+    return hops * (kMaxOutputEventsPerHop + DoubleString::kMaxEventsPerHop) + 8   // 2.2: + the second string
+         + 48;   // 2.2: note-offs and missed controllers when a MIDI output is switched (filterMidiOutputs)
 }
 
 void Engine::configure (const Settings& s)
@@ -182,6 +184,7 @@ Settings Engine::effective (const Settings& s) noexcept
 void Engine::process (const float* input, int numSamples, const Settings& userSettings, MidiEventList& out,
                       float* left, float* right)
 {
+    const size_t midiFrom = out.size();   // 2.2: filterMidiOutputs
     const Settings settings = effective (userSettings);
     configure (settings);
     lastSettings = settings;
@@ -267,6 +270,8 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
 
     if (! octaveAudio)   // 2.2: the double-string path fills its own voices in analyseHop
         fillAudioMeter (audio);
+
+    filterMidiOutputs (settings, midiFrom, out);   // 2.2: MIDI-Hauptstimme / MIDI-Harmonien
 }
 
 // 2.2: the clip LED and the voices of the audio harmonizer, for the display (0 while it is off)
@@ -681,6 +686,7 @@ void Engine::pushTrace (const PitchDetector::Result& r, const NoteTracker::Input
 
 void Engine::shutdown (MidiEventList& out)
 {
+    const size_t midiFrom = out.size();   // 2.2
     hopEvents.clear();
     tracker.shutdown (0, hopEvents);
     stage.process (hopEvents.data(), (int) hopEvents.size(), -120.0f, lastSettings, 0, out);
@@ -692,6 +698,7 @@ void Engine::shutdown (MidiEventList& out)
     currentMeter.triadCount = 0;
     currentMeter.frozenNote = -1;
     currentMeter.glissHeld = false;   // 2.2
+    filterMidiOutputs (lastSettings, midiFrom, out);   // 2.2
 }
 
 void Engine::silenceOutput (const Settings& s, int offset, MidiEventList& out)
@@ -752,6 +759,159 @@ void Engine::applyDropVoicing (Harmonizer::Frame& f, int root, const Settings& s
             return;
 
     f.semitones[top] = dropped;
+}
+
+//==============================================================================
+// 2.2: the MIDI outputs (Settings::midiMain, midiHarmony); the rules are in Engine.h.
+
+void Engine::midiOutputsReset() noexcept
+{
+    for (auto& channel : outNote)
+        std::fill (std::begin (channel), std::end (channel), (uint8_t) 0);
+    for (int ch = 0; ch < 16; ++ch)
+        for (int i = 0; i < kOutCtl; ++i)
+            outWant[ch][i] = outSent[ch][i] = -1;
+    outMainWas = outHarmonyWas = true;
+}
+
+int Engine::midiOutputOf (const Settings& s, int channel, int note) const noexcept
+{
+    const int mainChannel = std::min (std::max (s.midiChannel, 1), 16) - 1;
+    const int harmonyChannel = std::min (std::max (s.triadChannel, 1), 16) - 1;
+    if (s.mpe)
+        return channel == harmonyChannel && s.triad ? 2 : 1;
+    if (channel == mainChannel && channel == harmonyChannel)
+    {
+        // the harmony on the main channel: the stage's harmony notes are the harmony
+        for (int i = 0; note >= 0 && i < stage.triadCount(); ++i)
+            if (stage.triadNote (i) == note)
+                return 2;
+        return 1;
+    }
+    if (channel == mainChannel)
+        return 1;
+    return channel == harmonyChannel ? 2 : 0;
+}
+
+bool Engine::midiChannelOn (const Settings& s, int channel, bool mainOn, bool harmonyOn) const noexcept
+{
+    const int mainChannel = std::min (std::max (s.midiChannel, 1), 16) - 1;
+    const int harmonyChannel = std::min (std::max (s.triadChannel, 1), 16) - 1;
+    if (! s.mpe && channel == mainChannel && channel == harmonyChannel)
+        return mainOn || harmonyOn;
+    const int output = midiOutputOf (s, channel, -1);
+    return output == 1 ? mainOn : (output == 2 ? harmonyOn : true);
+}
+
+void Engine::filterMidiOutputs (const Settings& s, size_t from, MidiEventList& out)
+{
+    const bool mainOn = s.midiMain, harmonyOn = s.midiHarmony;
+    from = std::min (from, out.size());
+
+    // Switched off: the notes of that output end; switched on: what it missed. Both before the block's events.
+    const bool endMain = outMainWas && ! mainOn, endHarmony = outHarmonyWas && ! harmonyOn;
+    const bool resume = (! outMainWas && mainOn) || (! outHarmonyWas && harmonyOn);
+    if (endMain || endHarmony || resume)
+    {
+        const auto ending = [&] (int ch, int note)
+        {
+            const uint8_t owner = outNote[ch][note];
+            return (owner == 1 && endMain) || (owner == 2 && endHarmony);
+        };
+        const auto missed = [&] (int ch, int i)
+        {
+            return resume && outWant[ch][i] >= 0 && outWant[ch][i] != outSent[ch][i]
+                && midiChannelOn (s, ch, mainOn, harmonyOn) && ! midiChannelOn (s, ch, outMainWas, outHarmonyWas);
+        };
+        size_t count = 0;
+        for (int ch = 0; ch < 16; ++ch)
+        {
+            for (int note = 0; note < 128; ++note)
+                count += ending (ch, note) ? 1u : 0u;
+            for (int i = 0; i < kOutCtl; ++i)
+                count += missed (ch, i) ? 1u : 0u;
+        }
+        if (count > 0)
+        {
+            out.insert (out.begin() + (std::ptrdiff_t) from, count, MidiEvent());   // within maxEventsFor()
+            size_t at = from;
+            for (int ch = 0; ch < 16; ++ch)
+            {
+                for (int note = 0; note < 128; ++note)
+                    if (ending (ch, note))
+                    {
+                        MidiEvent& e = out[at++];
+                        e.bytes[0] = (uint8_t) (0x80 | ch);
+                        e.bytes[1] = (uint8_t) note;
+                        e.bytes[2] = 0;
+                        outNote[ch][note] = 0;
+                    }
+                for (int i = 0; i < kOutCtl; ++i)
+                    if (missed (ch, i))
+                    {
+                        MidiEvent& e = out[at++];
+                        const int v = outWant[ch][i];
+                        if (i == kOutCtl - 1)        { e.bytes[0] = (uint8_t) (0xE0 | ch); e.bytes[1] = (uint8_t) (v & 0x7F); e.bytes[2] = (uint8_t) (v >> 7); }
+                        else if (i == kOutCtl - 2)   { e.size = 2; e.bytes[0] = (uint8_t) (0xD0 | ch); e.bytes[1] = (uint8_t) v; }
+                        else                         { e.bytes[0] = (uint8_t) (0xB0 | ch); e.bytes[1] = (uint8_t) i; e.bytes[2] = (uint8_t) v; }
+                        outSent[ch][i] = (int16_t) v;
+                    }
+            }
+            from = at;
+        }
+    }
+    outMainWas = mainOn;
+    outHarmonyWas = harmonyOn;
+
+    // The block's events: kept in place, in order.
+    size_t kept = from;
+    for (size_t k = from; k < out.size(); ++k)
+    {
+        const MidiEvent e = out[k];
+        const int status = e.bytes[0] & 0xF0, ch = e.bytes[0] & 0x0F;
+        bool pass = true;
+        if (status == 0x90 && e.bytes[2] > 0)
+        {
+            const int output = midiOutputOf (s, ch, e.bytes[1]);
+            pass = output == 0 || (output == 1 ? mainOn : harmonyOn);
+            if (pass && output != 0)
+                outNote[ch][e.bytes[1]] = (uint8_t) output;
+        }
+        else if (status == 0x80 || status == 0x90)
+        {
+            const int output = midiOutputOf (s, ch, e.bytes[1]);
+            pass = outNote[ch][e.bytes[1]] != 0 || output == 0 || (output == 1 ? mainOn : harmonyOn);
+            outNote[ch][e.bytes[1]] = 0;
+        }
+        else if (status == 0xB0 && e.bytes[1] >= 120)
+        {
+            if (e.bytes[1] == 120 || e.bytes[1] == 123)   // all sound / all notes off: always
+                for (auto& owner : outNote[ch])
+                    owner = 0;
+            else
+                pass = midiChannelOn (s, ch, mainOn, harmonyOn);
+        }
+        else if (status == 0xB0 || status == 0xD0 || status == 0xE0)
+        {
+            const int c = e.bytes[1];
+            const bool registered = status == 0xB0 && (c == 6 || c == 38 || (c >= 98 && c <= 101));
+            const int i = status == 0xE0 ? kOutCtl - 1 : (status == 0xD0 ? kOutCtl - 2 : c);
+            const int v = status == 0xE0 ? (e.bytes[1] | (e.bytes[2] << 7)) : (status == 0xD0 ? e.bytes[1] : e.bytes[2]);
+            pass = registered || midiChannelOn (s, ch, mainOn, harmonyOn);
+            if (! registered)
+            {
+                outWant[ch][i] = (int16_t) v;
+                if (pass)
+                    outSent[ch][i] = (int16_t) v;
+            }
+        }
+        else
+            pass = midiChannelOn (s, ch, mainOn, harmonyOn);
+
+        if (pass)
+            out[kept++] = e;
+    }
+    out.resize (kept);
 }
 
 } // namespace vm
