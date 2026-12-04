@@ -1,4 +1,5 @@
 #include "Engine.h"
+#include "Calibration.h"   // 2.2: calib::Instrument, the open strings
 
 #include <algorithm>
 #include <cmath>
@@ -127,6 +128,16 @@ void Engine::configure (const Settings& s)
 
     detector.setRange ((float) noteToHz ((double) lowest - kRangeMarginSemis, a4),
                        (float) noteToHz ((double) highest + kRangeMarginSemis, a4));
+
+    // 2.2: the open strings the lowest note implies (in fifths, E on top), for the
+    // detector's check against a neighbouring string sounding along
+    {
+        const calib::Instrument instrument = calib::Instrument::fromLowestNote (lowest);
+        float openHz[calib::kMaxStrings] = {};
+        for (int i = 0; i < instrument.strings; ++i)
+            openHz[i] = (float) noteToHz ((double) instrument.open[i], a4);
+        detector.setOpenStrings (openHz, instrument.strings);
+    }
 
     switch (s.response)
     {
@@ -353,6 +364,8 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
     for (int i = 0; i < scale::kMaxVoices; ++i)
         currentMeter.triad[i] = i < stage.triadCount() ? stage.triadNote (i) : -1;
     currentMeter.frozenNote = stage.frozenNote();
+    // 2.2: the jump guard keeps a leap back (display)
+    currentMeter.jumpBlocked = tracker.jumpHeld();
     fillChordMeter();
 
     if (trace != nullptr || telemetry != nullptr)

@@ -33,6 +33,14 @@ public:
     /** Comparison window = max (minWindowMs, periods * lag). Never allocates. */
     void setWindow (float periods, float minWindowMs) noexcept;
 
+    /** 2.2: the instrument's open strings in Hz, lowest first, tuned in fifths (at most 7).
+        A chosen period at an open string, or at the common period of two neighbouring
+        strings, whose own fundamental is 20 dB or more below the partial of a candidate
+        at a half or a third of it, is replaced by that shorter candidate: a neighbouring
+        or sympathetic string sounding along, not the played note. 0 strings: no check
+        (the default). Never allocates. */
+    void setOpenStrings (const float* openHz, int count) noexcept;
+
     void reset() noexcept;
 
     /** Appends samples to the history. */
@@ -53,6 +61,7 @@ private:
     struct Candidate { float tau; float value; };
 
     int  windowFor (int tau) const noexcept;
+    const Candidate* openStringCheck (const Candidate* chosen, const float* y, int n) const noexcept;
     float refine (float tau, float value) const noexcept;
     void updateNeed() noexcept;
 
@@ -66,6 +75,9 @@ private:
     int minWindow = 1;
     int maxMinWindow = 1;
     int refineLimit = 1;              // longest lag used to sharpen short periods
+    static constexpr int kMaxOpenPeriods = 14;
+    float openPeriod[kMaxOpenPeriods] = {}; // 2.2: open strings and their common periods, samples
+    int openCount = 0;
 
     std::vector<float>  buffer;
     std::vector<double> prefix;       // running sum of squares
