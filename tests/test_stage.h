@@ -356,6 +356,14 @@ struct StageRig
                    where().c_str(), what, stText (e).c_str(), stList (last).c_str());
     }
 
+    /** 2.2 (R4e): the harmony channel is never bent - no bend was sent there, or only the centre. */
+    void unbent (const char* what, int channel)
+    {
+        const int b = lastBend[channel - 1];
+        check (b == -1 || b == 8192, "%s: %s: R4e: expected no bend on harmony channel %d (or the centre), found %d (last output: %s)",
+               where().c_str(), what, channel, b, stList (last).c_str());
+    }
+
     void bendIs (const char* what, int channel, int expected, int tolerance = 0)
     {
         const int found = lastBend[channel - 1];
@@ -1041,7 +1049,7 @@ inline void stageTriad()
         rig.hop ({ noteOn (1, 60, 90) });
         rig.hop ({ bend (1, 9000) });
         rig.bendIs ("main", 1, 9000);
-        rig.bendIs ("triad channel", 2, 9000);
+        rig.unbent ("triad channel", 2);   // 2.2: never bent
         rig.hop ({ cc (1, 11, 80) });
         check (rig.lastCc11[0] == 80 && rig.lastCc11[1] == 80, "%s: expected CC11 80 on channels 1 and 2, found %d and %d (%s)",
                rig.where().c_str(), rig.lastCc11[0], rig.lastCc11[1], stList (rig.last).c_str());
@@ -1094,7 +1102,7 @@ inline void stageTriad()
         rig.hop ({ noteOn (1, 65, 90), noteOff (1, 60) });
         rig.notes ("hold begins", "");
         rig.bendIs ("hold begins, main", 1, 8192);
-        rig.bendIs ("hold begins, triad channel", 2, 8192);
+        rig.unbent ("hold begins, triad channel", 2);
         rig.hop ({ noteOff (1, 65) });
         rig.hop ({ noteOn (1, 62, 80) });
         rig.noteSet ("62 ends the hold", "-1:60 -2:60 -2:64 -2:67 +1:62 +2:62 +2:65 +2:69");
@@ -1239,7 +1247,7 @@ inline void stageSettings()
         rig.s.triad = false;
         rig.hop();
         rig.noteSet ("triad off", "-2:60 -2:64 -2:67");
-        rig.bendIs ("triad off: bend back to the centre on channel 2", 2, 8192);
+        rig.unbent ("triad off: channel 2 never bent", 2);
         check (rig.lastCc11[1] == 127, "%s: expected CC11 127 on channel 2 after the triad was switched off, found %d", rig.where().c_str(), rig.lastCc11[1]);
         rig.soundingNow ("triad off", "1:60");
     }
@@ -1251,7 +1259,7 @@ inline void stageSettings()
         rig.s.triadChannel = 3;
         rig.hop();
         rig.noteSet ("channel 2 -> 3", "-2:60 -2:64 -2:67 +3:60 +3:64 +3:67");
-        rig.bendIs ("old triad channel back to the centre", 2, 8192);
+        rig.unbent ("old triad channel never bent", 2);
         rig.soundingNow ("channel 2 -> 3", "1:60 3:60 3:64 3:67");
         rig.hop ({ noteOff (1, 60) });
         rig.soundingNow ("after", "");
@@ -1304,7 +1312,7 @@ inline void stageSettings()
         rig.releaseAll();
         rig.soundingNow ("releaseAll", "");
         rig.bendIs ("releaseAll, main", 1, 8192);
-        rig.bendIs ("releaseAll, triad channel", 2, 8192);
+        rig.unbent ("releaseAll, triad channel", 2);
         check (rig.lastCc11[1] == 127, "%s: expected CC11 127 on channel 2 after releaseAll, found %d", rig.where().c_str(), rig.lastCc11[1]);
         check (! rig.stage.isSounding() && rig.stage.triadCount() == 0, "%s: expected isSounding() false and triadCount() 0, found %d and %d",
                rig.where().c_str(), (int) rig.stage.isSounding(), rig.stage.triadCount());

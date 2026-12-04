@@ -36,6 +36,8 @@ void OutputStage::prepare (double hopsPerSecond) noexcept
 {
     hopRate = std::max (50.0, hopsPerSecond);
     settleHops = std::max (1, (int) std::lround (kSettleSec * hopRate));
+    setShortNoteMs (shortMs);
+    gliss.prepare (hopRate);
     reset();
 }
 
@@ -76,6 +78,15 @@ void OutputStage::reset() noexcept
     harmTargets = false;
     lockCount = 0;
     harmWaiting = false;
+    hopCounter = 0;
+    harmBorn = 0;
+    gliss.reset();
+    glideNote = -1;
+    glidePitch = 0.0f;
+    secondWanted = -1;
+    second = Voice();
+    secondHarmCount = 0;
+    secondHarmChan = 0;
 
     for (int k = 0; k < kDynCount; ++k)
     {
@@ -115,11 +126,22 @@ bool OutputStage::targetsFor (int root, const Settings& s) const noexcept
         && root >= 0 && (chordNow.chordMask & chord::pcBit (root)) != 0;
 }
 
+uint64_t OutputStage::harmonyMask (const Settings& s) noexcept
+{
+    // R4h: the unshifted voice only with rootInHarmony; the double-string beta keeps octaves only.
+    uint64_t mask = voicingMask (s);
+    if (s.doubleString)
+        mask &= scale::maskBit (-24) | scale::maskBit (-12) | scale::maskBit (0) | scale::maskBit (12) | scale::maskBit (24);
+    if (! s.rootInHarmony)
+        mask &= ~scale::maskBit (0);
+    return mask;
+}
+
 scale::Voices OutputStage::voicesFor (int root, const Settings& s, bool targets) const noexcept
 {
     if (chordsFor (s))
-        return chord::voices (root, chordNow, voicingMask (s), s.chordMode, targets, ! mirrorFor (s));
-    return scale::voices (root, s.keyRoot, s.scaleMode, voicingMask (s), s.harmonyMode == HarmonyMode::Diatonic,
+        return chord::voices (root, chordNow, harmonyMask (s), s.chordMode, targets, ! mirrorFor (s));
+    return scale::voices (root, s.keyRoot, s.scaleMode, harmonyMask (s), s.harmonyMode == HarmonyMode::Diatonic,
                           ! mirrorFor (s));
 }
 
@@ -223,7 +245,10 @@ void OutputStage::emitAlways (int offset, int status, int channel, int data1, in
     data2 &= 0x7F;
 
     if (status == 0x90)
+    {
         takeFromTails (channel, data1, offset, out);  // R8d: off first, never two of the same note
+        takeFromSecond (channel, data1, offset, out); // R10, likewise
+    }
 
     MidiEvent e;
     e.sampleOffset = offset;
@@ -323,6 +348,32 @@ void OutputStage::process (const MidiEvent* in, int numIn, float levelDb, const 
     const bool newChord = pendingChord.serial != chordNow.serial && ! sameHarmony (pendingChord, chordNow);
     chordNow = pendingChord;
 
+    // 2.2
+    ++hopCounter;
+    if (settings.glissLock)
+    {
+        // R4g: a new attack is a note-on while the tracker has no note (fresh, or after its note-off).
+        bool attack = false, playing = srcActive;
+        for (int i = 0; i < numIn; ++i)
+        {
+            const int status = in[i].bytes[0] & 0xF0;
+            if (isNoteOn (in[i]))
+            {
+                attack = attack || ! playing;
+                playing = true;
+            }
+            else if ((status == 0x80 || status == 0x90) && (in[i].bytes[1] & 0x7F) == srcNote)
+            {
+                playing = false;
+            }
+        }
+        gliss.update (glideNote, glidePitch, attack);
+    }
+    else
+    {
+        gliss.reset();
+    }
+
     applySettings (settings, offset, out);
 
     if (newChord && chordsOn())
@@ -386,6 +437,7 @@ void OutputStage::process (const MidiEvent* in, int numIn, float levelDb, const 
     }
 
     updateHarmony (offset, out);
+    updateSecond (offset, out);                         // R10
 }
 
 void OutputStage::releaseAll (int offset, MidiEventList& out)
@@ -397,6 +449,7 @@ void OutputStage::releaseAll (int offset, MidiEventList& out)
     const bool harmWasFrozen = harmFreeze == Freeze::On;
     const int  droneChannel = harmDroneChan;
 
+    endSecond (offset, out);                          // R10
     flushTails (offset, out);
     endVoice (old, offset, out);
     endVoice (cur, offset, out);
@@ -500,7 +553,7 @@ void OutputStage::applySettings (const Settings& s, int offset, MidiEventList& o
                          || n.pentatonic != cfg.pentatonic || n.pentaSustain != cfg.pentaSustain
                          || n.pentaFilter != cfg.pentaFilter || sourceChanged;
     const bool triadChanged = n.triad != cfg.triad || n.triadChannel != cfg.triadChannel || n.voicing != cfg.voicing
-                           || n.harmonyMode != cfg.harmonyMode || voicingMask (n) != voicingMask (cfg) || sourceChanged;
+                           || n.harmonyMode != cfg.harmonyMode || harmonyMask (n) != harmonyMask (cfg) || sourceChanged;
     const bool mpeChanged = n.mpe != cfg.mpe;
     const bool channelChanged = mpeChanged || (! n.mpe && n.midiChannel != cfg.midiChannel);
 
@@ -670,7 +723,9 @@ void OutputStage::handle (const MidiEvent& e, bool noteOnAhead, float levelDb, i
                 else
                 {
                     // Legato from the tracker: new note on, then its note-off for the old one.
-                    endTriad (offset, out, overlapHops(), false);
+                    // R4g: a harmony the glissando lock holds carries on with the new note.
+                    if (! harmonyHeld())
+                        endTriad (offset, out, overlapHops(), false);
                     old = cur;
                     cur = Voice();
                 }
@@ -792,6 +847,7 @@ void OutputStage::startMain (int note, int vel, int srcNoteFor, int channel, int
     cur.channel = channel & 0x0F;
     cur.src = srcNoteFor;
     cur.held = false;
+    cur.born = hopCounter;
     lastMainChannel = cur.channel;
 
     if (soloFreeze != Freeze::On)
@@ -832,6 +888,9 @@ void OutputStage::endVoice (Voice& v, int offset, MidiEventList& out, int tailHo
 
     if (v.note < 0)
         return;
+
+    if (shortNote (v.born))
+        tailHops = 0;                                 // R8g: a short note is not stretched
 
     // R8: the note rings on instead of ending - unless it is not really sounding (frozen track, R7).
     // No fade on a channel that holds frozen harmony notes (R4f): they would be faded too (R7).
@@ -919,11 +978,7 @@ float OutputStage::harmonyPitch() const noexcept
 
 int OutputStage::harmonyBend() const noexcept
 {
-    if (cur.note < 0 || ! harmActive || harmRoot == cur.note)
-        return sentBend14;                            // R4e: the same as on the main channel
-
-    const float semis = harmonyPitch() - (float) harmRoot;
-    return clampi (kCentre + (int) std::lround (semis / cfg.bendRangeSemis * 8192.0f), 0, 16383);
+    return kCentre;                                   // R4e (2.2): the harmony channel is never bent
 }
 
 void OutputStage::mirrorBend (int offset, MidiEventList& out)
@@ -931,9 +986,8 @@ void OutputStage::mirrorBend (int offset, MidiEventList& out)
     if (! mirror())
         return;
 
-    const bool ownRoot = harmActive && cur.note >= 0 && harmRoot != cur.note;
     const int value = harmonyBend();
-    if (ownRoot && value == triadBend14)
+    if (value == triadBend14)
         return;
 
     emit (Track::Harmony, offset, 0xE0, cfg.triadChannel - 1, value & 0x7F, (value >> 7) & 0x7F, out);
@@ -962,8 +1016,8 @@ int OutputStage::forHarmony (int value) const noexcept
 void OutputStage::beginHarmony (int offset, MidiEventList& out)
 {
     harmWaiting = false;
-    if (! cfg.triad || cur.note < 0)
-        return;
+    if (! cfg.triad || cur.note < 0 || harmActive)
+        return;                                       // harmActive: held through a legato change (R4g)
 
     // R9e: keys are being struck - the harmony waits for that chord, the main note does not.
     if (chordsOn() && chordNow.gathering)
@@ -1007,7 +1061,11 @@ void OutputStage::updateHarmony (int offset, MidiEventList& out)
     if (! harmActive)
         return;
 
-    if (std::abs (pitch - (float) harmRoot) <= 0.5f + kHarmonyHysteresis)
+    // R4g: the glissando lock holds the root; a finger step takes it along at once.
+    const bool held = harmonyHeld();
+    const bool step = cfg.glissLock && gliss.stepped() && nearest != harmRoot;
+
+    if (held || (! step && std::abs (pitch - (float) harmRoot) <= 0.5f + kHarmonyHysteresis))
     {
         harmCand = -1;
         harmCount = 0;
@@ -1021,7 +1079,7 @@ void OutputStage::updateHarmony (int offset, MidiEventList& out)
         harmCount = 0;
     }
 
-    if (++harmCount >= settleHops)                    // R4c
+    if (++harmCount >= settleHops || step)            // R4c
     {
         endTriad (offset, out, overlapHops(), false);
         harmRoot = nearest;
@@ -1043,6 +1101,7 @@ void OutputStage::startTriad (int offset, MidiEventList& out)
     const scale::Voices v = voicesFor (harmRoot, cfg, harmTargets);
     triadChan = cfg.triadChannel - 1;
     harmActive = true;
+    harmBorn = hopCounter;
 
     if (harmFreeze != Freeze::On)
         stopFades (triadChan, offset, out);           // R8c
@@ -1084,6 +1143,9 @@ void OutputStage::startTriad (int offset, MidiEventList& out)
 
 void OutputStage::endTriad (int offset, MidiEventList& out, int tailHops, bool fade)
 {
+    if (shortNote (harmBorn))
+        tailHops = 0;                                 // R8g
+
     if (tailHops > 0 && harmFreeze != Freeze::On)
     {
         // R8: the voices ring on. A voice a frozen note stands for (R7e) is not sounding by itself.
@@ -1478,6 +1540,107 @@ void OutputStage::flushTailsOn (int channel, int offset, MidiEventList& out)
     for (Tail& t : tails)
         if (t.active && t.channel == channel)
             finishTail (t, offset, out);
+}
+
+//==============================================================================
+// Second note (R10, 2.2 beta)
+
+void OutputStage::updateSecond (int offset, MidiEventList& out)
+{
+    const int channel = cfg.midiChannel - 1;
+    const int wanted = secondWanted;
+    int note = -1;
+
+    if (cfg.doubleString && ! cfg.mpe && cur.note >= 0 && ! cur.held && soloFreeze != Freeze::On
+        && wanted >= 0 && wanted <= 127 && wanted != cur.note && ! soloHas (channel, wanted)
+        && ! harmonyHas (channel, wanted) && ! frozenHas (channel, wanted) && allowed (wanted))
+        note = wanted;
+
+    // Its harmony: octave voices only (R4h), without what the main note's harmony has.
+    int voices[scale::kMaxVoices];
+    int count = 0;
+    const int harmonyChannel = cfg.triadChannel - 1;
+    if (note >= 0 && mirror() && harmActive && harmFreeze != Freeze::On && triadChan == harmonyChannel)
+    {
+        const scale::Voices v = voicesFor (note, cfg, false);
+        for (int i = 0; i < v.count; ++i)
+            if (! harmonyHas (harmonyChannel, v.notes[i]) && ! frozenHas (harmonyChannel, v.notes[i]))
+                voices[count++] = v.notes[i];
+    }
+
+    // What goes ends first, on the channel it was started on.
+    for (int i = 0; i < secondHarmCount; ++i)
+    {
+        bool stays = false;
+        if (secondHarmChan == harmonyChannel)
+            for (int k = 0; k < count && ! stays; ++k)
+                stays = voices[k] == secondHarm[i];
+        if (! stays)
+        {
+            emitAlways (offset, 0x80, secondHarmChan, secondHarm[i], 0, out);
+            secondHarm[i] = secondHarm[--secondHarmCount];
+            --i;
+        }
+    }
+
+    if (second.note >= 0 && (second.note != note || second.channel != channel))
+    {
+        emitAlways (offset, 0x80, second.channel, second.note, 0, out);
+        second = Voice();
+    }
+
+    if (note >= 0 && second.note < 0)
+    {
+        secondVel = clampi (secondWantedVel, 1, 127);
+        emitAlways (offset, 0x90, channel, note, secondVel, out);
+        second.note = note;
+        second.channel = channel;
+        second.born = hopCounter;
+    }
+
+    for (int k = 0; k < count; ++k)
+    {
+        bool sounds = false;
+        for (int i = 0; i < secondHarmCount && ! sounds; ++i)
+            sounds = secondHarm[i] == voices[k];
+        if (! sounds && secondHarmCount < scale::kMaxVoices)
+        {
+            emitAlways (offset, 0x90, harmonyChannel, voices[k], std::max (1, forHarmony (secondVel)), out);
+            secondHarm[secondHarmCount++] = voices[k];
+            secondHarmChan = harmonyChannel;
+        }
+    }
+}
+
+void OutputStage::endSecond (int offset, MidiEventList& out)
+{
+    for (int i = 0; i < secondHarmCount; ++i)
+        emitAlways (offset, 0x80, secondHarmChan, secondHarm[i], 0, out);
+    secondHarmCount = 0;
+
+    if (second.note >= 0)
+        emitAlways (offset, 0x80, second.channel, second.note, 0, out);
+    second = Voice();
+}
+
+void OutputStage::takeFromSecond (int channel, int note, int offset, MidiEventList& out)
+{
+    // R10: a main track starts a note the second note (or its harmony) has: off first.
+    if (second.note == note && second.channel == channel)
+    {
+        second = Voice();
+        emitAlways (offset, 0x80, channel, note, 0, out);
+    }
+
+    for (int i = 0; i < secondHarmCount; ++i)
+    {
+        if (secondHarmChan == channel && secondHarm[i] == note)
+        {
+            secondHarm[i] = secondHarm[--secondHarmCount];
+            emitAlways (offset, 0x80, channel, note, 0, out);
+            break;
+        }
+    }
 }
 
 //==============================================================================
