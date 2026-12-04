@@ -21,7 +21,9 @@ namespace
     constexpr float  kClipLevel = 0.999f;           // full scale
     constexpr double kFreezeFadeSec = 0.06;         // freeze engage and release: crossfade
     constexpr double kHoldSec = 0.5;                // the voices' history kept for a freeze
-    constexpr double kLoopSec = 0.2;                // about this much of it is looped
+    constexpr double kFreezeLeadInSec = 0.25;       // a freeze waits for this much tone (as Engine::kFreezeLeadInSec)
+    constexpr double kLoopMinSec = 0.05, kLoopMaxSec = 0.12;   // the loop's heads this far apart (half the loop)
+    constexpr int    kLoopCandidates = 64;          // at most this many spacings compared at the engage
 
     inline float clampf (float x, float lo, float hi) noexcept { return std::isfinite (x) ? std::min (hi, std::max (lo, x)) : lo; }
     inline double ratioOf (int semitones) noexcept { return std::exp2 ((double) semitones / 12.0); }
@@ -51,6 +53,8 @@ void OctaveShifter::prepare (double sampleRate)
     holdL.assign ((size_t) hold, 0.0f);
     holdR.assign ((size_t) hold, 0.0f);
     holdMask = hold - 1;
+    loopL.assign ((size_t) std::ceil (2.0 * kLoopMaxSec * fs) + 8, 0.0f);
+    loopR.assign (loopL.size(), 0.0f);
     reset();
 }
 
@@ -73,16 +77,18 @@ void OctaveShifter::reset() noexcept
         voice.cutHz = 0.0;
         voice.level = voice.gL = voice.gR = 0.0f;
     }
-    gate = rootLevel = rootL = rootR = gain = dryLevel = 0.0f;
+    gate = rootLevel = rootL = rootR = gain = dryLevel = trimGain = 0.0f;
     first = true;
     limEnv = 0.0;
     clipHold = 0;
     std::fill (holdL.begin(), holdL.end(), 0.0f);
     std::fill (holdR.begin(), holdR.end(), 0.0f);
-    holdPos = loopStart = 0;
+    std::fill (loopL.begin(), loopL.end(), 0.0f);
+    std::fill (loopR.begin(), loopR.end(), 0.0f);
+    holdPos = heard = 0;
     loopLen = loopPos = 0.0;
-    frozen = false;
-    freezeMix = 0.0f;
+    freezeWanted = frozen = false;
+    freezeMix = frozenLevelDb = loopGain = 0.0f;
 }
 
 void OctaveShifter::setState (unsigned shiftMask, bool root, bool isSounding, float key, float second) noexcept
@@ -132,6 +138,57 @@ double OctaveShifter::grainLength (int shift) const noexcept
     return 2.0 * std::min (half, halfMax);
 }
 
+void OctaveShifter::engageFreeze (float levelDb) noexcept
+{
+    // The loop's two heads are `half` apart: a whole number of periods of every voice of the main note
+    // (below it two or four of its periods), the multiple at which the recorded voices repeat best -
+    // a second note and the shifted partials meet in phase at the crossfades only where they match.
+    const double period = keyNote > 0.0f ? fs / (440.0 * std::exp2 (((double) keyNote - 69.0) / 12.0)) : 0.0;
+    const double step = period * ((shifts & 1u) != 0 ? 4.0 : ((shifts & 2u) != 0 ? 2.0 : 1.0));
+    const double lo = kLoopMinSec * fs, hi = 0.5 * ((double) loopL.size() - 8.0);
+    double half = 0.1 * fs;
+    if (step > 1.0 && step <= hi)
+    {
+        const double first = std::max (1.0, std::ceil (lo / step)) * step;
+        const double stride = step * std::max (1.0, std::ceil ((hi - first) / step / (double) kLoopCandidates));
+        double best = -2.0;
+        half = first;
+        for (double h = first; h <= hi; h += stride)
+        {
+            const int n = (int) std::lround (h);
+            const int start = holdPos - 2 * n - 2;
+            double xy = 0.0, xx = 0.0, yy = 0.0;
+            for (int j = 0; j < n; ++j)
+            {
+                const size_t a = (size_t) ((start + j) & holdMask), b = (size_t) ((start + j + n) & holdMask);
+                xy += (double) holdL[a] * holdL[b] + (double) holdR[a] * holdR[b];
+                xx += (double) holdL[a] * holdL[a] + (double) holdR[a] * holdR[a];
+                yy += (double) holdL[b] * holdL[b] + (double) holdR[b] * holdR[b];
+            }
+            const double c = xy / std::sqrt (xx * yy + 1.0e-30);
+            if (c > best + 1.0e-4)
+            {
+                best = c;
+                half = h;
+            }
+        }
+    }
+
+    // Copied out of the history, which goes on recording the live voices.
+    loopLen = 2.0 * std::min (half, hi);
+    const int count = std::min ((int) loopL.size(), (int) std::ceil (loopLen) + 2);
+    for (int j = 0; j < count; ++j)
+    {
+        const size_t a = (size_t) ((holdPos - count + j) & holdMask);
+        loopL[(size_t) j] = holdL[a];
+        loopR[(size_t) j] = holdR[a];
+    }
+    loopPos = 0.0;
+    frozenLevelDb = levelDb;
+    loopGain = gain;
+    frozen = true;
+}
+
 float OctaveShifter::read (const std::vector<float>& line, double delay) const noexcept
 {
     const double at = (double) written - 1.0 - delay;
@@ -151,7 +208,7 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
     const float gainDb = clampf (s.harmonyGainDb, -200.0f, 6.0f);
     const float levelDb = clampf (curve::value (s.harmonyLevelCurve, key), curve::kLevelLowDb, curve::kLevelHighDb);
     const float gainTarget = gainDb <= -60.0f ? 0.0f : (float) std::pow (10.0, (double) (gainDb + levelDb) / 20.0);
-    const float trim = (float) std::pow (10.0, (double) clampf (s.harmonyTrimDb, -24.0f, 12.0f) / 20.0);
+    const float trim = (float) std::pow (10.0, (double) clampf (s.harmonyTrimDb, -24.0f, 12.0f) / 20.0);   // on the voices (and a held loop)
     const float dryTarget = s.dryKill ? 0.0f : 1.0f;
     const float spread = clampf (s.stereoSpread, 0.0f, 1.0f);
     const bool rootVoice = rootOn && s.dryKill;   // with the dry violin in the mix it is there already
@@ -199,26 +256,21 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
     {
         gain = gainTarget;
         dryLevel = dryTarget;
+        trimGain = trim;
         first = false;
     }
 
-    // Harmony freeze: from now on the last stretch of the voices loops (half of it a whole
-    // number of the main note's periods, so the two heads meet in phase).
-    if (s.freezeHarmony != frozen)
-    {
-        frozen = s.freezeHarmony;
-        if (frozen)
-        {
-            const double period = keyNote > 0.0f ? fs / (440.0 * std::exp2 (((double) keyNote - 69.0) / 12.0)) : 0.0;
-            double half = 0.5 * kLoopSec * fs;
-            if (period > 1.0)
-                half = std::max (1.0, std::round (half / period)) * period;
-            loopLen = std::min (2.0 * half, (double) holdMask - 4.0);
-            loopStart = holdPos - (int) std::ceil (loopLen) - 2;
-            loopPos = 0.0;
-        }
-    }
+    // Harmony freeze: the loop is taken once the voices have sounded a while (a freeze armed
+    // before the note, or a mode switch, must not loop silence), and anew only after the
+    // last loop has faded out. Released at once when the hold ends.
+    if (! freezeWanted)
+        frozen = false;
+    else if (! frozen && freezeMix <= 0.0f && (double) heard >= kFreezeLeadInSec * fs)
+        engageFreeze (levelDb);
+    // The loop keeps the level curve of its note; the gain and the trim act on it as on the voices.
+    const float loopTarget = gainDb <= -60.0f ? 0.0f : (float) std::pow (10.0, (double) (gainDb + frozenLevelDb) / 20.0);
     const float freezeStep = (float) (1.0 / (kFreezeFadeSec * fs));
+    const int heardMax = (int) (kFreezeLeadInSec * fs) + 1;
 
     const float attack = (float) (1.0 / (kAttackSec * fs));
     const float release = (float) (1.0 / (std::max (kMinReleaseSec, 0.001 * (double) clampf (s.releaseMs, 0.0f, 3000.0f)) * fs));
@@ -229,10 +281,10 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
     {
         const float raw = input[i];
         const float dry = std::isfinite (raw) ? raw : 0.0f;
-        float x = std::min (16.0f, std::max (-16.0f, dry * trim));
+        float x = std::min (16.0f, std::max (-16.0f, dry));
         if (std::abs (x) < 1.0e-20f)
             x = 0.0f;
-        if (std::abs (x) >= kClipLevel)
+        if (std::abs (x * trim) >= kClipLevel)
             clipHold = clipHoldSamples;
 
         const size_t w = (size_t) written;
@@ -242,18 +294,21 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
         written = (written + 1) & mask;
 
         gate = sounding ? std::min (1.0f, gate + attack) : std::max (0.0f, gate - release);
+        heard = sounding ? std::min (heardMax, heard + 1) : 0;
         gain += (gainTarget - gain) * smooth;
+        loopGain += (loopTarget - loopGain) * smooth;
+        trimGain += (trim - trimGain) * smooth;
         dryLevel += (dryTarget - dryLevel) * smooth;
 
         const float d = dry * dryLevel;
-        float outL = 0.0f, outR = 0.0f;   // the voices (and the root)
+        float outL = 0.0f, outR = 0.0f;   // the voices (and the root), before gain and trim
 
         rootLevel = rootVoice ? std::min (1.0f, rootLevel + fade) : std::max (0.0f, rootLevel - fade);
         rootL += (panL[kShifts] - rootL) * smooth;
         rootR += (panR[kShifts] - rootR) * smooth;
         if (rootLevel > 0.0f)
         {
-            const float y = x * rootLevel * gate * gain;
+            const float y = x * rootLevel * gate;
             outL += y * rootL;
             outR += y * rootR;
         }
@@ -294,22 +349,23 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
                 weight += g;
             }
             const float y = (float) voice.cut.process ((double) (sum / std::max (weight, 0.5f)))
-                          * voice.level * gate * gain;
+                          * voice.level * gate;
             outL += y * voice.gL;
             outR += y * voice.gR;
         }
 
-        // Freeze: the loop takes over (and gives back) over 60 ms; the live voices are not kept meanwhile.
+        // Freeze: the history records the live voices all the time; the loop takes over (and
+        // gives back) over 60 ms.
+        holdL[(size_t) holdPos] = outL;
+        holdR[(size_t) holdPos] = outR;
+        holdPos = (holdPos + 1) & holdMask;
+        const float liveGain = gain * trimGain;
+        outL *= liveGain;
+        outR *= liveGain;
         freezeMix = frozen ? std::min (1.0f, freezeMix + freezeStep) : std::max (0.0f, freezeMix - freezeStep);
-        if (! frozen)
-        {
-            holdL[(size_t) holdPos] = outL;
-            holdR[(size_t) holdPos] = outR;
-            holdPos = (holdPos + 1) & holdMask;
-        }
         if (freezeMix > 0.0f && loopLen > 2.0)
         {
-            float loopL = 0.0f, loopR = 0.0f;
+            float heldL = 0.0f, heldR = 0.0f;
             for (int h = 0; h < 2; ++h)
             {
                 double p = loopPos + 0.5 * loopLen * h;
@@ -317,19 +373,18 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
                     p -= loopLen;
                 const double sn = std::sin (kPi * p / loopLen);
                 const float g = (float) (sn * sn);
-                const double at = (double) loopStart + p;
-                const double base = std::floor (at);
-                const int i0 = (int) base;
-                const float frac = (float) (at - base);
-                const size_t a0 = (size_t) (i0 & holdMask), a1 = (size_t) ((i0 + 1) & holdMask);
-                loopL += g * (holdL[a0] + (holdL[a1] - holdL[a0]) * frac);
-                loopR += g * (holdR[a0] + (holdR[a1] - holdR[a0]) * frac);
+                const double base = std::floor (p);
+                const size_t a0 = (size_t) base, a1 = a0 + 1;
+                const float frac = (float) (p - base);
+                heldL += g * (loopL[a0] + (loopL[a1] - loopL[a0]) * frac);
+                heldR += g * (loopR[a0] + (loopR[a1] - loopR[a0]) * frac);
             }
             loopPos += 1.0;
             if (loopPos >= loopLen)
                 loopPos -= loopLen;
-            outL += (loopL - outL) * freezeMix;
-            outR += (loopR - outR) * freezeMix;
+            const float held = loopGain * trimGain;
+            outL += (heldL * held - outL) * freezeMix;
+            outR += (heldR * held - outR) * freezeMix;
         }
 
         // Soft limiter on the voices (as in the Harmonizer): the gain follows the stereo peak at
@@ -351,6 +406,8 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
 
         left[i] = d + (float) wl;
         right[i] = d + (float) wr;
+        if (std::max (std::abs (left[i]), std::abs (right[i])) >= kClipLevel)   // with the violin
+            clipHold = clipHoldSamples;
     }
     clipHold = std::max (0, clipHold - numSamples);
 }

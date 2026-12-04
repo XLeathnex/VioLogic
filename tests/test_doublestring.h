@@ -499,7 +499,7 @@ void octaveShifterLimiterFreeze()
     for (size_t pos = 0; pos < in.size(); pos += 64)
     {
         const double t = (double) pos / fs;
-        s.freezeHarmony = t >= 0.5;
+        shifter.setFrozen (t >= 0.5);   // 2.2: the Engine passes the stage's freeze
         if (t >= 1.0)
             shifter.setState (4u, false, false, 57.0f);
         shifter.process (in.data() + pos, left.data() + pos, right.data() + pos, 64, s);

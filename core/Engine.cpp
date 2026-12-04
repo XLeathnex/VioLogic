@@ -265,6 +265,7 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
                                   stage.isSounding() && (tracker.isActive() || currentMeter.levelDb >= settings.gateOffDb),
                                   tracker.isActive() ? tracker.trackedPitch() : (float) std::max (stage.note(), 0),
                                   doubles.pitch2());
+                octaves.setFrozen (stage.harmonyFrozen());   // 2.2: the stage's freeze (R7), as the MIDI harmony
                 harmonizerSec += std::chrono::duration<double> (std::chrono::steady_clock::now() - started).count();
             }
             else if (audio)
