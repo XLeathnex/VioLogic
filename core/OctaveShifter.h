@@ -10,9 +10,11 @@
 //
 // As in the Harmonizer, the voices (and the violin as their root) go through a
 // soft limiter that leaves everything below -3 dBFS untouched, and full scale
-// lights the clip LED for 300 ms. Harmony freeze loops the last stretch of the
-// voices (a whole number of the main note's periods, two heads under
-// crossfades) and fades between it and the live voices over 60 ms.
+// (the trimmed input, the voices or the output) lights the clip LED for 300 ms.
+// Harmony freeze (setFrozen) loops the last stretch of the voices: taken once
+// they have sounded a while, its two heads apart by the whole number of the
+// voices' periods at which the stretch repeats best, faded in and out over
+// 60 ms; level and trim still act on it.
 // Not done (beta): no formant correction - an octave by resampling moves the
 // body resonances with the pitch (Settings::formantCurve is not used here).
 //
@@ -48,12 +50,16 @@ public:
         where that can be found, or a partial of one note would cancel at the fades. */
     void setState (unsigned shiftMask, bool root, bool sounding, float keyNote, float secondNote = 0.0f) noexcept;
 
+    /** Hold the harmony (the stage's freeze, not Settings::freezeHarmony). The loop is taken
+        once the voices have sounded for 0.25 s without a break; until then they stay live. */
+    void setFrozen (bool hold) noexcept { freezeWanted = hold; }
+
     /** `left`/`right` receive the output (they must not overlap the input).
         Uses harmonyTrimDb, harmonyGainDb, harmonyLevelCurve, hiCutCurve,
         stereoSpread, dryKill and releaseMs. */
     void process (const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept;
 
-    /** The trimmed input or the voices reached full scale within the last ~300 ms (clip LED). */
+    /** The trimmed input, the voices or the output reached full scale within the last ~300 ms (clip LED). */
     bool clipping() const noexcept { return clipHold > 0; }
 
 private:
@@ -69,6 +75,7 @@ private:
 
     float read (const std::vector<float>& line, double delay) const noexcept;
     double grainLength (int shift) const noexcept;
+    void engageFreeze (float levelDb) noexcept;
 
     double fs = 48000.0;
     std::vector<float> lines[3];       // the input as it is, below fs/4 (for an octave up), below fs/8 (two up)
@@ -78,19 +85,21 @@ private:
     unsigned shifts = 0;
     bool   rootOn = false, sounding = false;
     float  keyNote = 0.0f, keyNote2 = 0.0f;
-    float  gate = 0.0f, rootLevel = 0.0f, rootL = 0.0f, rootR = 0.0f, gain = 0.0f, dryLevel = 0.0f;
+    float  gate = 0.0f, rootLevel = 0.0f, rootL = 0.0f, rootR = 0.0f, gain = 0.0f, dryLevel = 0.0f, trimGain = 0.0f;
     bool   first = true;
 
     // soft limiter and clip LED (as in the Harmonizer)
     double limEnv = 0.0, limRelease = 0.0;
     int    clipHold = 0, clipHoldSamples = 13230;
 
-    // harmony freeze: the voices' recent output, looped while frozen
-    std::vector<float> holdL, holdR;
-    int    holdMask = 0, holdPos = 0, loopStart = 0;
+    // harmony freeze: the live voices' recent history (before gain and trim, always recorded)
+    // and the stretch of it looped while frozen
+    std::vector<float> holdL, holdR, loopL, loopR;
+    int    holdMask = 0, holdPos = 0, heard = 0;   // heard: samples sounding without a break
     double loopLen = 0.0, loopPos = 0.0;
-    bool   frozen = false;
+    bool   freezeWanted = false, frozen = false;
     float  freezeMix = 0.0f;           // 0 live voices, 1 the loop
+    float  frozenLevelDb = 0.0f, loopGain = 0.0f;   // the level curve at the frozen note, the loop's gain
 };
 
 } // namespace vm

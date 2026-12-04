@@ -91,7 +91,8 @@ public:
 
     /** The settings the main path runs with in double-string mode: only the
         octave voices of the voicing, counted in semitones from the fixed key
-        (chord modes locked), jump guard off. */
+        (chord modes locked), jump guard and glissando lock off (the audio
+        octaves follow the signal, so the MIDI octaves must not hold). */
     static Settings restrict (const Settings& s) noexcept;
 
     /** The octave voices for the OctaveShifter: bit i for OctaveShifter::kShiftSemis[i] (-24, -12, +12, +24). */

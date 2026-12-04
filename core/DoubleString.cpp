@@ -46,6 +46,7 @@ Settings DoubleString::restrict (const Settings& s) noexcept
     e.harmonyMode   = HarmonyMode::Chromatic;
     e.harmonySource = HarmonySource::FixedKey;
     e.jumpGuard     = false;
+    e.glissLock     = false;   // 2.2: the OctaveShifter cannot hold a note, so neither does the MIDI harmony
     return e;
 }
 
