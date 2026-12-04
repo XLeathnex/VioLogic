@@ -51,6 +51,10 @@ struct AppSettings
     int  harmonizerOutputPair = 0;    ///< output channel pair: 0 = Out 1/2, 1 = Out 3/4 ... 0 .. 31
     bool harmonizerOutputStored = false;   ///< the file had the output keys, or the app has decided them since (after the
                                            ///< first start of 2.1, MainComponent); save() writes them only then
+
+    // --- 2.2: MIDI status feedback (MidiRemote)
+    juce::String midiFeedbackOutput;  ///< where the switch states go: empty = off, "VioLogic Status" = own virtual port, else an output by name
+    bool midiFeedbackProgram = false; ///< a preset change also goes out as a program change
 };
 
 class SettingsStore

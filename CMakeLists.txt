@@ -27,7 +27,8 @@ add_library(violinmidi_core STATIC
     core/CalibrationAnalysis.cpp
     core/CalibrationSound.cpp
     core/CalibrationText.cpp
-    core/CalibrationReport.cpp)
+    core/CalibrationReport.cpp
+    core/StatusFeedback.cpp)
 target_include_directories(violinmidi_core PUBLIC core)
 
 if(MSVC)

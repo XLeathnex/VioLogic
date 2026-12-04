@@ -28,6 +28,26 @@ namespace
         return (int) juce::jlimit ((double) low, (double) high, (double) v);
     }
 
+    // 2.2: about 30 looks a second: a pedal's LED follows at once, and 50 or so bound
+    // parameters cost nothing at this rate.
+    constexpr int kFeedbackHz = 30;
+
+    double nowMs() { return juce::Time::getMillisecondCounterHiRes(); }
+
+    juce::String describe (const vm::feedback::Message& m)
+    {
+        const int status = m.data[0] & 0xf0;
+        const auto channel = ", Kanal " + juce::String ((m.data[0] & 0x0f) + 1);
+
+        if (status == 0xc0)
+            return "Program Change " + juce::String ((int) m.data[1]) + channel;
+        if (status == 0x90)
+            return "Note " + juce::String ((int) m.data[1]) + " an" + channel + ", Anschlag " + juce::String ((int) m.data[2]);
+        if (status == 0x80)
+            return "Note " + juce::String ((int) m.data[1]) + " aus" + channel;
+        return "CC " + juce::String ((int) m.data[1]) + channel + ", Wert " + juce::String ((int) m.data[2]);
+    }
+
     MidiRemote::Binding sanitised (MidiRemote::Binding b)
     {
         using Type = MidiRemote::Binding::Type;
@@ -42,6 +62,7 @@ namespace
 MidiRemote::MidiRemote()
 {
     bindings.resize (params::all().size());
+    heardChannel.assign (bindings.size(), 1);   // 2.2
 
     // Called on the message thread. The pedal may be plugged in after start or
     // unplugged mid-gig; the wanted name stays, so it reopens when it returns.
@@ -57,7 +78,19 @@ MidiRemote::MidiRemote()
                 closeInput (input);
         }
 
+        // 2.2: the same for the feedback's output (our own virtual port stays)
+        if (output != nullptr && ! outputIsVirtual)
+        {
+            const auto id = output->getIdentifier();
+            const auto devices = juce::MidiOutput::getAvailableDevices();
+            const bool present = std::any_of (devices.begin(), devices.end(),
+                                              [&id] (const juce::MidiDeviceInfo& d) { return d.identifier == id; });
+            if (! present)
+                closeOutput();
+        }
+
         tryOpen();
+        tryOpenOutput();
         sendChangeMessage();
     });
 }
@@ -65,6 +98,8 @@ MidiRemote::MidiRemote()
 MidiRemote::~MidiRemote()
 {
     deviceListConnection.reset();
+    stopTimer();
+    closeOutput();
     closeInput (input);   // no more MIDI callbacks after this
     cancelPendingUpdate();
 }
@@ -88,10 +123,16 @@ juce::StringArray MidiRemote::availableInputs() const
     juce::StringArray names;
 
     for (const auto& device : juce::MidiInput::getAvailableDevices())
-        if (device.name != excluded)
+        if (! isOwnPort (device.name))
             names.addIfNotAlreadyThere (device.name);
 
     return names;
+}
+
+bool MidiRemote::isOwnPort (const juce::String& name) const
+{
+    // Our note output and (2.2) our status output: either fed back into us would be a loop.
+    return name == excluded || name == statusPortName();
 }
 
 void MidiRemote::setInput (const juce::String& name)
@@ -108,7 +149,7 @@ void MidiRemote::setInput (const juce::String& name)
 void MidiRemote::tryOpen()
 {
     // Our own output fed back into us would be an endless loop.
-    if (wantedInput.isEmpty() || wantedInput == excluded)
+    if (wantedInput.isEmpty() || isOwnPort (wantedInput))
         return;
 
     if (input != nullptr)
@@ -300,13 +341,28 @@ void MidiRemote::handleAsyncUpdate()
         const bool isNote = (m.status & 0xf0) == 0x90;
         const int channel = (m.status & 0x0f) + 1;
 
+        // 2.2: our own feedback coming straight back (one port for both ways, a host's MIDI
+        // thru) is neither a command nor something to learn.
+        {
+            vm::feedback::Message incoming;
+            incoming.size = isProgram ? 2 : 3;
+            incoming.data[0] = m.status;
+            incoming.data[1] = m.number;
+            incoming.data[2] = isProgram ? (uint8_t) 0 : m.value;
+            if (echo.isEcho (incoming, nowMs()))
+                continue;
+        }
+
         if (isProgram)
         {
             lastText = "Program Change " + juce::String ((int) m.number) + ", Kanal " + juce::String (channel);
 
             // Never learned, never a binding: it only switches presets.
             if (programChan >= 0 && (programChan == 0 || programChan == channel) && onProgramChange)
+            {
+                diff.programReceived ((int) m.number);   // 2.2: the host knows; not sent back
                 onProgramChange ((int) m.number);
+            }
 
             continue;
         }
@@ -334,7 +390,156 @@ void MidiRemote::handleAsyncUpdate()
         {
             const auto& b = bindings[i];
             if (b.type == type && b.number == m.number && (b.channel == 0 || b.channel == channel) && onParam)
+            {
+                heardChannel[i] = channel;   // 2.2: the feedback of a binding on every channel goes here
                 onParam ((int) i, isNote, m.value);
+            }
         }
     }
+}
+
+//==============================================================================
+// 2.2: status feedback
+juce::String MidiRemote::statusPortName()
+{
+    return "VioLogic Status";
+}
+
+juce::StringArray MidiRemote::availableOutputs() const
+{
+    juce::StringArray names;
+
+    for (const auto& device : juce::MidiOutput::getAvailableDevices())
+        if (device.name != statusPortName())
+            names.addIfNotAlreadyThere (device.name);
+
+    return names;
+}
+
+void MidiRemote::setFeedbackOutput (const juce::String& name)
+{
+    wantedOutput = name;
+
+    if (output != nullptr)
+    {
+        const bool wantVirtual = name == statusPortName();
+        if (name.isEmpty() || wantVirtual != outputIsVirtual || (! wantVirtual && output->getName() != name))
+            closeOutput();
+    }
+
+    tryOpenOutput();
+    sendChangeMessage();
+}
+
+void MidiRemote::closeOutput()
+{
+    stopTimer();
+    output.reset();
+    outputIsVirtual = false;
+    echo.clear();
+}
+
+void MidiRemote::tryOpenOutput()
+{
+    if (wantedOutput.isEmpty() || output != nullptr)
+        return;
+
+    if (wantedOutput == statusPortName())
+    {
+        // A virtual source, like the note output: MainStage lists it as an input. Not on Windows.
+        output = juce::MidiOutput::createNewDevice (statusPortName());
+        outputIsVirtual = output != nullptr;
+    }
+    else
+    {
+        // Matched by name: identifiers differ between machines and reboots.
+        for (const auto& device : juce::MidiOutput::getAvailableDevices())
+        {
+            if (device.name != wantedOutput)
+                continue;
+
+            output = juce::MidiOutput::openDevice (device.identifier);
+            if (output != nullptr)
+                break;
+        }
+    }
+
+    if (output == nullptr)
+        return;
+
+    // Whoever listens now gets every state at once.
+    diff.requestDump();
+    startTimerHz (kFeedbackHz);
+}
+
+void MidiRemote::setFeedbackProgram (bool on)
+{
+    if (programOut == on)
+        return;
+
+    programOut = on;
+    sendChangeMessage();
+}
+
+void MidiRemote::sendStatusNow()
+{
+    diff.requestDump (true);
+    if (output != nullptr)
+        timerCallback();   // at once, not at the next look
+}
+
+void MidiRemote::presetLoaded()
+{
+    diff.requestDump();
+}
+
+void MidiRemote::timerCallback()
+{
+    if (output == nullptr || ! stateOf)
+        return;
+
+    using namespace vm::feedback;
+    const auto& all = params::all();
+    slots.resize (bindings.size());
+
+    for (size_t i = 0; i < bindings.size() && i < all.size(); ++i)
+    {
+        const auto& b = bindings[i];
+        auto& slot = slots[i];
+        slot = Slot();
+
+        if (b.type == Binding::Type::Off)
+            continue;
+
+        slot.type = b.type == Binding::Type::Note ? Type::Note : Type::Controller;
+        slot.channel = b.channel > 0 ? b.channel : heardChannel[i];
+        slot.number = b.number;
+
+        const auto state = stateOf ((int) i);
+        if (! state.has_value())
+            continue;
+
+        const auto& p = all[i];
+        const auto kind = p.kind == Param::Kind::Choice ? Kind::Choice
+                        : p.kind == Param::Kind::Range  ? Kind::Range
+                                                        : Kind::Toggle;   // an action with a state (on / off) too
+        slot.value = midiValue (kind, *state, p.low, p.high);
+    }
+
+    const int preset = activePreset ? activePreset() : 0;
+    const int program = preset >= 1 && preset <= 128 ? preset - 1 : -1;
+    const int programChannel = programChan >= 1 ? programChan : 1;
+
+    diff.collect (slots, program, programOut, programChannel, outgoing);
+
+    if (outgoing.empty())
+        return;
+
+    const double now = nowMs();
+    for (const auto& m : outgoing)
+    {
+        output->sendMessageNow (juce::MidiMessage (m.data, m.size));
+        echo.sent (m, now);
+    }
+    sentText = describe (outgoing.back());
 }

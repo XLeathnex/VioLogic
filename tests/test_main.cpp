@@ -13,6 +13,7 @@
 #include "../core/Scale.h"
 #include "../core/SettingsText.h"
 #include "../core/SpscRing.h"
+#include "../core/StatusFeedback.h"   // 2.2
 #include "CameraBow.h"
 #include "CameraLogic.h"
 #include "CameraMarker.h"
@@ -121,6 +122,7 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_bow.h"
 #include "test_bowcue.h"
 #include "test_ui.h"
+#include "test_feedback.h"   // 2.2
 
 //==============================================================================
 // Single bowed notes over the whole range of a 7-string violin.
@@ -1259,6 +1261,12 @@ const TestCase kTests[] = {
     { "zoom steps", zoomSteps },
     { "loudness window", loudnessWindow },
     { "output routing", outputRouting },
+    // 2.2: MIDI status feedback
+    { "feedback: values", feedbackValues },
+    { "feedback: messages", feedbackMessages },
+    { "feedback: only changes", feedbackOnlyChanges },
+    { "feedback: dump on preset load", feedbackDumpOnPresetLoad },
+    { "feedback: echo guard", feedbackEchoGuard },
 };
 
 } // namespace

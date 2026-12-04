@@ -188,6 +188,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
         settings.engine = next;
         presetImage = image (next);
         applySettingsToControls();
+        remote.presetLoaded();   // 2.2: every bound state goes out again
     };
     presetBar->onSlotChanged = [this] (int slot)
     {
@@ -683,6 +684,11 @@ MainComponent::MainComponent (const Options& o) : options (o)
         if (! calibrating)   // the presets are locked while the calibration runs (2.1)
             presetBar->loadSlot (program + 1);
     };
+    // 2.2: status feedback (the output is opened with the other ports in initialiseAudio).
+    // Before addChangeListener, so nothing is saved back before the ports are set.
+    remote.stateOf = [this] (int index) { return feedbackState (index); };
+    remote.activePreset = [this] { return settings.presetSlot; };
+    remote.setFeedbackProgram (settings.midiFeedbackProgram);
     remote.addChangeListener (this);
 
     updates.onRestart = [] { juce::JUCEApplication::getInstance()->systemRequestedQuit(); };
@@ -740,6 +746,7 @@ void MainComponent::initialiseAudio()
     // --- MIDI out, MIDI in and audio in
     midiPortOk = host.openMidiPort (settings.midiPortName);
     remote.setInput (settings.midiInputName);
+    remote.setFeedbackOutput (settings.midiFeedbackOutput);   // 2.2
 
     // 2.1: the chord keyboard (Externe Chords), never our own output
     chordInput.setExcludedName (settings.midiPortName);
@@ -813,6 +820,8 @@ MainComponent::~MainComponent()
 
     remote.onParam = nullptr;
     remote.onProgramChange = nullptr;
+    remote.stateOf = nullptr;        // 2.2
+    remote.activePreset = nullptr;
     remote.removeChangeListener (this);
     chordInput.removeChangeListener (this);
     chordInput.learnNextKey (nullptr);
@@ -1196,6 +1205,28 @@ void MainComponent::remoteControl (int paramIndex, bool isNote, int value)
         stepProfile (-1);
     else if (param.id == "panic")
         allNotesOff();
+}
+
+// 2.2: the state the MIDI status feedback sends for a bound parameter: its value, whatever
+// set it (a click, the camera, MIDI, a preset). Actions that switch something on and off
+// report that state; one-off actions (all notes off, next preset ...) have none.
+std::optional<double> MainComponent::feedbackState (int paramIndex) const
+{
+    const auto& list = params::all();
+    if (! juce::isPositiveAndBelow (paramIndex, (int) list.size()))
+        return std::nullopt;
+
+    const auto& param = list[(size_t) paramIndex];
+    if (param.kind != Param::Kind::Trigger)
+        return param.get (settings);
+
+    if (param.id == "gestureNod")
+        return cameraSettings.nodAction != CameraSettings::actionNone ? 1.0 : 0.0;
+    if (param.id == "gestureShake")
+        return cameraSettings.shakeAction != CameraSettings::actionNone ? 1.0 : 0.0;
+    // "performanceView": its on/off state is reported here by the performance view (2.2)
+
+    return std::nullopt;
 }
 
 bool MainComponent::keyPressed (const juce::KeyPress& key)
@@ -2911,6 +2942,8 @@ void MainComponent::changeListenerCallback (juce::ChangeBroadcaster* source)
         settings.midiInputName = remote.inputName();
         settings.midiMapJson = remote.toJson();
         settings.midiProgramChannel = remote.programChannel();
+        settings.midiFeedbackOutput = remote.feedbackOutputName();   // 2.2
+        settings.midiFeedbackProgram = remote.feedbackProgram();
         saveSettings();
     }
     else

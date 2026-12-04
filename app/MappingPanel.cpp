@@ -2,6 +2,7 @@
 
 #include "Brand.h"
 #include "Params.h"
+#include "Theme.h"
 
 namespace
 {
@@ -213,6 +214,77 @@ MappingPanel::MappingPanel (MidiRemote& midiRemote)
     programBox.onChange = [this] { remote.setProgramChannel (programBox.getSelectedId() - 2); };
     addAndMakeVisible (programBox);
 
+    // --- 2.2: status feedback
+    const auto outputTip = text ("Wohin VioLogic die Stellung seiner Schalter und Regler meldet: auf demselben Controller oder "
+                                 "derselben Note wie unten zugewiesen, bei jeder \xc3\x84" "nderung, ob per Klick, Kamera-Geste, MIDI "
+                                 "oder Preset. So bleiben MainStage oder die LEDs eines Controllers auf dem gleichen Stand. "
+                                 "\xe2\x80\x9e" "VioLogic Status\xe2\x80\x9c ist ein eigener Port, den andere Programme als Eingang sehen.");
+
+    outputLabel.setText (text ("R\xc3\xbc" "ckmeldung an"), juce::dontSendNotification);
+    outputLabel.setFont (brand::font (13.0f));
+    outputLabel.setColour (juce::Label::textColourId, kDim);
+    outputLabel.setBorderSize ({ 1, 0, 1, 0 });
+    outputLabel.setJustificationType (juce::Justification::centredLeft);
+    outputLabel.setTooltip (outputTip);
+    addAndMakeVisible (outputLabel);
+
+    outputBox.onChange = [this]
+    {
+        const int index = outputBox.getSelectedId() - 1;
+        if (juce::isPositiveAndBelow (index, outputNames.size()) && outputNames[index] != remote.feedbackOutputName())
+            remote.setFeedbackOutput (outputNames[index]);
+    };
+    outputBox.setTooltip (outputTip);
+    addAndMakeVisible (outputBox);
+
+    sentLabel.setFont (brand::font (13.0f));
+    sentLabel.setColour (juce::Label::textColourId, kDim);
+    sentLabel.setBorderSize ({ 1, 0, 1, 0 });
+    sentLabel.setJustificationType (juce::Justification::centredLeft);
+    sentLabel.setMinimumHorizontalScale (0.8f);
+    sentLabel.setTooltip (text ("Die zuletzt gesendete Nachricht: zum Pr\xc3\xbc" "fen, ob die R\xc3\xbc" "ckmeldung hinausgeht. "
+                                "Kommt sie sofort wieder herein (ein Port f\xc3\xbcr beide Richtungen), wird sie nicht als Befehl genommen."));
+    addAndMakeVisible (sentLabel);
+
+    const auto programOutTip = text ("An: Ein Preset-Wechsel geht auch als Program Change hinaus (Preset 001 = Program 0), auf dem Kanal "
+                                     "von \xe2\x80\x9e" "Presets per Program Change\xe2\x80\x9c, sonst auf Kanal 1. Ein Wechsel, der selbst "
+                                     "per Program Change kam, wird nicht zur\xc3\xbc" "ckgeschickt.");
+
+    programOutLabel.setText ("Program Change senden", juce::dontSendNotification);
+    programOutLabel.setFont (brand::font (13.0f));
+    programOutLabel.setColour (juce::Label::textColourId, kDim);
+    programOutLabel.setBorderSize ({ 1, 0, 1, 0 });
+    programOutLabel.setJustificationType (juce::Justification::centredLeft);
+    programOutLabel.setMinimumHorizontalScale (0.8f);
+    programOutLabel.setTooltip (programOutTip);
+    addAndMakeVisible (programOutLabel);
+
+    for (auto* b : { &programOutOff, &programOutOn })
+    {
+        b->setClickingTogglesState (true);
+        b->setRadioGroupId (1);
+        b->setWantsKeyboardFocus (false);
+        b->setTooltip (programOutTip);
+        b->onClick = [this] { remote.setFeedbackProgram (programOutOn.getToggleState()); };
+        programOutRow.add (*b);
+    }
+    programOutOff.setConnectedEdges (juce::Button::ConnectedOnRight);
+    programOutOn.setConnectedEdges (juce::Button::ConnectedOnLeft);
+    setSwitchStyle (programOutRow, SwitchStyle::status);   // AN emerald, AUS crimson, like every switch
+    addAndMakeVisible (programOutRow);
+
+    sendNowButton.setButtonText ("Status jetzt senden");
+    sendNowButton.setWantsKeyboardFocus (false);
+    sendNowButton.setTooltip (text ("Sendet sofort die Stellung aller zugewiesenen Schalter und Regler, dazu das Preset als "
+                                    "Program Change, wenn das an ist. F\xc3\xbcr einen Host oder Controller, der erst nach "
+                                    "VioLogic gestartet wurde."));
+    sendNowButton.onClick = [this]
+    {
+        remote.sendStatusNow();
+        refreshFeedback();
+    };
+    addAndMakeVisible (sendNowButton);
+
     const auto& all = params::all();
     for (size_t i = 0; i < all.size(); ++i)
     {
@@ -228,6 +300,8 @@ MappingPanel::MappingPanel (MidiRemote& midiRemote)
     rebuildInputList();
     refreshProgramBox();
     refreshLastMessage();
+    rebuildOutputList();   // 2.2
+    refreshFeedback();
     startTimerHz (5);
 }
 
@@ -244,11 +318,14 @@ void MappingPanel::changeListenerCallback (juce::ChangeBroadcaster*)
     rebuildInputList();
     refreshProgramBox();
     refreshRows();
+    rebuildOutputList();   // 2.2
+    refreshFeedback();
 }
 
 void MappingPanel::timerCallback()
 {
     refreshLastMessage();
+    refreshFeedback();   // 2.2
 }
 
 //==============================================================================
@@ -296,6 +373,73 @@ void MappingPanel::refreshProgramBox()
     programBox.setSelectedId (remote.programChannel() + 2, juce::dontSendNotification);
 }
 
+//==============================================================================
+// 2.2: status feedback
+void MappingPanel::rebuildOutputList()
+{
+    const auto ports = remote.availableOutputs();
+    const auto wanted = remote.feedbackOutputName();
+    const auto own = MidiRemote::statusPortName();
+
+    // Like the input: an unplugged port stays chosen until it is back.
+    const bool missing = wanted.isNotEmpty() && wanted != own && ! ports.contains (wanted);
+
+    juce::StringArray names;
+    names.add (juce::String());
+    names.add (own);
+    names.addArray (ports);
+    if (missing)
+        names.add (wanted);
+
+    // Only refill when the list really changed: clearing closes an open popup.
+    if (names != outputNames || missing != outputListedMissing)
+    {
+        outputNames = names;
+        outputListedMissing = missing;
+
+        outputBox.clear (juce::dontSendNotification);
+        outputBox.addItem ("Aus", 1);
+        outputBox.addItem (own + " (eigener Port)", 2);
+
+        for (int i = 2; i < names.size(); ++i)
+        {
+            const bool notConnected = missing && i == names.size() - 1;
+            outputBox.addItem (notConnected ? names[i] + " (nicht verbunden)" : names[i], i + 1);
+        }
+    }
+
+    outputBox.setSelectedId (juce::jmax (0, outputNames.indexOf (wanted)) + 1, juce::dontSendNotification);
+}
+
+void MappingPanel::refreshFeedback()
+{
+    const auto wanted = remote.feedbackOutputName();
+    const bool open = remote.isFeedbackOpen();
+
+    programOutOn.setToggleState (remote.feedbackProgram(), juce::dontSendNotification);
+    programOutOff.setToggleState (! remote.feedbackProgram(), juce::dontSendNotification);
+
+    // The switch is kept while the feedback is off; it only has no effect then.
+    programOutRow.setEnabled (wanted.isNotEmpty());
+    programOutLabel.setEnabled (wanted.isNotEmpty());
+    sendNowButton.setEnabled (open);
+
+    juce::String shown;
+    if (wanted.isEmpty())
+        shown = text ("Keine R\xc3\xbc" "ckmeldung.");
+    else if (! open && wanted == MidiRemote::statusPortName())
+        shown = text ("Der eigene Port lie\xc3\x9f sich nicht anlegen.");
+    else if (! open)
+        shown = text ("Nicht verbunden: wird ge\xc3\xb6" "ffnet, sobald der Port da ist.");
+    else if (remote.lastSentText().isEmpty())
+        shown = "Noch nichts gesendet.";
+    else
+        shown = "Zuletzt gesendet: " + remote.lastSentText();
+
+    if (sentLabel.getText() != shown)
+        sentLabel.setText (shown, juce::dontSendNotification);
+}
+
 void MappingPanel::refreshLastMessage()
 {
     const auto last = remote.lastMessageText();
@@ -313,6 +457,7 @@ void MappingPanel::paint (juce::Graphics& g)
 
     g.setColour (brand::colour::hairline);
     g.fillRect (kMargin, separatorY, getWidth() - 2 * kMargin, 1);
+    g.fillRect (kMargin, feedbackSeparatorY, getWidth() - 2 * kMargin, 1);   // 2.2
 
     const auto c = columnsFor (headerArea);
     g.setColour (kDim);
@@ -343,6 +488,27 @@ void MappingPanel::resized()
     const auto programColumns = columnsFor (programRow);
     programLabel.setBounds (programColumns.name);
     programBox.setBounds (programRow.withLeft (programColumns.type.getX()));
+    area.removeFromTop (12);
+
+    // 2.2: the feedback, in the same columns: its port, the last message sent, then the
+    // program change switch under the type column and the button over the rest
+    feedbackSeparatorY = area.getY();
+    area.removeFromTop (1 + 12);
+
+    auto outputRow = area.removeFromTop (kRowHeight);
+    const auto outputColumns = columnsFor (outputRow);
+    outputLabel.setBounds (outputColumns.name);
+    outputBox.setBounds (outputRow.withLeft (outputColumns.type.getX()));
+
+    area.removeFromTop (6);
+    sentLabel.setBounds (area.removeFromTop (20));
+    area.removeFromTop (12);
+
+    auto programOutLine = area.removeFromTop (kRowHeight);
+    const auto programOutColumns = columnsFor (programOutLine);
+    programOutLabel.setBounds (programOutColumns.name);
+    programOutRow.setBounds (programOutColumns.type);
+    sendNowButton.setBounds (programOutLine.withLeft (programOutColumns.channel.getX()));
     area.removeFromTop (12);
 
     separatorY = area.getY();

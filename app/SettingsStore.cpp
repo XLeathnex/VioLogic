@@ -40,6 +40,9 @@ namespace key
     constexpr const char* displayZoomY  = "displayZoomY";
     constexpr const char* harmonizerOutputDevice = "harmonizerOutputDevice";
     constexpr const char* harmonizerOutputPair   = "harmonizerOutputPair";
+    // added in 2.2
+    constexpr const char* midiFeedbackOutput  = "midiFeedbackOutput";
+    constexpr const char* midiFeedbackProgram = "midiFeedbackProgram";
 }
 
 SettingsStore::SettingsStore (juce::PropertiesFile& file) : props (file)
@@ -117,6 +120,10 @@ AppSettings SettingsStore::load()
     s.harmonizerOutputStored = props.containsKey (key::harmonizerOutputDevice);
     s.harmonizerOutputDevice = props.getValue (key::harmonizerOutputDevice);
     s.harmonizerOutputPair = juce::jlimit (0, 31, props.getIntValue (key::harmonizerOutputPair, 0));
+
+    // 2.2: missing in older files: off, as before
+    s.midiFeedbackOutput = props.getValue (key::midiFeedbackOutput);
+    s.midiFeedbackProgram = props.getBoolValue (key::midiFeedbackProgram, false);
     return s;
 }
 
@@ -159,6 +166,10 @@ void SettingsStore::save (const AppSettings& s)
         props.setValue (key::harmonizerOutputDevice, s.harmonizerOutputDevice);
         props.setValue (key::harmonizerOutputPair, juce::jlimit (0, 31, s.harmonizerOutputPair));
     }
+
+    // 2.2
+    props.setValue (key::midiFeedbackOutput, s.midiFeedbackOutput);
+    props.setValue (key::midiFeedbackProgram, s.midiFeedbackProgram);
 }
 
 std::unique_ptr<juce::XmlElement> SettingsStore::audioState() const

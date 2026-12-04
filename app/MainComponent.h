@@ -230,6 +230,7 @@ private:
     void initialiseAudio();     // audio in, MIDI ports, update check: after the window (and the start animation) is up
     void setMode (int index);
     void remoteControl (int paramIndex, bool isNote, int value);
+    std::optional<double> feedbackState (int paramIndex) const;   // 2.2: what the MIDI status feedback sends (MidiRemote::stateOf)
     void allNotesOff();
     void showSettings();
     void showVoicingPanel();
