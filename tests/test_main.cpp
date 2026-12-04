@@ -110,6 +110,8 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_camera.h"
 #include "test_tracker2.h"
 #include "test_tracker3.h"
+// 2.2: detection fixes in the tracker (area A)
+#include "test_detect22.h"
 #include "test_harmonizer.h"
 #include "test_v2.h"
 #include "test_settings21.h"
@@ -1182,6 +1184,13 @@ const TestCase kTests[] = {
     { "dynamics smoothing", trackerDynamicsSmoothing },
     { "bridging", trackerBridging },
     { "jump guard", trackerJumpGuard },
+    // 2.2: detection fixes in the tracker (area A)
+    { "2.2 detection: transition timeout", detectTransitionTimeout },
+    { "2.2 detection: quantized clarity", detectQuantizedClarity },
+    { "2.2 detection: re-bow out of a slow fall", detectReBowRise },
+    { "2.2 detection: onset octave", detectOnsetOctave },
+    { "2.2 detection: jump held, double-string", detectJumpHeldDoubleString },
+    { "2.2 detection: sliding", detectSliding },
     { "playing aids audio", playingAidsAudio },
     { "harmonizer pitch", harmonizerPitch },
     { "harmonizer body", harmonizerBody },

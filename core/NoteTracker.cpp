@@ -24,6 +24,13 @@ namespace
     constexpr float kTransitionMaxPeriods = 3.5f;
     constexpr float kNewNoteInterval  = 0.60f;   // a settled step this large is a new note
     constexpr float kOctaveTolerance  = 0.40f;
+    // 2.2 (D1): at the timeout a transition is only ended by an estimate of
+    // onset clarity; after this many timeouts it is ended anyway.
+    constexpr int   kForcedTimeouts   = 4;
+    // 2.2 (D4): a young note's octave correction to a clearly clearer estimate.
+    constexpr double kOnsetFixSec     = 0.040;
+    constexpr float kOnsetFixClarity  = 0.98f;
+    constexpr float kOnsetFixMargin   = 0.01f;   // above the clarity the note started with
 
     // --- playing aids
     // The slur hold: a slur down to the lowest string leaves the detector
@@ -37,6 +44,10 @@ namespace
 
     // --- bend modes
     constexpr float kQuantizeHysteresis = 0.15f; // semitones past the half-way point
+    // 2.2 (D2): a quantized change of semitone waits up to this long for a clear hop
+    // (a bow change dips the clarity, a finger change passes the half-way pitch).
+    constexpr float kQuantizeClarity    = 0.80f;
+    constexpr double kQuantizeWaitSec   = 0.040;
     constexpr float kVibratoDeadband    = 0.40f; // vibrato up to +-40 cents is removed
     constexpr double kVibratoWindowMaxSec = 0.36; // at vibratoSmoothing = 1; the default 0.5 gives 180 ms
 
@@ -58,6 +69,17 @@ namespace
     constexpr float kMaxCueDipDb      = 8.0f;
     constexpr double kCueGraceSec     = 0.060;   // the cue counts this long after it was last seen (B2)
     constexpr float kSameNoteInterval = 0.7f;
+    // 2.2 (D3): a new bow stroke out of a slow fall. kDipDb below the note's own
+    // peak arms it; a rise of kRiseDb out of the lowest point within this time,
+    // back within kReBowFloorDb of the peak and at the same pitch, is the stroke.
+    constexpr double kReBowRiseSec    = 0.040;
+    constexpr float kReBowFloorDb     = 18.0f;
+    constexpr float kReBowPitchTolerance = 0.5f;
+    // 2.2: sliding(): the vibrato-free pitch (one-pole and dead band) this far
+    // from where the last attack or step put it; back within the lower value ends it.
+    constexpr double kGlideSmoothingSec = 0.060;
+    constexpr float kGlideOnSemis     = 0.5f;
+    constexpr float kGlideOffSemis    = 0.25f;
     // An estimate one or more octaves below the sounding note is not believed
     // while the signal is still this periodic at the note's own period.
     constexpr float kSubharmonicHintClarity = 0.5f;
@@ -196,6 +218,10 @@ void NoteTracker::prepare (double hopsPerSecond)
     levelAgoHops      = std::min (kLevelHistory - 2, hopsFor (0.015, hopRate, 1));
     deferMaxHops      = hopsFor (0.045, hopRate, 2);
     cueGraceHops      = hopsFor (kCueGraceSec, hopRate, 1);
+    onsetFixHops      = hopsFor (kOnsetFixSec, hopRate, 2);
+    quantWaitMaxHops  = hopsFor (kQuantizeWaitSec, hopRate, 1);
+    riseWindowHops    = hopsFor (kReBowRiseSec, hopRate, 2);
+    glideCoeff        = (float) (1.0 - std::exp (-1.0 / (kGlideSmoothingSec * hopRate)));
 
     peakDecayPerHop   = (float) (3.0 / hopRate);   // dB per hop, 3 dB per second
     recentDecayPerHop = (float) (60.0 / hopRate);  // 60 dB per second
@@ -249,6 +275,10 @@ void NoteTracker::reset() noexcept
     dipByCue = cueSpent = pendingCueStroke = false;
     hopsSinceCue = 1000000;
     pendingCueHops = 0;
+    quantWaitHops = 0;
+    riseArmed = false;
+    jumpHolding = false;
+    gliding = false;
     resetSmoother (60.0f);
     fillHistory (60.0f);
 }
@@ -258,6 +288,8 @@ void NoteTracker::process (const Input& in, const Settings& settings, int offset
 {
     applySettings (sanitised (settings), offset, out);
     updateCue (in.bowCue);
+    hopClarity = in.clarity;
+    jumpHolding = false;
     updateExpression (in.levelDb, offset, out, ExprUpdate::Follow);
     lastLevelDb = in.levelDb;
     levelHistory[levelHistoryPos] = in.levelDb;
@@ -646,6 +678,11 @@ void NoteTracker::startNote (float pitch, float levelDb, int offset, MidiEventLi
     dipArmed = false;
     dipByCue = false;
     pendingCueStroke = false;
+    riseArmed = false;
+    quantWaitHops = 0;
+    startClarity = hopClarity;
+    gliding = false;
+    glideAnchor = glideCentre = pitch;
     ++attackCount;
 
     // Controllers first, so the note starts at the right pitch and loudness.
@@ -700,6 +737,8 @@ void NoteTracker::switchNote (int newNote, float levelDb, int offset, MidiEventL
     const int oldNote = curNote;
     curNote = newNote;
     noteAgeHops = 0;
+    quantWaitHops = 0;
+    startClarity = hopClarity;
     notePeakDb = std::max (levelDb, notePeakDb - kLegatoPeakDropDb);
 
     if (cfg.bendMode == BendMode::Quantized)
@@ -757,6 +796,47 @@ void NoteTracker::processActive (const Input& in, int offset, MidiEventList& out
 
     // Far below its own level the note is only ringing out.
     const bool dying = in.levelDb < notePeakDb - kCollapseDb;
+
+    // 2.2 (D3): a new bow stroke out of a slow fall. The dip below is measured
+    // against a maximum that falls 60 dB/s; a string ringing out, or a stroke
+    // getting softer, falls slower and never arms it. This one is measured
+    // against the note's own peak (3 dB/s) and needs a steep rise: an attack,
+    // not a crescendo.
+    if (! riseArmed && hopsSinceAttack > attackWindowHops && in.levelDb <= notePeakDb - kDipDb)
+    {
+        riseArmed = true;
+        riseMinDb = in.levelDb;
+        riseMinAge = 0;
+    }
+    if (riseArmed)
+    {
+        if (in.levelDb < riseMinDb)
+        {
+            riseMinDb = in.levelDb;
+            riseMinAge = 0;
+        }
+        else if (++riseMinAge > riseWindowHops && in.levelDb < riseMinDb + kRiseDb)
+        {
+            riseMinDb = in.levelDb;   // the lowest point of the last window only
+            riseMinAge = 0;
+        }
+        const bool samePitch = in.voiced && in.clarity >= sustainClarity
+                            && std::abs (in.pitch - lastPitch) < kReBowPitchTolerance;
+        if (in.levelDb >= riseMinDb + kRiseDb && riseMinAge <= riseWindowHops
+            && in.levelDb >= notePeakDb - kReBowFloorDb
+            && samePitch && noteAgeHops >= minRetriggerHops && ! inTransition)
+        {
+            if (cueOn())
+                cueSpent = true;   // one new stroke per cue window (B7)
+            const float riseMin = riseMinDb;
+            endNote (offset, out);
+            idleMinDb = riseMin;   // the rise out of the dip is the attack
+            processIdle (in, offset, out);
+            return;
+        }
+        if (riseMinAge > riseWindowHops)
+            riseArmed = in.levelDb <= notePeakDb - kDipDb;   // came back slowly: no new stroke
+    }
 
     // --- a new bow stroke on the same pitch: the level dips and comes back
     const float drop = recentMaxDb - in.levelDb;
@@ -856,7 +936,8 @@ void NoteTracker::processActive (const Input& in, int offset, MidiEventList& out
         stableCount = 1;
         // A leap that begins soon after the note began (fresh or by a change of
         // note) may be a neighbouring string touched by accident (jump guard).
-        jumpWatch = cfg.jumpGuard && noteAgeHops <= jumpWindowHops;
+        // 2.2 (D5): with the double-string detection the guard is off.
+        jumpWatch = cfg.jumpGuard && ! cfg.doubleString && noteAgeHops <= jumpWindowHops;
         return;
     }
 
@@ -888,10 +969,19 @@ void NoteTracker::processActive (const Input& in, int offset, MidiEventList& out
     const float interval = std::abs (in.pitch - frozenPitch);
     const float periodHops = periodInHops (in.pitch);
     int needed = std::max (stableHops, (int) std::ceil (holdPeriods * periodHops) + 1);
-    const bool octaveGuard = cfg.octaveSustainGuard;
+    // 2.2 (D4): a young note that began on an overtone is corrected down by an
+    // octave to a clearly clearer estimate at once: the guards below protect a
+    // settled note, here they would keep the error. Upwards they stay: a jump up
+    // early in a note is the overtone squeak they are there for.
+    const bool onsetFix = noteAgeHops <= onsetFixHops && in.pitch < frozenPitch && isOctaveLike (interval)
+                       && in.clarity >= kOnsetFixClarity && in.clarity >= startClarity + kOnsetFixMargin;
+    const bool octaveGuard = cfg.octaveSustainGuard && ! onsetFix;
     if (octaveGuard && isOctaveLike (interval))
         needed = std::max (needed, octaveStableHops);
-    int timeout = std::max (transitionMaxHops, (int) std::ceil (kTransitionMaxPeriods * periodHops));
+    // 2.2 (D1): measured in periods of the lower pitch. A stray high estimate
+    // over a low string must not shorten the wait to its own short period.
+    int timeout = std::max (transitionMaxHops,
+                            (int) std::ceil (kTransitionMaxPeriods * std::max (periodHops, periodInHops (lastPitch))));
     // A longer octave time than the transition limit must not be cut short by
     // it. At the default 11 ms this changes nothing (transitionMaxHops is larger).
     if (octaveGuard && isOctaveLike (interval))
@@ -899,7 +989,9 @@ void NoteTracker::processActive (const Input& in, int offset, MidiEventList& out
     // Jump guard: a wide leap away from the sounding note must last the lock
     // time before it is believed; the transition limit must not cut it short.
     // Until then nothing is sent and the note stays at its own pitch.
-    if (jumpWatch && std::abs (in.pitch - lastPitch) >= (float) cfg.jumpIntervalSemis - kJumpIntervalSlack)
+    const bool jumpLock = jumpWatch && ! onsetFix
+                       && std::abs (in.pitch - lastPitch) >= (float) cfg.jumpIntervalSemis - kJumpIntervalSlack;
+    if (jumpLock)
     {
         needed  = std::max (needed, jumpLockHops);
         timeout = std::max (timeout, jumpLockHops);
@@ -912,7 +1004,13 @@ void NoteTracker::processActive (const Input& in, int offset, MidiEventList& out
         && in.hintClarity >= kSubharmonicHintClarity && transitionHops < subharmonicGuardHops)
         return;
 
-    if (stableCount >= needed || transitionHops >= timeout)
+    // 2.2 (D1): at the timeout only a clear estimate ends the transition; the
+    // scratch of a bow change keeps the old note until then.
+    const bool timedOut = transitionHops >= timeout
+                       && (in.clarity >= onsetClarity || transitionHops >= kForcedTimeouts * timeout);
+    jumpHolding = jumpLock && ! (stableCount >= needed || timedOut);
+
+    if (stableCount >= needed || timedOut)
     {
         const bool step = interval >= kNewNoteInterval;
 
@@ -962,14 +1060,36 @@ void NoteTracker::acceptPitch (float pitch, float levelDb, bool step, int offset
         resetSmoother (pitch);
     const float smoothed = smooth (pitch);
 
+    // 2.2: sliding(). A step puts the pitch somewhere new; a glide moves it there.
+    if (step)
+    {
+        glideAnchor = glideCentre = pitch;
+        gliding = false;
+    }
+    else
+    {
+        glideCentre = clampf (glideCentre + (pitch - glideCentre) * glideCoeff,
+                              pitch - kVibratoDeadband, pitch + kVibratoDeadband);
+        const float away = std::abs (glideCentre - glideAnchor);
+        if (away > kGlideOnSemis)
+            gliding = true;
+        else if (away < kGlideOffSemis)
+            gliding = false;
+    }
+
     if (cfg.bendMode == BendMode::Quantized)
     {
         outPitch = (float) curNote;
         if (std::abs (smoothed - (float) curNote) > 0.5f + kQuantizeHysteresis)
         {
             const int n = clampNote ((int) std::lround (smoothed));
-            if (n != curNote)
+            // 2.2 (D2): the change waits for a clear hop, at most quantWaitMaxHops.
+            if (n != curNote && (hopClarity >= kQuantizeClarity || ++quantWaitHops > quantWaitMaxHops))
                 switchNote (n, levelDb, offset, out);
+        }
+        else
+        {
+            quantWaitHops = 0;
         }
         return;
     }

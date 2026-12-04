@@ -36,6 +36,21 @@
 //
 // attacks() counts the note-ons with a new attack (a fresh note, B3, B4; not a
 // legato change), cueStrokes() the strokes made by B3 and B4. Neither is reset.
+//
+// 2.2, detection fixes (all always on):
+// D1  A pitch transition inside a sounding note ends at its timeout only with an
+//     estimate of onset clarity; the timeout is measured in periods of the lower
+//     of the old and the new pitch, and after four timeouts the estimate is taken
+//     anyway. (A scratchy bow change on a low string no longer becomes a random note.)
+// D2  Quantized mode: a change of semitone needs a hop with clarity 0.8 or more,
+//     or has waited 40 ms.
+// D3  A new bow stroke out of a slow fall (a ringing string, a stroke getting
+//     softer): armed 9 dB below the note's own peak after the attack, it fires on
+//     a rise of 6 dB within 40 ms, back within 18 dB of the peak, at the same pitch.
+// D4  Within 40 ms of a note's start, an octave correction downwards to an
+//     estimate of clarity 0.98 or more, clearly above the start's, bypasses the
+//     octave and the jump guards (an attack that began on an overtone).
+// D5  Settings::doubleString: the jump guard is off.
 #pragma once
 
 #include "Types.h"
@@ -81,6 +96,19 @@ public:
     unsigned attacks() const noexcept;
     /** 2.1: new strokes the camera's bow cue made (rules B3 and B4), for the display. */
     unsigned cueStrokes() const noexcept;
+
+    /** 2.2: true while the jump guard keeps a wide leap back (the note stays at its
+        own pitch until the leap has lasted Settings::jumpLockMs). For the display. */
+    bool jumpHeld() const noexcept       { return active && jumpHolding; }
+
+    /** 2.2: true while the sounding note has glided away from where its last attack
+        or clean finger step put it: its vibrato-free pitch (a 60 ms average, vibrato
+        up to +-40 cents removed) is more than half a semitone from that point, and it
+        got there without a new attack or a step (a slide, a glissando). Vibrato alone
+        never sets it. Cleared by a new attack (a fresh note, a re-bow), a clean finger
+        change (a sudden step, legato), the note's end, and once the pitch is back
+        within a quarter semitone of that point. Same in all bend modes. */
+    bool sliding() const noexcept        { return active && gliding; }
 
 private:
     void applySettings (const Settings& s, int offset, MidiEventList& out);
@@ -201,6 +229,22 @@ private:
     int   cueGraceHops = 45;         // 60 ms
     unsigned attackCount = 0;        // note-ons with a new attack, never reset
     unsigned cueStrokeCount = 0;     // B3 / B4 strokes, never reset
+
+    // 2.2: detection fixes (D1 - D5) and the display / glide state
+    float hopClarity = 0.0f;         // clarity of the current hop
+    float startClarity = 0.0f;       // clarity at the note's start (fresh or by a change of note)
+    int   onsetFixHops = 30;         // D4: 40 ms
+    int   quantWaitHops = 0;         // D2: hops a quantized change has waited for a clear hop
+    int   quantWaitMaxHops = 30;     // 40 ms
+    bool  riseArmed = false;         // D3
+    float riseMinDb = 0.0f;
+    int   riseMinAge = 0;
+    int   riseWindowHops = 30;       // 40 ms
+    bool  jumpHolding = false;
+    bool  gliding = false;
+    float glideAnchor = 60.0f;       // where the last attack or clean step put the pitch
+    float glideCentre = 60.0f;       // vibrato-free pitch
+    float glideCoeff = 0.03f;        // one-pole, 60 ms
 };
 
 } // namespace vm

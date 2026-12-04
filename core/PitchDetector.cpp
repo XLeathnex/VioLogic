@@ -43,6 +43,27 @@ namespace
     constexpr float kLargestMinWindowMs = 6.0f;
     // Mean square below this (-90 dBFS) is treated as silence.
     constexpr double kSilenceMeanSquare = 1.0e-9;
+    // 2.2: open-string check. A period within half a semitone of an open string
+    // (or of two neighbours' common period) whose own fundamental is this much
+    // weaker than the partial of a candidate at a half or a third of it...
+    constexpr double kOpenWeakPower = 100.0;           // 20 dB
+    constexpr float  kOpenMatch = 1.0293f;             // half a semitone
+    constexpr float  kOpenMinValue = 0.5f;             // ...with at least this clarity
+    constexpr float  kOpenRatioTolerance = 0.04f;      // per multiple
+
+    /** Power of x at the given frequency (cycles per sample), Goertzel. */
+    inline double partialPower (const float* x, int n, double cyclesPerSample) noexcept
+    {
+        const double c = 2.0 * std::cos (2.0 * 3.14159265358979323846 * cyclesPerSample);
+        double s1 = 0.0, s2 = 0.0;
+        for (int i = 0; i < n; ++i)
+        {
+            const double s0 = (double) x[i] + c * s1 - s2;
+            s2 = s1;
+            s1 = s0;
+        }
+        return (s1 * s1 + s2 * s2 - c * s1 * s2) / ((double) n * (double) n);
+    }
 
     // Correlation of two sample runs. This loop is where the processing time
     // goes, so it uses the vector unit that every Mac has (SSE2 on Intel,
@@ -180,6 +201,7 @@ void PitchDetector::prepare (double sampleRate, float absoluteMinHz, float absol
 {
     block = std::min (std::max (blockSize, 16), 1024);
     fs = sampleRate;
+    openCount = 0;   // periods depend on the rate: set again by setOpenStrings
     absTauHi = (int) std::ceil (fs / (double) absoluteMinHz) + 2;
     maxMinWindow = (int) std::ceil (fs * kLargestMinWindowMs * 0.001) + 1;
 
@@ -224,6 +246,59 @@ void PitchDetector::setRange (float minHz, float maxHz) noexcept
     tauLo = lo;
     tauHi = hi;
     updateNeed();
+}
+
+void PitchDetector::setOpenStrings (const float* openHz, int count) noexcept
+{
+    openCount = 0;
+    for (int i = 0; i < count && openCount + 2 <= kMaxOpenPeriods; ++i)
+    {
+        if (! (openHz[i] > 0.0f))
+            continue;
+        const float period = (float) (fs / (double) openHz[i]);
+        openPeriod[openCount++] = period;
+        if (i + 1 < count)
+            openPeriod[openCount++] = 2.0f * period;   // with the string a fifth above (2:3)
+    }
+}
+
+const PitchDetector::Candidate* PitchDetector::openStringCheck (const Candidate* chosen, const float* y, int n) const noexcept
+{
+    const float tau = chosen->tau;
+    bool atOpen = false;
+    for (int i = 0; i < openCount && ! atOpen; ++i)
+        atOpen = tau <= openPeriod[i] * kOpenMatch && tau * kOpenMatch >= openPeriod[i];
+    if (! atOpen)
+        return chosen;
+
+    // two periods (or as many whole ones as there are) of the newest samples
+    int length = (int) std::lround (2.0f * tau);
+    if (length > n)
+        length = (int) std::floor ((float) n / tau) * (int) tau;
+    if (length < 16)
+        return chosen;
+    const float* x = y + (n - length);
+
+    const Candidate* shorter = nullptr;
+    double shorterPower = 0.0;
+    for (const auto& c : candidates)
+    {
+        if (&c == chosen || c.value < kOpenMinValue)
+            continue;
+        const float ratio = tau / c.tau;
+        for (int k = 2; k <= 3; ++k)
+            if (std::abs (ratio - (float) k) < kOpenRatioTolerance * (float) k
+                && (shorter == nullptr || c.value > shorter->value))
+            {
+                shorter = &c;
+                shorterPower = partialPower (x, length, (double) k / (double) tau);
+            }
+    }
+    if (shorter == nullptr)
+        return chosen;
+
+    const double fundamental = partialPower (x, length, 1.0 / (double) tau);
+    return fundamental * kOpenWeakPower < shorterPower ? shorter : chosen;
 }
 
 void PitchDetector::setWindow (float periods, float minWindowMs) noexcept
@@ -536,6 +611,13 @@ PitchDetector::Result PitchDetector::analyse (float hintPeriod, bool preferHint)
 
     if (chosen == nullptr)
         return result;
+
+    // 2.2: a neighbouring or sympathetic open string sounding along makes the
+    // signal repeat at that string's period, or at the common period of two
+    // neighbouring strings. Is the chosen one such a period with almost no
+    // fundamental of its own? Then a half or a third of it is the played note.
+    if (openCount > 0)
+        chosen = openStringCheck (chosen, y, n);
 
     // Does a period two or three times as long fit clearly better? Then the
     // chosen one may be an overtone (a bowed string can start with a squeak).
