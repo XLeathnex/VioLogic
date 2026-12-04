@@ -120,6 +120,46 @@ private:
     int shown = 0;
 };
 
+// 2.2: the names over a SplitRow whose right control has a fixed width ("Saiten" | "Tiefster Ton").
+// The right name is a label of its own, so it can be dimmed alone and the layout check measures it.
+class PairName final : public juce::Label
+{
+public:
+    PairName()
+    {
+        second.setInterceptsMouseClicks (false, false);
+        addAndMakeVisible (second);
+    }
+
+    /** Call after the label is set up: the right name takes its font, colour and the right width. */
+    void setSecond (const juce::String& text, int rightWidth)
+    {
+        width = rightWidth;
+        textColour = findColour (juce::Label::textColourId);
+        second.setText (text, juce::dontSendNotification);
+        second.setFont (getFont());
+        second.setColour (juce::Label::textColourId, textColour);
+        second.setJustificationType (juce::Justification::centredLeft);
+        second.setBorderSize ({ 0, 0, 0, 0 });
+        setBorderSize ({ 0, 0, 0, rightWidth + 6 });   // the left name ends where the gap of the row begins
+        resized();
+    }
+
+    void setSecondAlpha (float alpha)   { second.setAlpha (alpha); }
+    void setFirstAlpha (float alpha)    { setColour (juce::Label::textColourId, textColour.withMultipliedAlpha (alpha)); }
+
+    void resized() override
+    {
+        juce::Label::resized();
+        second.setBounds (getLocalBounds().removeFromRight (width));
+    }
+
+private:
+    juce::Label second;
+    juce::Colour textColour;
+    int width = 80;
+};
+
 class MainComponent final : public juce::Component,
                             private juce::Timer,
                             private juce::ChangeListener,
@@ -439,6 +479,13 @@ private:
     juce::Label channelName, dynamicsName, targetName, dynSmoothingName, dynSmoothingValue, velocityName, velocityValue;
     juce::ComboBox channelBox, dynamicsBox, targetBox;
     juce::Slider dynSmoothingSlider, velocitySlider;
+
+    // 2.2: Saiten | Tiefster Ton, Harmonie | Grundton, Glissando-Sperre | Double (Beta), MIDI-Kanal | Harmonie-Kanal
+    juce::TextButton stringsButtons[4], rootButtons[2], glissButtons[2], doubleButtons[2];
+    ButtonRow stringsRow, rootRow, glissRow, doubleRow;
+    SplitRow stringsLowestRow, harmonyRootRow, glissDoubleRow, channelsRow;
+    PairName stringsName, harmonyRootName, glissDoubleName, channelsName;
+    juce::String octaveTip;          // the tooltip of the tracking filter button while it is not locked
 
     // status line
     juce::TextButton settingsButton, updateButton, panicButton;

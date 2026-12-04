@@ -1241,6 +1241,7 @@ const TestCase kTests[] = {
     { "profiles: lowest latency", profilesLowestLatency },
     { "profiles: list", profilesList },
     { "profiles: table agrees", profilesTableAgrees },
+    { "profiles: strings and old setups (2.2)", profilesStrings22 },   // 2.2
     { "update policy: selection", updatePolicySelection },
     { "update policy: pending", updatePolicyPending },
     { "update policy: strikes", updatePolicyStrikes },

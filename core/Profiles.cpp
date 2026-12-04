@@ -21,15 +21,29 @@ const ProfileField kProfileFields[kProfileFieldCount] = {
     { "jumpLockMs",         "Sprungschutz-Sperrzeit" },
     { "bridgeMs",           "\xc3\x9c" "berbr\xc3\xbc" "ckung" },
     { "lowestNote",         "Tiefster Ton" },
-    { "padDeadZone",        "Kamera-Totzone" }
+    { "padDeadZone",        "Kamera-Totzone" },
+    { "harmonyLevelCurve",  "Pegel je Saite" }   // 2.2
 };
+
+// 2.2: the open strings of calib::Instrument (kOpenNotes), lowest first
+namespace { constexpr int kOpenStrings[7] = { 34, 41, 48, 55, 62, 69, 76 }; }
+
+int stringsForLowestNote (int lowestNote) noexcept
+{
+    return 4 + (lowestNote <= 49 ? 1 : 0) + (lowestNote <= 42 ? 1 : 0) + (lowestNote <= 35 ? 1 : 0);
+}
+
+int lowestNoteForStrings (int strings) noexcept
+{
+    return kOpenStrings[7 - std::min (std::max (strings, 4), 7)];
+}
 
 namespace
 {
     template <typename T> T clampTo (T v, T lo, T hi) noexcept { return std::min (hi, std::max (lo, v)); }
     bool near (float a, float b) noexcept { return std::abs (a - b) < 1.0e-4f; }
 
-    constexpr int kDeadZoneField = 13;               // index of "padDeadZone" in kProfileFields
+    constexpr int kDeadZoneField = kProfileDeadZoneField;
     constexpr int kMaxId = 1000000000;               // ids from disk above this are treated as invalid
     constexpr const char* kFallbackName = "Profil";  // a profile without a name (from disk)
 
@@ -41,6 +55,17 @@ namespace
             if (c >= 'A' && c <= 'Z')
                 c = static_cast<char> (c - 'A' + 'a');
         return out;
+    }
+
+    /** Same points, values within 1e-4 (what the settings file stores is rounded). */
+    bool sameCurve (const Curve& a, const Curve& b) noexcept
+    {
+        if (a.count != b.count)
+            return false;
+        for (int i = 0; i < a.count && i < Curve::kMaxPoints; ++i)
+            if (! near (a.x[i], b.x[i]) || ! near (a.y[i], b.y[i]))
+                return false;
+        return true;
     }
 
     /** Field i of the two values differs. */
@@ -62,6 +87,7 @@ namespace
             case 11: return ! near (a.bridgeMs, b.bridgeMs);
             case 12: return a.lowestNote != b.lowestNote;
             case 13: return ! near (a.deadZone, b.deadZone);
+            case 14: return ! sameCurve (a.levelCurve, b.levelCurve);
             default: return false;
         }
     }
@@ -76,6 +102,7 @@ ProfileValues ProfileValues::of (const Settings& s, float zone) noexcept
     v.jumpGuard = s.jumpGuard;                   v.jumpIntervalSemis = s.jumpIntervalSemis;
     v.jumpWindowMs = s.jumpWindowMs;             v.jumpLockMs = s.jumpLockMs;     v.bridgeMs = s.bridgeMs;
     v.lowestNote = s.lowestNote;                 v.deadZone = zone;
+    v.levelCurve = s.harmonyLevelCurve;
     return v;
 }
 
@@ -87,6 +114,7 @@ void ProfileValues::applyTo (Settings& s) const noexcept
     s.jumpGuard = jumpGuard;                     s.jumpIntervalSemis = jumpIntervalSemis;
     s.jumpWindowMs = jumpWindowMs;               s.jumpLockMs = jumpLockMs;       s.bridgeMs = bridgeMs;
     s.lowestNote = lowestNote;
+    s.harmonyLevelCurve = levelCurve;
 }
 
 ProfileValues ProfileValues::clamped() const noexcept
@@ -103,6 +131,7 @@ ProfileValues ProfileValues::clamped() const noexcept
     v.bridgeMs = clampTo (v.bridgeMs, 0.0f, 200.0f);
     v.lowestNote = clampTo (v.lowestNote, kAbsLowestNote, 60);
     v.deadZone = clampTo (v.deadZone, kMinDeadZone, kMaxDeadZone);
+    v.levelCurve = curve::sanitised (v.levelCurve, curve::kLevelLowDb, curve::kLevelHighDb, curve::defaultLevel());
     return v;
 }
 

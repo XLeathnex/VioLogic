@@ -1,12 +1,16 @@
 // An editor for a value that follows the played pitch (vm::Curve, "key
-// tracking") over the four strings of the violin, G3 to E6.
+// tracking") over the strings of the violin: since 2.2 from just below the
+// lowest string of the instrument profile (4 to 7 strings, down to B-flat 1)
+// to E6.
 //
 // It draws the curve exactly as the audio thread computes it (curve::value),
 // the string zones with their note names, a node per point and, while a tone
 // is played, a crimson line at its pitch. The mouse sets, moves and deletes
-// points; notes snap to semitones so a point lands exactly on a string. The
-// curve it hands out is always curve::sanitised, so whatever the editor does,
-// the harmonizer gets a valid curve.
+// points; notes snap to semitones so a point lands exactly on a string. Every
+// open string has an anchor: a ring where it has no point yet, which becomes
+// that string's point when it is dragged (up and down only). The curve it
+// hands out is always curve::sanitised, so whatever the editor does, the
+// harmonizer gets a valid curve.
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -14,6 +18,7 @@
 #include "Curve.h"
 
 #include <functional>
+#include <vector>
 
 class CurveEditor final : public juce::Component,
                           public juce::SettableTooltipClient
@@ -39,6 +44,15 @@ public:
         at the display rate: it repaints only when the pitch moves. */
     void setPlayhead (float midiNote);
 
+    /** 2.2: the instrument whose strings the editor shows (the profile's lowest note gives 4 .. 7
+        strings). The axis starts two semitones below the lowest string. Points outside stay in the
+        curve, they are only not shown. */
+    void setInstrument (int lowestNote);
+    int stringCount() const noexcept   { return strings; }
+
+    /** 2.2: the values of the grid lines (and their labels); empty: quarters, or octaves for frequencies. */
+    void setValueTicks (std::vector<float>);
+
     /** After every change by the user, also while a point is dragged. */
     std::function<void (const vm::Curve&)> onChange;
 
@@ -51,7 +65,7 @@ public:
 
     /** The header line (title, live value, "Standard") above the graph. */
     static constexpr int kHeaderHeight = 26;
-    static constexpr int kMinHeight = 150;
+    static constexpr int kMinHeight = 140;   // 2.2: three editors in the harmonizer window
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -80,6 +94,13 @@ private:
 
     /** The node under `pos` (nearest within the hit radius), or -1. */
     int nodeAt (juce::Point<float> pos) const;
+
+    // 2.2: the shown range, the open strings and their anchors
+    bool shown (float note) const noexcept   { return note >= viewLow - 1.0e-3f && note <= viewHigh + 1.0e-3f; }
+    /** The open string (its note) whose anchor ring is under `pos`, or -1; only strings without a point. */
+    int anchorAt (juce::Point<float> pos) const;
+    bool hasPointOn (int note) const noexcept;
+    juce::Point<float> anchorPosition (int note) const;
 
     /** A click on free space: a new point there, or, on a note that has one,
         that point moved there. The index of the point to drag on, or -1. */
@@ -110,6 +131,13 @@ private:
     juce::TextButton standardButton { "Standard" };
 
     float playhead = -1.0f;
+
+    // 2.2
+    float viewLow = vm::curve::kLowNote, viewHigh = vm::curve::kHighNote;
+    int   strings = 4;
+    int   openNotes[7] = { 55, 62, 69, 76, 0, 0, 0 };
+    std::vector<float> valueTicks;
+    float lockedNote = -1.0f;   // a point made from an anchor keeps its string while it is dragged
 
     int hoverNode = -1, dragNode = -1;
     bool hoverInside = false;

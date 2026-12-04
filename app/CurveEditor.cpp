@@ -1,6 +1,7 @@
 #include "CurveEditor.h"
 
 #include "Brand.h"
+#include "Profiles.h"
 #include "Widgets.h"
 
 #include <cmath>
@@ -27,11 +28,15 @@ namespace
     // curve::kMinSpacing, so sanitising never merges the point being dragged.
     constexpr float kGap = vm::curve::kMinSpacing + 0.05f;
 
-    // The open strings of the violin, and the top of the range.
-    constexpr int kStrings[] = { 55, 62, 69, 76 };
+    // The top of the range (E6). The open strings come from the instrument (setInstrument, 2.2).
     constexpr int kTopNote = 88;
-    const char* const kStringNames[] = { "G-Saite", "D-Saite", "A-Saite", "E-Saite" };
-    const char* const kStringLetters[] = { "G", "D", "A", "E" };
+    constexpr int kViewBelow = 2;   // semitones shown below the lowest string
+
+    /** "G", "C", "A#" ...: the note name without its octave. */
+    juce::String letterOf (int note)
+    {
+        return noteName (note).trimCharactersAtEnd ("0123456789-");
+    }
 
     juce::Rectangle<float> circle (juce::Point<float> centre, float radius)
     {
@@ -74,6 +79,7 @@ CurveEditor::CurveEditor (const juce::String& title, float yLow, float yHigh, bo
     setTitle (title);
     setWantsKeyboardFocus (false);
     setTooltip (mouseHelp());
+    setInstrument (55);   // the four strings of a standard violin until the app says otherwise (2.2)
 
     standardButton.setWantsKeyboardFocus (false);
     standardButton.onClick = [this] { restoreDefault(); };
@@ -166,13 +172,59 @@ juce::Rectangle<float> CurveEditor::plotArea() const
 float CurveEditor::xForNote (float note) const
 {
     const auto plot = plotArea();
-    return plot.getX() + (note - kLow) / (kHigh - kLow) * plot.getWidth();
+    return plot.getX() + (note - viewLow) / (viewHigh - viewLow) * plot.getWidth();
 }
 
 float CurveEditor::noteAtX (float x) const
 {
     const auto plot = plotArea();
-    return kLow + (x - plot.getX()) / juce::jmax (1.0f, plot.getWidth()) * (kHigh - kLow);
+    return viewLow + (x - plot.getX()) / juce::jmax (1.0f, plot.getWidth()) * (viewHigh - viewLow);
+}
+
+//==============================================================================
+// 2.2: the instrument's strings
+
+void CurveEditor::setInstrument (int lowestNote)
+{
+    const int count = vm::stringsForLowestNote (lowestNote);
+    const int lowest = vm::lowestNoteForStrings (count);
+    if (count == strings && std::abs (viewLow - juce::jmax (kLow, (float) (lowest - kViewBelow))) < 1.0e-3f)
+        return;
+
+    strings = count;
+    for (int i = 0; i < strings; ++i)
+        openNotes[i] = lowest + 7 * i;   // in fifths, E5 on top
+    viewLow = juce::jmax (kLow, (float) (lowest - kViewBelow));
+    viewHigh = kHigh;
+    hoverNode = dragNode = -1;
+    repaint();
+}
+
+void CurveEditor::setValueTicks (std::vector<float> values)
+{
+    valueTicks = std::move (values);
+    repaint();
+}
+
+bool CurveEditor::hasPointOn (int note) const noexcept
+{
+    for (int i = 0; i < curve.count; ++i)
+        if (std::abs (curve.x[i] - (float) note) < 0.5f)
+            return true;
+    return false;
+}
+
+juce::Point<float> CurveEditor::anchorPosition (int note) const
+{
+    return { xForNote ((float) note), yForValue (vm::curve::value (curve, (float) note, logScale)) };
+}
+
+int CurveEditor::anchorAt (juce::Point<float> pos) const
+{
+    for (int i = 0; i < strings; ++i)
+        if (! hasPointOn (openNotes[i]) && pos.getDistanceFrom (anchorPosition (openNotes[i])) <= kHitRadius)
+            return openNotes[i];
+    return -1;
 }
 
 float CurveEditor::yForValue (float value) const
@@ -207,6 +259,8 @@ int CurveEditor::nodeAt (juce::Point<float> pos) const
     float bestDistance = kHitRadius;
     for (int i = 0; i < curve.count; ++i)
     {
+        if (! shown (curve.x[i]))
+            continue;   // 2.2: below the instrument's range
         const float d = pos.getDistanceFrom (nodePosition (i));
         if (d <= bestDistance)
         {
@@ -225,7 +279,7 @@ juce::String CurveEditor::readout (float note, float value) const
 //==============================================================================
 int CurveEditor::addPoint (juce::Point<float> pos)
 {
-    const float note = std::round (juce::jlimit (kLow, kHigh, noteAtX (pos.x)));
+    const float note = std::round (juce::jlimit (viewLow, viewHigh, noteAtX (pos.x)));
     const float value = valueAtY (pos.y);
 
     // A note that has a point already: that point takes the new value, so a
@@ -261,10 +315,12 @@ void CurveEditor::movePoint (int index, juce::Point<float> pos)
 
     // A point stays between its neighbours, so the order (and which point is
     // being dragged) never changes under the mouse.
-    const float lo = index > 0 ? curve.x[index - 1] + kGap : kLow;
+    // (2.2: and inside the range shown; a point made from an anchor keeps its string)
+    const float lo = juce::jmax (index > 0 ? curve.x[index - 1] + kGap : kLow, viewLow);
     const float hi = index < curve.count - 1 ? curve.x[index + 1] - kGap : kHigh;
 
-    const float note = lo <= hi ? snapped (noteAtX (pos.x), lo, hi) : curve.x[index];
+    const float note = lockedNote >= 0.0f ? curve.x[index]
+                     : lo <= hi ? snapped (noteAtX (pos.x), lo, hi) : curve.x[index];
     const float value = valueAtY (pos.y);
 
     if (std::abs (note - curve.x[index]) < 1.0e-4f && std::abs (value - curve.y[index]) < 1.0e-6f * (1.0f + std::abs (value)))
@@ -343,7 +399,8 @@ void CurveEditor::updateHover (juce::Point<float> pos)
     hoverPos = pos;
     hoverInside = isEnabled() && plotArea().expanded (kHitRadius).contains (pos);
     hoverNode = hoverInside ? nodeAt (pos) : -1;
-    setMouseCursor (hoverNode >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+    const bool onAnchor = hoverInside && hoverNode < 0 && anchorAt (pos) >= 0;   // 2.2
+    setMouseCursor (hoverNode >= 0 || onAnchor ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
     repaint();
 }
 
@@ -385,12 +442,29 @@ void CurveEditor::mouseDown (const juce::MouseEvent& e)
     if (firstOfPair)
         pressedOnNode = hit >= 0;
 
+    lockedNote = -1.0f;
     if (hit >= 0)
     {
         dragNode = hit;
         dragOffset = nodePosition (hit) - pos;   // the point does not jump to the pointer
         repaint();
         return;
+    }
+
+    // 2.2: an open string's anchor becomes its point, at the value the curve has there
+    if (const int string = anchorAt (pos); string >= 0 && firstOfPair)
+    {
+        const auto at = anchorPosition (string);
+        dragNode = addPoint (at);
+        if (dragNode >= 0)
+        {
+            curve.x[dragNode] = (float) string;
+            curve.y[dragNode] = valueAtY (at.y);
+            lockedNote = (float) string;
+            dragOffset = at - pos;
+            changed();
+            return;
+        }
     }
 
     if (! firstOfPair || ! plotArea().expanded (kHitRadius).contains (pos))
@@ -414,6 +488,7 @@ void CurveEditor::mouseDrag (const juce::MouseEvent& e)
 void CurveEditor::mouseUp (const juce::MouseEvent& e)
 {
     dragNode = -1;
+    lockedNote = -1.0f;
     updateHover (e.position);
 }
 
@@ -483,7 +558,7 @@ void CurveEditor::paint (juce::Graphics& g)
     // the pitch being played: a line through the graph and a dot where the curve is read
     if (playhead >= 0.0f)
     {
-        const float x = std::round (xForNote (juce::jlimit (kLow, kHigh, playhead))) + 0.5f;
+        const float x = std::round (xForNote (juce::jlimit (viewLow, viewHigh, playhead))) + 0.5f;
         const float y = yForValue (vm::curve::value (curve, playhead, logScale));
         g.setColour (colour::crimson);
         g.fillRect (x - 0.5f, plot.getY() - 4.0f, 1.0f, plot.getHeight() + 4.0f);
@@ -493,9 +568,24 @@ void CurveEditor::paint (juce::Graphics& g)
         g.fillEllipse (circle ({ x, y }, 4.0f));
     }
 
+    // 2.2: the anchors of the open strings without a point: hollow rings on the curve
+    for (int i = 0; i < strings; ++i)
+    {
+        if (hasPointOn (openNotes[i]))
+            continue;
+        const auto p = anchorPosition (openNotes[i]);
+        const bool hot = enabled && dragNode < 0 && hoverInside && hoverNode < 0 && anchorAt (hoverPos) == openNotes[i];
+        g.setColour (colour::display);
+        g.fillEllipse (circle (p, kNodeRadius + 1.5f));
+        g.setColour (hot ? colour::crimson : colour::silver.withAlpha (0.8f));
+        g.drawEllipse (circle (p, hot ? kNodeRadiusHot : kNodeRadius), 1.4f);
+    }
+
     // the points: silver, crimson while under the mouse or dragged
     for (int i = 0; i < curve.count; ++i)
     {
+        if (! shown (curve.x[i]))
+            continue;   // 2.2: below the instrument's range
         const auto p = nodePosition (i);
         const bool hot = enabled && (i == dragNode || (dragNode < 0 && i == hoverNode));
         const float r = hot ? kNodeRadiusHot : kNodeRadius;
@@ -517,9 +607,15 @@ void CurveEditor::paint (juce::Graphics& g)
         {
             paintTag (g, graph, nodePosition (hoverNode), readout (curve.x[hoverNode], curve.y[hoverNode]));
         }
+        else if (hoverInside && anchorAt (hoverPos) >= 0)
+        {
+            // 2.2: the anchor of an open string
+            const int string = anchorAt (hoverPos);
+            paintTag (g, graph, anchorPosition (string), readout ((float) string, vm::curve::value (curve, (float) string, logScale)));
+        }
         else if (hoverInside)
         {
-            const float note = std::round (juce::jlimit (kLow, kHigh, noteAtX (hoverPos.x)));
+            const float note = std::round (juce::jlimit (viewLow, viewHigh, noteAtX (hoverPos.x)));
             const float value = valueAtY (hoverPos.y);
             const juce::Point<float> at (xForNote (note), yForValue (value));
 
@@ -548,30 +644,36 @@ void CurveEditor::paintGrid (juce::Graphics& g, juce::Rectangle<float> graph, ju
 {
     const float bandTop = plot.getY() - kTopStrip + 3.0f;
 
-    // The four strings as zones, every second one a shade lighter, named above the plot.
-    for (int k = 0; k < 4; ++k)
+    // The strings of the instrument (2.2: 4 to 7) as zones, every second one a shade lighter, named above the plot.
+    for (int k = 0; k < strings; ++k)
     {
-        const float x0 = xForNote ((float) kStrings[k]);
-        const float x1 = xForNote ((float) (k < 3 ? kStrings[k + 1] : kTopNote));
+        const float x0 = xForNote ((float) openNotes[k]);
+        const float x1 = xForNote ((float) (k < strings - 1 ? openNotes[k + 1] : kTopNote));
 
-        if (k % 2 == 1)
+        if (k % 2 == (strings - 1) % 2)   // the E string's zone stays the dark one, as before
         {
             g.setColour (juce::Colours::white.withAlpha (0.022f));
             g.fillRect (juce::Rectangle<float> (x0, bandTop, x1 - x0, plot.getBottom() - bandTop));
         }
 
         const auto nameFont = font (10.5f);
-        const auto name = juce::GlyphArrangement::getStringWidth (nameFont, kStringNames[k]) + 6.0f < x1 - x0
-                              ? juce::String (kStringNames[k]) : juce::String (kStringLetters[k]);
+        const auto letter = letterOf (openNotes[k]);
+        const auto full = letter + "-Saite";
+        const auto name = juce::GlyphArrangement::getStringWidth (nameFont, full) + 6.0f < x1 - x0 ? full : letter;
         g.setFont (nameFont);
         g.setColour (colour::tertiary);
         g.drawText (name, juce::Rectangle<float> (x0, bandTop, x1 - x0, kTopStrip - 5.0f),
                     juce::Justification::centred, false);
     }
 
-    // value grid: octaves for frequencies, quarters otherwise
+    // value grid: octaves for frequencies, quarters otherwise (2.2: or the given ticks)
     juce::Array<float> ticks;
-    if (logScale)
+    if (! valueTicks.empty())
+    {
+        for (const float v : valueTicks)
+            ticks.add (v);
+    }
+    else if (logScale)
     {
         for (float v = low; v <= high * 1.001f; v *= 2.0f)
             ticks.add (v);
@@ -595,11 +697,14 @@ void CurveEditor::paintGrid (juce::Graphics& g, juce::Rectangle<float> graph, ju
 
     // the string boundaries, and a small tick per semitone (where a point can sit)
     g.setColour (colour::separator);
-    for (int k = 1; k < 4; ++k)
-        g.fillRect (std::round (xForNote ((float) kStrings[k])), bandTop, 1.0f, plot.getBottom() - bandTop);
-    for (int n = kStrings[0]; n <= kTopNote; ++n)
+    for (int k = 0; k < strings; ++k)
+        if (openNotes[k] > (int) std::ceil (viewLow))   // the lowest string's line, where the view starts below it
+            g.fillRect (std::round (xForNote ((float) openNotes[k])), bandTop, 1.0f, plot.getBottom() - bandTop);
+    for (int n = (int) std::ceil (viewLow); n <= kTopNote; ++n)
     {
-        const bool open = n == kTopNote || n == kStrings[0] || n == kStrings[1] || n == kStrings[2] || n == kStrings[3];
+        bool open = n == kTopNote;
+        for (int k = 0; k < strings; ++k)
+            open = open || n == openNotes[k];
         const float h = open ? 5.0f : 3.0f;
         g.fillRect (std::round (xForNote ((float) n)), plot.getBottom() - h, 1.0f, h);
     }
@@ -607,9 +712,12 @@ void CurveEditor::paintGrid (juce::Graphics& g, juce::Rectangle<float> graph, ju
     // note names of the open strings and the top
     g.setFont (font (10.5f));
     g.setColour (colour::silver);
-    for (const int n : { kStrings[0], kStrings[1], kStrings[2], kStrings[3], kTopNote })
+    for (int k = 0; k <= strings; ++k)
+    {
+        const int n = k < strings ? openNotes[k] : kTopNote;
         g.drawText (noteName (n), juce::Rectangle<float> (xForNote ((float) n) - 20.0f, plot.getBottom() + 6.0f, 40.0f, 14.0f),
                     juce::Justification::centred, false);
+    }
 }
 
 void CurveEditor::paintCurve (juce::Graphics& g, juce::Rectangle<float> plot) const

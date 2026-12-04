@@ -21,10 +21,11 @@ ProfileBar::ProfileBar()
 {
     box.setWantsKeyboardFocus (false);   // the space bar belongs to the master switch
     box.setMouseClickGrabsKeyboardFocus (false);
-    box.setTooltip (U ("Instrumenten-Profil: Speichert die Erkennung f\xc3\xbcr eine Geige mit ihrem Tonabnehmer \xe2\x80\x93 "
-                       "Eingangspegel, In-/Out-Schwelle, Oktavschutz, Tracking-Filter, tiefsten Ton und Kamera-Totzone. "
-                       "Presets lassen diese Werte unver\xc3\xa4ndert; das automatische Einmessen stellt sie f\xc3\xbcr das gew\xc3\xa4hlte "
-                       "Profil ein. Lege f\xc3\xbcr jede Geige ein eigenes Profil an."));
+    box.setTooltip (U ("Geigen-Preset: Speichert die Erkennung f\xc3\xbcr eine Geige mit ihrem Tonabnehmer \xe2\x80\x93 "
+                       "Saitenzahl und tiefsten Ton, Eingangspegel, In-/Out-Schwelle, Sprungschutz, Tracking-Filter, "
+                       "Pegel je Saite und Kamera-Totzone. Sound-Presets und Songwechsel lassen diese Werte unver\xc3\xa4ndert; "
+                       "das automatische Einmessen stellt sie f\xc3\xbcr das gew\xc3\xa4hlte Geigen-Preset ein. "
+                       "Lege f\xc3\xbcr jede Geige ein eigenes an."));
     box.onChange = [this]
     {
         const int id = box.getSelectedId();
@@ -35,7 +36,7 @@ ProfileBar::ProfileBar()
     menuButton.setButtonText (U ("\xe2\x80\xa6"));
     menuButton.setWantsKeyboardFocus (false);
     menuButton.setMouseClickGrabsKeyboardFocus (false);
-    menuButton.setTooltip (U ("Ein neues Instrumenten-Profil anlegen, das gew\xc3\xa4hlte umbenennen oder l\xc3\xb6schen, "
+    menuButton.setTooltip (U ("Ein neues Geigen-Preset anlegen, das gew\xc3\xa4hlte umbenennen oder l\xc3\xb6schen, "
                               "oder es automatisch einmessen."));
     menuButton.onClick = [this] { showMenu(); };
 
@@ -75,7 +76,7 @@ void ProfileBar::resized()
 void ProfileBar::showMenu()
 {
     juce::PopupMenu menu;
-    menu.addItem (itemCreate, U ("Neues Profil \xe2\x80\xa6"));
+    menu.addItem (itemCreate, U ("Neues Geigen-Preset \xe2\x80\xa6"));
     menu.addItem (itemRename, U ("Umbenennen \xe2\x80\xa6"), shown.activeProfile() != nullptr);
     menu.addItem (itemRemove, U ("L\xc3\xb6schen \xe2\x80\xa6"), shown.all().size() >= 2);
     menu.addSeparator();
@@ -119,9 +120,9 @@ void ProfileBar::showDialog (juce::AlertWindow* window, std::function<void (juce
 void ProfileBar::askCreate()
 {
     const auto* active = shown.activeProfile();
-    const auto suggestion = U (shown.uniqueName (U ("Neues Profil").toStdString()));
+    const auto suggestion = U (shown.uniqueName (U ("Neue Geige").toStdString()));
 
-    auto* window = new juce::AlertWindow (U ("Neues Instrumenten-Profil"), {}, juce::MessageBoxIconType::NoIcon, this);
+    auto* window = new juce::AlertWindow (U ("Neues Geigen-Preset"), {}, juce::MessageBoxIconType::NoIcon, this);
     window->addTextEditor ("name", suggestion, "Name");
     if (auto* editor = window->getTextEditor ("name"))
     {
@@ -130,7 +131,7 @@ void ProfileBar::askCreate()
     }
 
     juce::StringArray starts;
-    starts.add (U ("Wie ") + quoted (active != nullptr ? U (active->name) : U ("aktuelles Profil")));
+    starts.add (U ("Wie ") + quoted (active != nullptr ? U (active->name) : U ("aktuelle Werte")));
     starts.add (U ("Werkseinstellungen"));
     window->addComboBox ("start", starts, U ("Startwerte"));
     if (auto* startBox = window->getComboBoxComponent ("start"))
@@ -143,7 +144,7 @@ void ProfileBar::askCreate()
     {
         auto name = ProfileStore::cleanName (w.getTextEditorContents ("name"));
         if (name.isEmpty())
-            name = U ("Neues Profil");
+            name = U ("Neue Geige");
 
         const auto* startBox = w.getComboBoxComponent ("start");
         const bool factory = startBox != nullptr && startBox->getSelectedId() == startFactory;
@@ -160,7 +161,7 @@ void ProfileBar::askRename()
 
     const int id = active->id;   // by id: a MIDI switch while the window is open cannot redirect it
 
-    auto* window = new juce::AlertWindow (U ("Profil umbenennen"), {}, juce::MessageBoxIconType::NoIcon, this);
+    auto* window = new juce::AlertWindow (U ("Geigen-Preset umbenennen"), {}, juce::MessageBoxIconType::NoIcon, this);
     window->addTextEditor ("name", U (active->name), "Name");
     if (auto* editor = window->getTextEditor ("name"))
     {
@@ -186,7 +187,7 @@ void ProfileBar::askRemove()
         return;
 
     const int id = active->id;
-    const auto message = U ("Instrumenten-Profil ") + quoted (U (active->name))
+    const auto message = U ("Geigen-Preset ") + quoted (U (active->name))
                        + U (" l\xc3\xb6schen? Seine Erkennungswerte gehen dabei verloren.");
 
     auto* window = new juce::AlertWindow (U ("L\xc3\xb6schen"), message, juce::MessageBoxIconType::QuestionIcon, this);

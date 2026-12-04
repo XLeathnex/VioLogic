@@ -372,10 +372,41 @@ juce::StringArray ProfileStore::selfTest()
         expect (fields::toVar (e).hasProperty ("gainDb") && ! fields::toVar (e, fields::Part::presetImage).hasProperty ("gainDb"),
                 "the preset image leaves out the profile");
         const auto keys = fields::profileKeys();
-        bool agree = keys.size() == vm::kProfileFieldCount - 1;
-        for (int i = 0; agree && i < vm::kProfileFieldCount - 1; ++i)
+        bool agree = keys.size() == vm::kProfileTableFields;
+        for (int i = 0; agree && i < vm::kProfileTableFields; ++i)
             agree = keys.contains (vm::kProfileFields[i].key);
         expect (agree, "the table's profile rows are the 13 values of the profile");
+        expect (! fields::toVar (e, fields::Part::presetImage).hasProperty (vm::settingsfile::kHarmonyLevelCurve)
+                    && fields::toVar (e).hasProperty (vm::settingsfile::kHarmonyLevelCurve),
+                "2.2: the level per string is in preset files, not in the preset image");
+    }
+
+    // 2.2: the level per string belongs to the profile; a profile of 2.1 has none and gets 0 dB.
+    {
+        vm::Settings engine;
+        engine.harmonyLevelCurve = vm::curve::make ({ { 55.0f, -3.0f }, { 76.0f, 4.5f } });
+        float zone = 0.06f;
+        ProfileStore store;
+        store.open ({}, engine, zone, {}, "2.2.0");
+        const auto text = store.toJson();
+        expect (juce::JSON::parse (text)[kKeyProfiles][0][kKeyValues].hasProperty (vm::settingsfile::kHarmonyLevelCurve),
+                "2.2: a profile stores its level per string");
+
+        vm::Settings other;
+        float otherZone = 0.06f;
+        ProfileStore again;
+        again.open (text, other, otherZone, "2.2.0", "2.2.0");
+        expect (other.harmonyLevelCurve == engine.harmonyLevelCurve, "2.2: the level per string comes back with the profile");
+
+        auto old = juce::JSON::parse (text);
+        if (auto* values = old[kKeyProfiles][0][kKeyValues].getDynamicObject())
+            values->removeProperty (vm::settingsfile::kHarmonyLevelCurve);
+        vm::Settings from21;
+        float zone21 = 0.06f;
+        ProfileStore store21;
+        const auto opened = store21.open (juce::JSON::toString (old, true), from21, zone21, "2.1.2", "2.2.0");
+        expect (from21.harmonyLevelCurve == vm::curve::defaultLevel() && ! opened.outside && ! opened.created,
+                "2.2: a profile of 2.1 opens with 0 dB per string and no outside change");
     }
 
     // Files: a preset load keeps the profile; the settings file carries the profiles.

@@ -81,6 +81,9 @@ AudioHost::Meters AudioHost::takeMeters() noexcept
     m.chordActive = chord.active;
     for (int i = 0; i < 4; ++i)
         m.chordKeys[i] = mChordKeys[i].load();
+
+    // 2.2
+    m.harmonyClip = mHarmonyClip.exchange (false);
     return m;
 }
 
@@ -319,6 +322,10 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
     mChord.store (hostparts::packChord (chord));
     for (int i = 0; i < 4; ++i)
         mChordKeys[i].store (meter.chordKeys[i]);
+
+    // 2.2
+    if (meter.harmonyClip)
+        mHarmonyClip.store (true);
 }
 
 void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* device)

@@ -2,7 +2,9 @@
 //
 // A profile is what belongs to one violin with its pickup: the 13 detection
 // values (input gain, In and Out threshold, both octave guards, the jump guard,
-// the bridge, the lowest note) and the camera dead zone. Presets no longer
+// the bridge, the lowest note, which also gives the number of strings), the
+// camera dead zone and (2.2) the harmony level per string. In the UI it is the
+// "Geigen-Preset"; the presets are the "Sound-Presets". Presets no longer
 // change them (vm::keepOnPresetLoad), the calibration sets them for the active
 // profile, and there may be any number of profiles. This file holds the values
 // and the list; app/ProfileStore keeps them in the settings file.
@@ -29,20 +31,30 @@ struct ProfileValues
     float bridgeMs = 30.0f;
     int   lowestNote = 34;
     float deadZone = 0.06f;            ///< CameraSettings::pad.deadZone
+    Curve levelCurve = curve::defaultLevel();   ///< 2.2: Settings::harmonyLevelCurve ("Pegel je Saite"), filled by the calibration
 
     static constexpr float kMinDeadZone = 0.03f, kMaxDeadZone = 0.25f;
     static constexpr float kLegacyMaxDeadZone = 0.15f;   ///< = CameraSettings::kLegacyMaxDeadZone: 2.0 clamps to this
 
     static ProfileValues of (const Settings&, float deadZone) noexcept;
-    void applyTo (Settings&) const noexcept;             ///< the 13 engine fields; the dead zone is the caller's
-    ProfileValues clamped() const noexcept;              ///< the ranges of the settings table, Out <= In
+    void applyTo (Settings&) const noexcept;             ///< the 13 engine fields and the level curve; the dead zone is the caller's
+    ProfileValues clamped() const noexcept;              ///< the ranges of the settings table, Out <= In, the curve sanitised
 };
 
 /** Key (settings file, presets, profile JSON) and German label of each value, in the order of
-    ProfileValues; the first 13 are the table rows of Scope::profile, the last is "padDeadZone". */
+    ProfileValues; the first 13 are the table rows of Scope::profile, then "padDeadZone" and
+    (2.2) "harmonyLevelCurve", the curve row of the profile. */
 struct ProfileField { const char* key; const char* label; };
-constexpr int kProfileFieldCount = 14;
+constexpr int kProfileFieldCount = 15;
+constexpr int kProfileTableFields = 13;                  ///< the plain table rows (Scope::profile)
+constexpr int kProfileDeadZoneField = 13, kProfileLevelCurveField = 14;
 extern const ProfileField kProfileFields[kProfileFieldCount];
+
+/** 2.2: the string count of the "Geigen-Preset": 4 .. 7, as calib::Instrument::fromLowestNote
+    counts it (one semitone of tolerance below each open string). */
+int stringsForLowestNote (int lowestNote) noexcept;
+/** The lowest note a string count sets: the open note of its lowest string (G3, C3, F2, B-flat 1). */
+int lowestNoteForStrings (int strings) noexcept;
 
 /** Floats within 1e-4. */
 bool sameProfileValues (const ProfileValues&, const ProfileValues&) noexcept;
@@ -51,8 +63,8 @@ bool sameProfileValues (const ProfileValues&, const ProfileValues&) noexcept;
     that is just the profile's clamped to 2.0's maximum does not count. */
 std::vector<int> outsideChanges (const ProfileValues& outside, const ProfileValues& profile);
 
-/** The preset rule of 2.1, under its profile name: = vm::keepOnPresetLoad (the profile fields
-    and the wiring keep their live values). */
+/** The preset rule of 2.1, under its profile name: = vm::keepOnPresetLoad (the profile fields,
+    since 2.2 the profile's curve too, and the wiring keep their live values). */
 inline void keepProfile (Settings& loaded, const Settings& live)   { keepOnPresetLoad (loaded, live); }
 
 /** The factory preset "Lowest Latenz": Ansprache Schnell, Bewegung Stufenlos, both smoothings 0,

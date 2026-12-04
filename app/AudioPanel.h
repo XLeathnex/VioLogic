@@ -10,6 +10,11 @@
 // controls, the level of the voices and "Auf alle Presets anwenden ...". A line
 // under the heading says where the voices go; the main switch sits at the top
 // right. While the harmonizer is off everything below the routing band is dimmed.
+//
+// 2.2: a third curve, the level of the voices per string ("Pegel je Saite", part of
+// the instrument profile); the curves show the strings of the profile (4 to 7). At
+// the top of the right column the harmonizer's own input trim with its clip lamp
+// and the level of the voices (the output).
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -35,6 +40,10 @@ public:
         float     stereoSpread = 0.35f;     // 0 .. 1
         float     harmonyGainDb = 0.0f;     // -60 .. +6; -60 is shown as minus infinity
         bool      dryKill = false;
+        // 2.2
+        float     harmonyTrimDb = 0.0f;     // -24 .. +12, the harmonizer's input
+        vm::Curve level = vm::curve::defaultLevel();   // dB per played pitch on top of harmonyGainDb, -24 .. +12
+        int       lowestNote = 55;          // the profile's lowest note: which strings the curves show (not changed here)
     };
 
     static constexpr int kWidth = 760, kHeight = 642;
@@ -56,6 +65,10 @@ public:
     /** The pitch being played (fractional MIDI note) for the live line in both
         curves; negative while nothing is played. Repaints only when it moves. */
     void setPlayhead (float midiNote);
+
+    /** 2.2: the harmonizer's input clipped since the last call (AudioHost::Meters::harmonyClip). The
+        lamp stays red for a moment. Cheap at the display rate. */
+    void setClip (bool clipped);
 
     //==========================================================================
     // 2.1: the harmonizer output, chosen in this window
@@ -143,8 +156,22 @@ private:
     juce::ComboBox deviceBox, pairBox;
     ClockHint clockHint;
     juce::TextButton applyAllButton;
-    CurveEditor formantEditor, hiCutEditor;
-    std::array<Block, 4> blocks;   // ensemble, vibrato coupling, stereo spread, level
+    CurveEditor formantEditor, hiCutEditor, levelEditor;   // 2.2: the level per string
+    std::array<Block, 5> blocks;   // 2.2: trim, level (the output), ensemble, vibrato coupling, stereo spread
+
+    /** 2.2: the clip lamp of the trim. */
+    class ClipLamp final : public juce::Component,
+                           public juce::SettableTooltipClient
+    {
+    public:
+        void set (bool clipped);
+        void paint (juce::Graphics&) override;
+
+    private:
+        juce::uint32 litUntil = 0;
+        bool lit = false;
+    };
+    ClipLamp clipLamp;
 
     // The panel lives in a window of its own, so it brings its own tooltips.
     juce::TooltipWindow tooltips { this, 700 };

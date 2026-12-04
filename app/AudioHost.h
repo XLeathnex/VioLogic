@@ -44,6 +44,9 @@ public:
         int   chordScaleRoot = 0, chordScaleType = 0, keyTonic = 0;
         bool  chordActive = false;   ///< a chord was committed since the last reset
         uint32_t chordKeys[4] = {};  ///< held keys of the chord keyboard, bit n = key n
+
+        // --- 2.2
+        bool  harmonyClip = false;   ///< the harmonizer's input (after its trim) clipped since the last snapshot
     };
 
     AudioHost();
@@ -176,6 +179,7 @@ private:
     // meters (2.1)
     hostparts::LevelRange levelRange;              // the display's min/max band
     std::atomic<unsigned> mBowStrokes { 0 };
+    std::atomic<bool> mHarmonyClip { false };   // 2.2: latched until takeMeters()
     std::atomic<uint32_t> mChord { hostparts::packChord (hostparts::ChordFields()) };
     std::atomic<uint32_t> mChordKeys[4] { { 0 }, { 0 }, { 0 }, { 0 } };
 

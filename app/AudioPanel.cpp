@@ -32,22 +32,26 @@ namespace
     constexpr int kLeftW = 440, kColumnGap = 24;
     constexpr int kRightX = kMargin + kLeftW + kColumnGap;             // 480
     constexpr int kRightW = AudioPanel::kWidth - kMargin - kRightX;   // 264
-    constexpr int kEditorGap = 16;
-    constexpr int kEditorH = (kColumnsBottom - kColumnsY - kEditorGap) / 2;   // 216
-    static_assert (kEditorH == 216, "the curve editors keep their 2.0 height");
+    // 2.2: three curves (formant, high-cut, level per string)
+    constexpr int kEditorGap = 10;
+    constexpr int kEditorH = (kColumnsBottom - kColumnsY - 2 * kEditorGap) / 3;   // 142
+    static_assert (kEditorH >= CurveEditor::kMinHeight, "the three curve editors fit");
 
-    // Right column: name lines with the control below.
+    // Right column: name lines with the control below. 2.2: output level and trim at the top.
     constexpr int kNameH = 18;
     constexpr int kRowOffset = 22;                       // a switch row below its name line
     constexpr int kSliderOffset = 20, kSliderH = 24;     // a slider below its name line
-    constexpr int kDropY = kColumnsY + 2;                // centred on the curves' titles; switch row 202 .. 228
-    constexpr int kSep1Y = 147 + kShift;
-    constexpr int kBlockY[] = { 168 + kShift, 240 + kShift, 312 + kShift, 400 + kShift };   // ensemble, coupling, spread | level
-    constexpr int kSep2Y = 378 + kShift;
-    constexpr int kApplyY = 472 + kShift;                // the name line; the button 596 .. 622
+    constexpr int kTopY = kColumnsY + 2;                 // centred on the curves' titles
+    constexpr int kSep1Y = kTopY + 116;                  // 296: under the trim
+    constexpr int kDropY = kSep1Y + 10;                  // switch row 328 .. 354
+    constexpr int kBlockY[] = { kTopY + 58, kTopY, kDropY + 62, kDropY + 120, kDropY + 178 };   // trim under the level | ensemble, coupling, spread
+    constexpr int kSep2Y = kBlockY[4] + kSliderOffset + kSliderH + 14;   // 542
+    constexpr int kApplyY = kSep2Y + 10;                 // the name line; the button 574 .. 600
     constexpr int kApplyW = 264, kApplyH = 26;
+    constexpr int kLampSize = 10, kLampX = kRightX + 192;   // the clip lamp on the trim's name line
     static_assert (kApplyY + kRowOffset + kApplyH <= AudioPanel::kHeight - kMargin, "the last control ends inside the margin");
-    static_assert (kBlockY[3] + kSliderOffset + kSliderH <= kApplyY, "the level slider stays above the apply block");
+    static_assert (kBlockY[0] + kSliderOffset + kSliderH < kSep1Y && kDropY + kRowOffset + 26 < kBlockY[2],
+                   "trim, level and drop-voicing do not touch");
 
     juce::String U (const char* utf8) { return juce::String::fromUTF8 (utf8); }
 
@@ -138,6 +142,37 @@ namespace
         "Harmonie-Pegel: die Lautst\xc3\xa4rke der Harmoniestimmen gegen\xc3\xbc" "ber der Geige, von aus (ganz links) "
         "bis +6 dB. Standard 0 dB: so laut wie die Geige. Leiser, wenn die Stimmen die Melodie zudecken. "
         "Doppelklick: Standard.";
+
+    // 2.2
+    const char* const kTrimTip =
+        "Harmonizer-Eingang (Trim): der Pegel des Geigensignals, bevor der Harmonizer daraus die Stimmen macht, "
+        "\xe2\x88\x92" "24 bis +12 dB. Wirkt nur auf die Harmoniestimmen; die Verst\xc3\xa4rkung f\xc3\xbcr die MIDI-Erkennung "
+        "bleibt, wie sie ist. Leuchtet die rote Lampe bei kr\xc3\xa4" "ftigem Spiel, den Trim senken. Standard 0 dB. "
+        "Doppelklick: Standard.";
+
+    const char* const kClipTip =
+        "Clip-Anzeige: leuchtet rot, wenn der Harmonizer-Eingang nach dem Trim \xc3\xbc" "bersteuert. Dann klingen die "
+        "Stimmen verzerrt: den Trim senken.";
+
+    const char* const kLevelCurveTip =
+        "Pegel je Saite: die Lautst\xc3\xa4rke der Harmoniestimmen je nach gespielter Saite, zus\xc3\xa4tzlich zum "
+        "Harmonie-Pegel, \xe2\x88\x92" "24 bis +12 dB. Gleicht aus, dass der Tonabnehmer manche Saiten lauter abnimmt als "
+        "andere; das Einmessen setzt die Punkte. Jede Saite hat einen eigenen Punkt (Ring: noch nicht gesetzt, ziehen "
+        "setzt ihn). Geh\xc3\xb6rt zum Geigen-Preset und bleibt beim Wechsel des Sound-Presets. Standard: 0 dB \xc3\xbc" "berall.";
+
+    const char* const kLevelCurveStandardTip =
+        "Setzt den Pegel je Saite zur\xc3\xbc" "ck: 0 dB auf allen Saiten.";
+
+    /** "+3 dB", "0 dB", "-6,5 dB" (real minus; whole values without the decimal, so the axis labels fit). */
+    juce::String formatDecibel (float db)
+    {
+        const int tenths = juce::roundToInt (db * 10.0f);
+        if (tenths == 0)
+            return "0 dB";
+        const auto whole = juce::String (std::abs (tenths) / 10);
+        const auto text = (std::abs (tenths) % 10 == 0 ? whole : whole + "," + juce::String (std::abs (tenths) % 10)) + " dB";
+        return (tenths > 0 ? juce::String ("+") : U ("\xe2\x88\x92")) + text;
+    }
 
     const char* const kWetTip =
         "Reines Wet-Routing: Am gew\xc3\xa4hlten Ausgang kommen nur die Harmoniestimmen, ohne die Geige selbst \xe2\x80\x93 "
@@ -247,34 +282,46 @@ AudioPanel::AudioPanel (const Values& v, const juce::String& info)
       dropSwitch (2, U (kDropTip)),
       dryKillSwitch (3, U (kWetTip)),
       formantEditor (U ("Formantkorrektur (Korpus)"), vm::curve::kFormantLow, vm::curve::kFormantHigh, false, formatPercent),
-      hiCutEditor (U ("High-Cut (Wet)"), vm::curve::kHiCutLowHz, vm::curve::kHiCutHighHz, true, formatKilohertz)
+      hiCutEditor (U ("High-Cut (Wet)"), vm::curve::kHiCutLowHz, vm::curve::kHiCutHighHz, true, formatKilohertz),
+      levelEditor (U ("Pegel je Saite"), vm::curve::kLevelLowDb, vm::curve::kLevelHighDb, false, formatDecibel)
 {
     formantEditor.setDefaultCurve (vm::curve::defaultFormant(), U (kFormantStandardTip));
     hiCutEditor.setDefaultCurve (vm::curve::defaultHiCut(), U (kHiCutStandardTip));
+    levelEditor.setDefaultCurve (vm::curve::defaultLevel(), U (kLevelCurveStandardTip));
+    levelEditor.setValueTicks ({ -24.0f, -12.0f, 0.0f, 12.0f });
     formantEditor.setTooltip (U (kFormantTip) + " " + CurveEditor::mouseHelp());
     hiCutEditor.setTooltip (U (kHiCutTip) + " " + CurveEditor::mouseHelp());
+    levelEditor.setTooltip (U (kLevelCurveTip) + " " + CurveEditor::mouseHelp());
 
     // The editors sanitise what they are given; from here on the panel reports their curves.
     formantEditor.setCurve (current.formant);
     hiCutEditor.setCurve (current.hiCut);
+    levelEditor.setCurve (current.level);
     current.formant = formantEditor.getCurve();
     current.hiCut = hiCutEditor.getCurve();
+    current.level = levelEditor.getCurve();
 
-    for (auto* e : { &formantEditor, &hiCutEditor })
+    for (auto* e : { &formantEditor, &hiCutEditor, &levelEditor })
     {
+        e->setInstrument (current.lowestNote);
         e->onChange = [this] (const vm::Curve&) { changed(); };
         addAndMakeVisible (*e);
     }
 
-    setupBlock (blocks[0], U ("Ensemble-Entkopplung"), percent, 0.0, 100.0, 1.0, 100.0, U (kEnsembleTip));
-    setupBlock (blocks[1], U ("Vibrato-Kopplung"), percent, 0.0, 100.0, 1.0, 100.0, U (kCouplingTip));
-    setupBlock (blocks[2], U ("Stereo-Panorama"), percent, 0.0, 100.0, 1.0, 35.0, U (kSpreadTip));
-    setupBlock (blocks[3], U ("Harmonie-Pegel"), decibel, -60.0, 6.0, 0.5, 0.0, U (kLevelTip));
+    setupBlock (blocks[0], U ("Harmonizer-Eingang (Trim)"), decibel, -24.0, 12.0, 0.5, 0.0, U (kTrimTip));
+    setupBlock (blocks[1], U ("Harmonie-Pegel (Ausgang)"), decibel, -60.0, 6.0, 0.5, 0.0, U (kLevelTip));
+    setupBlock (blocks[2], U ("Ensemble-Entkopplung"), percent, 0.0, 100.0, 1.0, 100.0, U (kEnsembleTip));
+    setupBlock (blocks[3], U ("Vibrato-Kopplung"), percent, 0.0, 100.0, 1.0, 100.0, U (kCouplingTip));
+    setupBlock (blocks[4], U ("Stereo-Panorama"), percent, 0.0, 100.0, 1.0, 35.0, U (kSpreadTip));
 
-    blocks[0].slider.setValue (current.ensemble * 100.0, juce::dontSendNotification);
-    blocks[1].slider.setValue (current.vibratoCoupling * 100.0, juce::dontSendNotification);
-    blocks[2].slider.setValue (current.stereoSpread * 100.0, juce::dontSendNotification);
-    blocks[3].slider.setValue (current.harmonyGainDb, juce::dontSendNotification);
+    blocks[0].slider.setValue (current.harmonyTrimDb, juce::dontSendNotification);
+    blocks[1].slider.setValue (current.harmonyGainDb, juce::dontSendNotification);
+    blocks[2].slider.setValue (current.ensemble * 100.0, juce::dontSendNotification);
+    blocks[3].slider.setValue (current.vibratoCoupling * 100.0, juce::dontSendNotification);
+    blocks[4].slider.setValue (current.stereoSpread * 100.0, juce::dontSendNotification);
+
+    clipLamp.setTooltip (U (kClipTip));
+    addAndMakeVisible (clipLamp);
 
     onSwitch.set (current.on);
     dropSwitch.set (current.dropVoicing);
@@ -323,6 +370,37 @@ void AudioPanel::setPlayhead (float midiNote)
 {
     formantEditor.setPlayhead (midiNote);
     hiCutEditor.setPlayhead (midiNote);
+    levelEditor.setPlayhead (midiNote);
+}
+
+void AudioPanel::setClip (bool clipped)
+{
+    clipLamp.set (clipped);
+}
+
+//==============================================================================
+// 2.2: the clip lamp: red for 1.5 s after the input clipped, else a dark dot
+
+void AudioPanel::ClipLamp::set (bool clipped)
+{
+    const auto now = juce::Time::getMillisecondCounter();
+    if (clipped)
+        litUntil = now + 1500;
+    const bool next = litUntil != 0 && now < litUntil;
+    if (next != lit)
+    {
+        lit = next;
+        repaint();
+    }
+}
+
+void AudioPanel::ClipLamp::paint (juce::Graphics& g)
+{
+    const auto r = getLocalBounds().toFloat().reduced (0.5f);
+    g.setColour (lit ? brand::colour::crimson : brand::colour::control);
+    g.fillEllipse (r);
+    g.setColour (lit ? brand::colour::crimson.brighter (0.3f) : brand::colour::separator);
+    g.drawEllipse (r, 1.0f);
 }
 
 juce::String AudioPanel::valueText (const Block& b) const
@@ -335,7 +413,7 @@ juce::String AudioPanel::valueText (const Block& b) const
             return juce::String (juce::roundToInt (v)) + " %";
 
         case decibel:
-            if (v <= b.slider.getMinimum() + 0.01)
+            if (b.slider.getMinimum() <= -59.0 && v <= b.slider.getMinimum() + 0.01)   // the level's "off" (not the trim, 2.2)
                 return minusInfinity() + " dB";
             if (v < 0.0)
                 return minus() + oneDecimal (-v) + " dB";
@@ -355,15 +433,21 @@ void AudioPanel::setValues (const Values& v)
         formantEditor.setCurve (v.formant);
     if (v.hiCut != hiCutEditor.getCurve())
         hiCutEditor.setCurve (v.hiCut);
+    if (v.level != levelEditor.getCurve())
+        levelEditor.setCurve (v.level);
+    for (auto* e : { &formantEditor, &hiCutEditor, &levelEditor })
+        e->setInstrument (v.lowestNote);   // a profile switch changes the strings
 
-    blocks[0].slider.setValue (v.ensemble * 100.0, juce::dontSendNotification);
-    blocks[1].slider.setValue (v.vibratoCoupling * 100.0, juce::dontSendNotification);
-    blocks[2].slider.setValue (v.stereoSpread * 100.0, juce::dontSendNotification);
-    blocks[3].slider.setValue (v.harmonyGainDb, juce::dontSendNotification);
+    blocks[0].slider.setValue (v.harmonyTrimDb, juce::dontSendNotification);
+    blocks[1].slider.setValue (v.harmonyGainDb, juce::dontSendNotification);
+    blocks[2].slider.setValue (v.ensemble * 100.0, juce::dontSendNotification);
+    blocks[3].slider.setValue (v.vibratoCoupling * 100.0, juce::dontSendNotification);
+    blocks[4].slider.setValue (v.stereoSpread * 100.0, juce::dontSendNotification);
 
     current = v;
     current.formant = formantEditor.getCurve();
     current.hiCut = hiCutEditor.getCurve();
+    current.level = levelEditor.getCurve();
     showEnabledState();
     repaint();
 }
@@ -374,6 +458,8 @@ void AudioPanel::showEnabledState()
     const bool on = current.on;
     formantEditor.setEnabled (on);
     hiCutEditor.setEnabled (on);
+    levelEditor.setEnabled (on);
+    clipLamp.setAlpha (on ? 1.0f : 0.5f);
     dropSwitch.row.setEnabled (on);
     applyAllButton.setEnabled (on);
     for (auto& b : blocks)
@@ -385,11 +471,13 @@ void AudioPanel::changed()
     current.on = onSwitch.isOn();
     current.formant = formantEditor.getCurve();
     current.hiCut = hiCutEditor.getCurve();
+    current.level = levelEditor.getCurve();
     current.dropVoicing = dropSwitch.isOn();
-    current.ensemble = (float) (blocks[0].slider.getValue() / 100.0);
-    current.vibratoCoupling = (float) (blocks[1].slider.getValue() / 100.0);
-    current.stereoSpread = (float) (blocks[2].slider.getValue() / 100.0);
-    current.harmonyGainDb = (float) blocks[3].slider.getValue();
+    current.harmonyTrimDb = (float) blocks[0].slider.getValue();
+    current.harmonyGainDb = (float) blocks[1].slider.getValue();
+    current.ensemble = (float) (blocks[2].slider.getValue() / 100.0);
+    current.vibratoCoupling = (float) (blocks[3].slider.getValue() / 100.0);
+    current.stereoSpread = (float) (blocks[4].slider.getValue() / 100.0);
     current.dryKill = dryKillSwitch.isOn();
 
     showEnabledState();
@@ -580,6 +668,8 @@ void AudioPanel::resized()
 
     formantEditor.setBounds (kMargin, kColumnsY, kLeftW, kEditorH);
     hiCutEditor.setBounds (kMargin, kColumnsY + kEditorH + kEditorGap, kLeftW, kEditorH);
+    levelEditor.setBounds (kMargin, kColumnsY + 2 * (kEditorH + kEditorGap), kLeftW, kEditorH);
+    clipLamp.setBounds (kLampX, kBlockY[0] + (kNameH - kLampSize) / 2, kLampSize, kLampSize);
 
     dropSwitch.row.setBounds (kRightX, kDropY + kRowOffset, kSwitchW, kSwitchH);
     for (size_t i = 0; i < blocks.size(); ++i)

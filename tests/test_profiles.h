@@ -54,7 +54,7 @@ namespace profiletest
         return s;
     }
 
-    /** The 14 values, each different from the defaults. */
+    /** The 15 values, each different from the defaults. */
     vm::ProfileValues unusual()
     {
         vm::ProfileValues v;
@@ -72,6 +72,7 @@ namespace profiletest
         v.bridgeMs = 45.0f;
         v.lowestNote = 48;
         v.deadZone = 0.2f;
+        v.levelCurve = vm::curve::make ({ { 48.0f, -3.0f }, { 55.0f, 2.5f }, { 76.0f, -6.0f } });   // 2.2
         return v;
     }
 
@@ -171,8 +172,10 @@ void profilesValues()
     {
         vm::Settings a;
         float zone = 0.06f;
-        if (i == vm::kProfileFieldCount - 1)
+        if (i == vm::kProfileDeadZoneField)
             zone = 0.11f;
+        else if (i == vm::kProfileLevelCurveField)
+            a.harmonyLevelCurve = vm::curve::flat (-2.0f);
         else if (const auto* f = vm::settingsfile::find (vm::kProfileFields[i].key))
             f->set (a, otherValue (*f));
         check (! vm::sameProfileValues (vm::ProfileValues::of (a, zone), vm::ProfileValues()),
@@ -211,7 +214,7 @@ void profilesOutsideChanges()
     check (vm::outsideChanges (outside, narrow).empty(), "profile 0.12, plain key 0.12: no change");
 
     // Each field on its own gives exactly its index; several give them in order.
-    for (int i = 0; i < vm::kProfileFieldCount - 1; ++i)
+    for (int i = 0; i < vm::kProfileTableFields; ++i)
     {
         const auto* f = vm::settingsfile::find (vm::kProfileFields[i].key);
         check (f != nullptr, "kProfileFields[%d] = %s is a table row", i, vm::kProfileFields[i].key);
@@ -229,6 +232,15 @@ void profilesOutsideChanges()
     outside.jumpGuard = false;
     changes = vm::outsideChanges (outside, profile);
     check (changes == std::vector<int> ({ 1, 7, 12 }), "several changes in field order: {1, 7, 12}");
+
+    // 2.2: the harmony level per string is a profile value; versions before 2.2 never write it.
+    outside = profile;
+    outside.levelCurve = vm::curve::defaultLevel();
+    changes = vm::outsideChanges (outside, profile);
+    check (changes.size() == 1 && changes[0] == vm::kProfileLevelCurveField, "a different level curve: {14}");
+    outside.levelCurve = profile.levelCurve;
+    outside.levelCurve.y[1] += 5.0e-5f;
+    check (vm::outsideChanges (outside, profile).empty(), "a level curve within 1e-4: no change");
 }
 
 void profilesPresetRule()
@@ -260,6 +272,8 @@ void profilesPresetRule()
     check (loaded.keyRoot == 9 && loaded.scaleMode == 1 && loaded.response == vm::Response::Fast && near (loaded.harmonyGainDb, -4.0),
            "the preset's key, Ansprache and harmony level come");
     check (loaded.dryKill, "the wiring (dryKill) stays as it is live");
+    check (loaded.harmonyLevelCurve == live.harmonyLevelCurve && loaded.formantCurve == preset.formantCurve,
+           "2.2: the level per string stays (profile), the formant curve comes (sound)");
 
     // Exactly the rows that are not Scope::preset come from live.
     const auto fromLive = differingRows (loaded, preset);
@@ -280,11 +294,14 @@ void profilesPresetRule()
     {
         const auto a = randomSettings (rng);
         auto b = randomSettings (rng);
+        b.harmonyLevelCurve = vm::curve::flat ((float) run * 0.1f);
+        b.hiCutCurve = vm::curve::flat (2000.0f + (float) run);
         const auto bBefore = b;
         vm::keepProfile (b, a);
         bool ok = true;
         for (const auto& f : vm::settingsfile::table())
             ok = ok && near (f.get (b), f.scope == Field::Scope::preset ? f.get (bBefore) : f.get (a));
+        ok = ok && b.harmonyLevelCurve == a.harmonyLevelCurve && b.hiCutCurve == bBefore.hiCutCurve;
         check (ok, "random run %d: the preset rule keeps exactly the profile and wiring rows", run);
     }
 }
@@ -419,14 +436,24 @@ void profilesTableAgrees()
 {
     using namespace profiletest;
 
-    // The rows marked profile are exactly kProfileFields[0..12]; the last is the camera's key.
+    // The rows marked profile are exactly kProfileFields[0..12]; then the camera's key and the level curve.
     const auto keys = vm::settingsfile::keysOf (Field::Scope::profile);
-    check (keys.size() == 13, "13 profile rows in the table (got %d)", (int) keys.size());
+    check (keys.size() == 13 && vm::kProfileTableFields == 13, "13 profile rows in the table (got %d)", (int) keys.size());
     std::set<std::string> fromTable (keys.begin(), keys.end()), fromProfile;
-    for (int i = 0; i < vm::kProfileFieldCount - 1; ++i)
+    for (int i = 0; i < vm::kProfileTableFields; ++i)
         fromProfile.insert (vm::kProfileFields[i].key);
     check (fromTable == fromProfile && fromProfile.size() == 13, "the table's profile rows are kProfileFields[0..12]");
-    check (std::string (vm::kProfileFields[vm::kProfileFieldCount - 1].key) == "padDeadZone", "the 14th value is the camera's padDeadZone");
+    check (std::string (vm::kProfileFields[vm::kProfileDeadZoneField].key) == "padDeadZone", "the 14th value is the camera's padDeadZone");
+    check (std::string (vm::kProfileFields[vm::kProfileLevelCurveField].key) == vm::settingsfile::kHarmonyLevelCurve,
+           "the 15th value is the harmony level curve (2.2)");
+    int profileCurves = 0;
+    for (const auto& c : vm::settingsfile::curves())
+        if (c.inProfile)
+        {
+            ++profileCurves;
+            check (std::string (c.key) == vm::settingsfile::kHarmonyLevelCurve, "the profile's curve is the level curve, not %s", c.key);
+        }
+    check (profileCurves == 1, "one curve belongs to the profile (got %d)", profileCurves);
     for (int i = 0; i < vm::kProfileFieldCount; ++i)
         check (std::strlen (vm::kProfileFields[i].label) > 0, "field %d has a label", i);
 
@@ -463,4 +490,78 @@ void profilesTableAgrees()
     for (const auto& f : vm::settingsfile::table())
         check (near (f.get (loaded), f.scope == Field::Scope::preset ? f.get (before) : f.get (live)),
                "keepOnPresetLoad: %s", f.key);
+}
+
+// 2.2: the string count of the "Geigen-Preset", the level per string, and settings of older versions.
+void profilesStrings22()
+{
+    using namespace profiletest;
+
+    // The string count agrees with the calibration's instrument for every lowest note.
+    for (int n = vm::kAbsLowestNote; n <= 60; ++n)
+        check (vm::stringsForLowestNote (n) == vm::calib::Instrument::fromLowestNote (n).strings,
+               "lowest note %d: %d strings, the calibration says %d", n, vm::stringsForLowestNote (n),
+               vm::calib::Instrument::fromLowestNote (n).strings);
+
+    const int expected[] = { 55, 48, 41, 34 };   // G3, C3, F2, B-flat 1
+    for (int strings = 4; strings <= 7; ++strings)
+    {
+        const int low = vm::lowestNoteForStrings (strings);
+        check (low == expected[strings - 4] && low == vm::calib::Instrument::withStrings (strings).lowest(),
+               "%d strings set the lowest note %d", strings, low);
+        check (vm::stringsForLowestNote (low) == strings, "%d strings: the lowest note shows %d again", strings,
+               vm::stringsForLowestNote (low));
+    }
+    check (vm::lowestNoteForStrings (3) == 55 && vm::lowestNoteForStrings (9) == 34, "string counts outside 4 .. 7 are clamped");
+
+    // The level curve: sanitised by clamped(), part of sameProfileValues.
+    auto v = unusual();
+    v.levelCurve = vm::curve::make ({ { 20.0f, -40.0f }, { 60.0f, 30.0f } });
+    const auto c = v.clamped();
+    check (c.levelCurve.count == 2 && near (c.levelCurve.x[0], vm::curve::kLowNote) && near (c.levelCurve.y[0], -24.0)
+               && near (c.levelCurve.y[1], 12.0), "clamped: the level curve inside B-flat 1 .. E6 and -24 .. +12 dB");
+    v.levelCurve.count = 0;
+    check (v.clamped().levelCurve == vm::curve::defaultLevel(), "clamped: an empty level curve becomes 0 dB everywhere");
+    check (vm::ProfileValues().levelCurve == vm::Settings().harmonyLevelCurve, "the profile's level default is the settings default");
+
+    // Settings text of 2.1 (no 2.2 keys): every 2.2 value has its default, i.e. 2.1's behaviour.
+    vm::Settings old;
+    old.inputGainDb = 7.0f;
+    old.lowestNote = 41;
+    std::string text = vm::settingsfile::toText (old);
+    std::string without;
+    std::istringstream lines (text);
+    for (std::string line; std::getline (lines, line);)
+    {
+        const auto key = line.substr (0, line.find ('='));
+        if (key != "rootInHarmony" && key != "glissLock" && key != "harmonyTrimDb" && key != "doubleString" && key != "harmonyLevelCurve")
+            without += line + "\n";
+    }
+    vm::Settings fresh;
+    check (vm::settingsfile::fromText (without, fresh), "2.1's settings text reads");
+    check (fresh.rootInHarmony && ! fresh.glissLock && ! fresh.doubleString && near (fresh.harmonyTrimDb, 0.0)
+               && fresh.harmonyLevelCurve == vm::curve::defaultLevel() && near (fresh.inputGainDb, 7.0) && fresh.lowestNote == 41,
+           "2.1's settings: the 2.2 values are the defaults, the rest is kept");
+
+    // ...and 2.2's text gives every 2.2 value back.
+    vm::Settings now;
+    now.rootInHarmony = false;
+    now.glissLock = true;
+    now.doubleString = true;
+    now.harmonyTrimDb = -6.5f;
+    now.harmonyLevelCurve = vm::curve::make ({ { 41.0f, -4.0f }, { 55.0f, 1.5f }, { 76.0f, -2.0f } });
+    vm::Settings back;
+    check (vm::settingsfile::fromText (vm::settingsfile::toText (now), back), "2.2's settings text reads");
+    check (! back.rootInHarmony && back.glissLock && back.doubleString && near (back.harmonyTrimDb, -6.5)
+               && vm::sameProfileValues (vm::ProfileValues::of (back, 0.06f), vm::ProfileValues::of (now, 0.06f)),
+           "2.2's settings text: the switches, the trim and the level per string come back");
+
+    // A profile switch brings the level curve, a preset load does not touch it.
+    vm::Settings live;
+    unusual().applyTo (live);
+    check (live.harmonyLevelCurve == unusual().levelCurve, "applyTo sets the level curve");
+    vm::Settings preset;
+    preset.harmonyLevelCurve = vm::curve::flat (6.0f);
+    vm::keepProfile (preset, live);
+    check (preset.harmonyLevelCurve == live.harmonyLevelCurve, "a preset load keeps the profile's level curve");
 }

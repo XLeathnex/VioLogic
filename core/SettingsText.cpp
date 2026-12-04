@@ -211,7 +211,7 @@ const std::vector<CurveField>& curves()
     static const std::vector<CurveField> list = {
         { kFormantCurve, &E::formantCurve, curve::kFormantLow, curve::kFormantHigh, &curve::defaultFormant },
         { kHiCutCurve,   &E::hiCutCurve,   curve::kHiCutLowHz, curve::kHiCutHighHz, &curve::defaultHiCut },
-        { kHarmonyLevelCurve, &E::harmonyLevelCurve, curve::kLevelLowDb, curve::kLevelHighDb, &curve::defaultLevel }
+        { kHarmonyLevelCurve, &E::harmonyLevelCurve, curve::kLevelLowDb, curve::kLevelHighDb, &curve::defaultLevel, true }   // 2.2: profile
     };
     return list;
 }
@@ -417,6 +417,11 @@ void keepOnPresetLoad (Settings& loaded, const Settings& live)
     for (const auto& f : settingsfile::table())
         if (f.scope != settingsfile::Field::Scope::preset)
             f.set (loaded, f.get (live));
+
+    // 2.2: the profile's curve (the harmony level per string) stays as well
+    for (const auto& c : settingsfile::curves())
+        if (c.inProfile)
+            loaded.*(c.member) = live.*(c.member);
 }
 
 } // namespace vm
