@@ -210,6 +210,169 @@ inline void harmonizer22()
         check (std::abs (hzDb (hzRms (lower, a, b)) - hzDb (r0) + 6.0) < 0.3, "the level curve adds to the harmony level");
         check (std::abs (hzDb (hzRms (trimmed, a, b)) - hzDb (r0) + 6.0) < 0.3, "the trim sets what the voices are made from");
     }
+
+    // --- 6. Fix round: a bow lift (the level falls 16 dB and stays) releases the voices from the level
+    // they had, not from the loop's own louder level (that came back up by 9..20 dB for ~50 ms).
+    {
+        const double lift = 0.6;
+        const std::vector<float> in = hz22Tone (fs, hz, 1.2, [lift] (double t) { return 0.25 * hz22Dip (t, lift, 1.0e9, 0.16); });
+        vm::Settings s = hzSettings();
+        s.releaseMs = 240.0f;
+        const std::vector<float> y = hzRun (in, fs, s, [&] (long long) { return hzFrame (true, period, { 4.0f, 7.0f }); }).mono();
+        const double ref = hzRms (y, (long long) ((lift - 0.12) * fs), (long long) ((lift - 0.02) * fs));
+        const double ms3 = 3000.0 * period / fs;   // three periods
+        const std::vector<double> e = hz22Envelope (y, fs, lift + 0.03, lift + 0.2, ms3);
+        double hi = 0.0, lo = 1e9;
+        for (size_t i = 0; i < e.size(); ++i)
+        {
+            hi = std::max (hi, e[i]);
+            if ((double) i * ms3 < 70.0)
+                lo = std::min (lo, e[i]);
+        }
+        info ("bow lift -16 dB: voices at most %.1f dB, at least %.1f dB within 100 ms", hzDb (hi) - hzDb (ref), hzDb (lo) - hzDb (ref));
+        check (hi < 0.3 * ref, "no swell after a bow lift (%.1f dB, the input is at -16 dB)", hzDb (hi) - hzDb (ref));
+        check (lo > 0.03 * ref, "and no dropout (%.1f dB)", hzDb (lo) - hzDb (ref));
+    }
+
+    // --- 7. Fix round: with dryKill the root (the violin itself) stays at full where chords
+    // crossfade (overlap 0: it dipped 6 dB) and at a sudden piano (it faded with the release).
+    {
+        const double change = 0.4, piano = 0.8;
+        const std::vector<float> in = hz22Tone (fs, hz, 1.3, [piano] (double t) { return 0.2 * hz22Dip (t, piano, 1.0e9, 0.2); });
+        const auto run = [&] (bool root)
+        {
+            vm::Settings s = hzSettings();
+            s.releaseMs = 240.0f;
+            s.overlapMs = 0.0f;
+            return hzRun (in, fs, s, [&] (long long pos) {
+                vm::Harmonizer::Frame f = hzFrame (true, period, { (double) pos / fs < change ? 12.0f : 7.0f });
+                f.root = root;
+                return f;
+            }).mono();
+        };
+        const std::vector<float> with = run (true), without = run (false);
+        std::vector<float> r (in.size());
+        for (size_t i = 0; i < r.size(); ++i)
+            r[i] = with[i] - without[i];
+        // the root against the input, period by period
+        const long long w = (long long) std::lround (period);
+        double worst = 0.0;
+        for (long long a = (long long) (0.2 * fs); a + w < (long long) (1.2 * fs); a += w)
+            worst = std::min (worst, hzDb (hzRms (r, a, a + w)) - hzDb (hzRms (in, a, a + w)));
+        info ("root while playing: worst %.2f dB against the violin (crossfade, sudden piano)", worst);
+        check (worst > -0.5, "the root stays at full while the violin plays (%.2f dB)", worst);
+    }
+
+    // --- 8. Fix round: the root ends over the release time once the note has ended, from where it was.
+    {
+        const double end = 0.5;
+        const std::vector<float> in = hz22Tone (fs, hz, 1.0, [] (double) { return 0.3; });
+        const auto run = [&] (bool root)
+        {
+            vm::Settings s = hzSettings();
+            s.releaseMs = 240.0f;
+            return hzRun (in, fs, s, [&] (long long pos) {
+                vm::Harmonizer::Frame f = hzFrame ((double) pos / fs < end, period, { 7.0f });
+                f.root = root;
+                return f;
+            }).mono();
+        };
+        const std::vector<float> with = run (true), without = run (false);
+        std::vector<float> r (in.size());
+        for (size_t i = 0; i < r.size(); ++i)
+            r[i] = with[i] - without[i];
+        const auto at = [&] (double t) { return hzRms (r, (long long) (t * fs), (long long) ((t + 0.01) * fs)) / hzRms (in, (long long) (t * fs), (long long) ((t + 0.01) * fs)); };
+        info ("root after the note: %.2f after 20 ms, %.2f after 120 ms, %.3f after 300 ms", at (end + 0.02), at (end + 0.12), at (end + 0.3));
+        check (at (end + 0.02) > 0.8 && at (end + 0.12) > 0.3 && at (end + 0.12) < 0.7 && at (end + 0.3) < 0.01,
+               "the root fades over the release time");
+    }
+
+    // --- 9. Fix round: engaging the freeze while the violin already moves on (D4 -> G4 5 ms later): the
+    // outgoing chord fades out on the loop, not on the live input (that gave the new note's pitches).
+    {
+        const double on = 0.5, next = 0.505;
+        const auto run = [&] (bool moves)
+        {
+            std::vector<float> in = hz22Tone (fs, hz, 0.8, [] (double) { return 0.4; });
+            const std::vector<float> g4 = hz22Tone (fs, noteToHz (67.0), 0.8, [] (double) { return 0.4; });
+            if (moves)
+                for (size_t i = (size_t) (next * fs); i < in.size(); ++i)
+                    in[i] = g4[i];
+            vm::Settings s = hzSettings();
+            return hzRun (in, fs, s, [&] (long long pos) {
+                return hzFrame (true, period, { 4.0f, 7.0f }, (double) pos / fs >= on);   // the engine sends the frozen period
+            }).mono();
+        };
+        const std::vector<float> moved = run (true), held = run (false);
+        std::vector<float> d (moved.size());
+        for (size_t i = 0; i < d.size(); ++i)
+            d[i] = moved[i] - held[i];
+        const long long a = (long long) ((next + 0.012) * fs), b = (long long) ((on + 0.08) * fs);
+        const double err = hzDb (hzRms (d, a, b)) - hzDb (hzRms (held, a, b));
+        info ("freeze engaged as the note changes: %.1f dB of foreign content while it crossfades", err);
+        check (err < -40.0, "the crossfade does not play the next note (%.1f dB)", err);
+    }
+
+    // --- 10. Fix round: pulling the trim down 12 dB while bowing is a level change, not a bow lift.
+    {
+        const double move = 0.5;
+        const std::vector<float> in = hz22Tone (fs, hz, 1.2, [] (double) { return 0.3; });
+        vm::Settings s = hzSettings();
+        s.releaseMs = 240.0f;
+        vm::Harmonizer h;
+        h.prepare (fs);
+        HzOut out;
+        out.left.assign (in.size(), 0.0f);
+        out.right.assign (in.size(), 0.0f);
+        for (size_t pos = 0; pos < in.size(); pos += 64)
+        {
+            s.harmonyTrimDb = (double) pos / fs < move ? 0.0f : -12.0f;
+            h.setFrame (hzFrame (true, period, { 4.0f, 7.0f }));
+            const int n = (int) std::min<size_t> (64, in.size() - pos);
+            h.process (in.data() + pos, out.left.data() + pos, out.right.data() + pos, n, s);
+        }
+        const std::vector<float> y = out.mono();
+        const double ref = hzRms (y, (long long) ((move - 0.1) * fs), (long long) (move * fs));
+        const std::vector<double> e = hz22Envelope (y, fs, move + 0.03, move + 0.6, 20.0);
+        double hi = 0.0, lo = 1e9;
+        for (double v : e)
+        {
+            hi = std::max (hi, v);
+            lo = std::min (lo, v);
+        }
+        info ("trim 0 -> -12 dB while bowing: voices between %.1f and %.1f dB", hzDb (lo) - hzDb (ref), hzDb (hi) - hzDb (ref));
+        check (hzDb (hi) - hzDb (ref) < -10.5 && hzDb (lo) - hzDb (ref) > -13.5, "the voices just go 12 dB down (%.1f .. %.1f dB)",
+               hzDb (lo) - hzDb (ref), hzDb (hi) - hzDb (ref));
+    }
+
+    // --- 11. Fix round: the output itself (dry + wet, dryKill off) over full scale lights the clip LED,
+    // although neither the input nor the wet sum reaches it.
+    {
+        const std::vector<float> in = hz22Tone (fs, hz, 0.6, [] (double) { return 0.95; });
+        const auto run = [&] (bool dryKill, vm::Harmonizer& h)
+        {
+            vm::Settings s = hzSettings();
+            s.dryKill = dryKill;
+            s.harmonyGainDb = -9.0f;
+            h.prepare (fs);
+            return hzRun (in, fs, s, [&] (long long) { return hzFrame (true, period, { -12.0f, 4.0f, 7.0f }); }, 64, 64, &h).mono();
+        };
+        vm::Harmonizer h;
+        const std::vector<float> wet = run (true, h);
+        const bool wetClip = h.clipping();
+        const std::vector<float> sum = run (false, h);
+        double inPeak = 0.0, wetPeak = 0.0, sumPeak = 0.0;
+        for (size_t i = 0; i < in.size(); ++i)
+        {
+            inPeak = std::max (inPeak, (double) std::abs (in[i]));
+            wetPeak = std::max (wetPeak, (double) std::abs (wet[i]));
+            sumPeak = std::max (sumPeak, (double) std::abs (sum[i]));
+        }
+        info ("clip LED: input peak %.2f, wet %.2f, output %.2f", inPeak, wetPeak, sumPeak);
+        check (inPeak < 0.99 && ! wetClip && sumPeak > 1.0, "the case is set up (input %.2f, wet %.2f, output %.2f)",
+               inPeak, wetPeak, sumPeak);
+        check (h.clipping(), "an output over full scale lights the clip LED");
+    }
 }
 
 /** The engine's side: root flag, glissando lock, legato step, voices for the display, true bypass. */
