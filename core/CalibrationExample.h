@@ -37,8 +37,9 @@ struct ExamplePlan
 /** What the example of a take plays. Empty for the quiet take. */
 ExamplePlan examplePlan (const TakeId&, const Instrument&);
 
-/** The example's length in samples at this rate (0: none). At most kExampleMaxSec. */
-constexpr double kExampleMaxSec = 4.0;
+/** The example's length in samples at this rate (0: none). At most kExampleMaxSec (2.2: 4.5 s, the
+    runs up and down twice). */
+constexpr double kExampleMaxSec = 4.5;
 int exampleLength (const TakeId&, const Instrument&, double sampleRate);
 
 /** Renders the example into `out` (mono, `capacity` samples); returns the samples written (cut

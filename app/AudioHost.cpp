@@ -67,6 +67,7 @@ AudioHost::Meters AudioHost::takeMeters() noexcept
     m.frozenNote = mFrozenNote.load();
     m.running = mRunning.load();
     m.hasInput = mHasInput.load();
+    m.hasOutput = mHasOutput.load();   // 2.2
     m.sampleRate = mSampleRate.load();
     m.blockSize = mBlockSize.load();
     m.midiMessages = mMidiMessages.load();
@@ -319,6 +320,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
 
     // 2.2: the calibration's example, on top of whatever the engine put out
     mixOneShot (firstOut, secondOut, numSamples);
+    mHasOutput.store (firstOut != nullptr);
 
     if (peak > mInputPeak.load())
         mInputPeak.store (peak);
@@ -476,6 +478,7 @@ void AudioHost::audioDeviceStopped()
     send (events);
 
     mRunning.store (false);
+    mHasOutput.store (false);   // 2.2
     mActive.store (false);
     mHeld.store (false);
     mTriadCount.store (0);

@@ -1259,6 +1259,7 @@ const TestCase kTests[] = {
     { "calibration 2.2: protocol", calib22Protocol },
     { "calibration 2.2: search keeps the value", calib22Search },
     { "calibration 2.2: re-strikes", calib22Restrikes },
+    { "calibration 2.2: level per string in the Geigen-Preset", calib22LevelCurve },   // 2.2 fix round
     // 2.1: instrument profiles and the updater
     { "profiles: values", profilesValues },
     { "profiles: outside changes", profilesOutsideChanges },

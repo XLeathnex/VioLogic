@@ -67,10 +67,25 @@ namespace
         p.seconds = t + 0.35;
     }
 
-    /** First position up and down: open, whole tone, major third, fourth, fifth (the goal's range). */
+    /** A run up and down twice over the notes (17): the take wants 12 counted notes (goalFor), and the
+        live counter hears some slurred steps as one bend, so a player who copies the example completes it. */
+    std::vector<int> twice (const std::vector<int>& up)
+    {
+        std::vector<int> run;
+        for (int round = 0; round < 2; ++round)
+        {
+            for (size_t i = round == 0 ? 0 : 1; i < up.size(); ++i)
+                run.push_back (up[i]);
+            for (size_t i = up.size() - 1; i-- > 0;)
+                run.push_back (up[i]);
+        }
+        return run;
+    }
+
+    /** First position: open, whole tone, major third, fourth, fifth (the goal's range), up and down twice. */
     std::vector<int> scaleOn (int open)
     {
-        return { open, open + 2, open + 4, open + 5, open + 7, open + 5, open + 4, open + 2, open };
+        return twice ({ open, open + 2, open + 4, open + 5, open + 7 });
     }
 
     double noteHz (double note) noexcept   { return 440.0 * std::pow (2.0, (note - 69.0) / 12.0); }
@@ -100,39 +115,39 @@ ExamplePlan examplePlan (const TakeId& id, const Instrument& in)
     {
         case Step::silence:
             break;
-        case Step::openLong:        // forte, whole bow, held
-            strokes (p, { open }, 2.8, 0.0, kForte, 0.15f, 0.3f, true);
+        case Step::openLong:        // forte, whole bow, held longer than the 3 s the take wants
+            strokes (p, { open }, 3.4, 0.0, kForte, 0.15f, 0.3f, true);
             break;
-        case Step::openShort:       // separated strokes, a short pause between, mezzoforte
-            strokes (p, { open, open, open, open }, 0.4, 0.65, kMezzo, 0.04f, 0.08f, true);
+        case Step::openShort:       // the 6 separated strokes of the instruction, a short pause between, mezzoforte
+            strokes (p, { open, open, open, open, open, open }, 0.4, 0.6, kMezzo, 0.04f, 0.08f, true);
             break;
         case Step::openStaccato:    // short, crisp strokes
             strokes (p, { open, open, open, open, open, open, open, open }, 0.09, 0.28, kMezzo, 0.006f, 0.04f, true);
             break;
-        case Step::runLegato:       // first position up and down, slurred, soft
-            slurred (p, scaleOn (open), 0.3, kPiano, open);
+        case Step::runLegato:       // first position up and down twice, slurred, soft
+            slurred (p, scaleOn (open), 0.22, kPiano, open);
             break;
         case Step::runDetache:      // one bow change per note, normal level
-            strokes (p, scaleOn (open), 0.24, 0.27, kMezzo, 0.03f, 0.03f, false);
+            strokes (p, scaleOn (open), 0.2, 0.23, kMezzo, 0.03f, 0.03f, false);
             break;
         case Step::runStaccato:     // the same run, every note short
-            strokes (p, scaleOn (open), 0.09, 0.24, kMezzo, 0.006f, 0.03f, false);
+            strokes (p, scaleOn (open), 0.09, 0.22, kMezzo, 0.006f, 0.03f, false);
             break;
-        case Step::eHigh:           // A5 to E6 in the 3rd position, as the variant asks
+        case Step::eHigh:           // A5 to E6 in the 3rd position, up and down twice, as the variant asks
         {
-            const std::vector<int> run = { 81, 83, 85, 86, 88, 86, 85, 83, 81 };
+            const std::vector<int> run = twice ({ 81, 83, 85, 86, 88 });
             if (id.variant <= 0)
-                slurred (p, run, 0.3, kPiano, -1);
+                slurred (p, run, 0.22, kPiano, -1);
             else if (id.variant == 1)
-                strokes (p, run, 0.24, 0.27, kMezzo, 0.03f, 0.03f, false);
+                strokes (p, run, 0.2, 0.23, kMezzo, 0.03f, 0.03f, false);
             else
-                strokes (p, run, 0.09, 0.24, kMezzo, 0.006f, 0.03f, false);
+                strokes (p, run, 0.09, 0.22, kMezzo, 0.006f, 0.03f, false);
             break;
         }
-        case Step::doubleStop:      // held double stops, mezzoforte
+        case Step::doubleStop:      // held double stops, mezzoforte, together longer than the 3 s the take wants
         {
             const DoubleStop ds = doubleStopOf (id, in);
-            const double each = ds.count > 1 ? 1.4 : 2.6;
+            const double each = ds.count > 1 ? 1.6 : 3.3;
             double t = kStart;
             for (int k = 0; k < ds.count; ++k)
             {

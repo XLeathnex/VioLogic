@@ -54,6 +54,7 @@ public:
         float audioVoice[vm::scale::kMaxVoices] = {};   ///< their pitches, fractional MIDI notes
         // --- 2.2
         bool  harmonyClip = false;   ///< the harmonizer's input (after its trim) clipped since the last snapshot
+        bool  hasOutput = false;     ///< 2.2: the device has an active output channel (the calibration's examples)
     };
 
     /** 2.2: what the audio callback costs, for the performance view. Totals since the device
@@ -148,6 +149,8 @@ public:
     void stopOneShot() noexcept;
     /** The sound has not ended yet. */
     bool oneShotPlaying() const noexcept   { return shotData.load() != nullptr; }
+    /** 2.2: the running device has an output channel the one-shot can play on. */
+    bool hasOutput() const noexcept        { return mRunning.load() && mHasOutput.load(); }
 
     juce::String lastError() const;
 
@@ -216,6 +219,7 @@ private:
     std::atomic<const float*> shotData { nullptr };
     std::atomic<int> shotLength { 0 }, shotPos { 0 };
     std::atomic<bool> shotReading { false };       // the audio thread is inside its mix
+    std::atomic<bool> mHasOutput { false };        // 2.2: the callback has an output channel
     void mixOneShot (float* left, float* right, int numSamples) noexcept;
 
     // meters (2.1)

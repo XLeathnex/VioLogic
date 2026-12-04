@@ -698,8 +698,20 @@ void calibOutThreshold()
         calPrintChanges (r);
         const auto* gateOff = calChange (r, "gateOffDb");
         check (r.detectionAfter.gateOffDb <= r.detectionAfter.gateDb - 3.0f + 1.0e-4f, "ringing: Out <= In - 3");
-        check (r.after.hangP90Ms <= r.before.hangP90Ms + 10.0f, "ringing: the release is not longer after (%.0f / %.0f ms)",
-               (double) r.after.hangP90Ms, (double) r.before.hangP90Ms);
+        // 2.2 fix round: In and Out are judged on the same lowest note. The calibration also sets
+        // lowestNote 34 -> 55 (the G string, correct); with 2.2's detection the other range moves the
+        // re-attack at the next stroke by about 5 ms, and that decides whether a stroke ringing into
+        // the next one counts in the hang P90 (245 or 255 ms with any In and Out).
+        auto oldThresholds = r.detectionBefore;
+        oldThresholds.lowestNote = r.detectionAfter.lowestNote;
+        const auto ring = calEvalSteps (inputs, r, oldThresholds, { St::openShort });
+        const float reachable = cal::detail::percentile (ring.hangMs, 90.0f);
+        if (gVerbose)
+            info ("ringing: hang P90 after %.1f ms, old In/Out on the same lowest note %.1f, before %.1f",
+                  (double) r.after.hangP90Ms, (double) reachable, (double) r.before.hangP90Ms);
+        check (r.after.hangP90Ms <= reachable + 10.0f,
+               "ringing: the release is not longer after (%.1f ms; %.1f with the old In/Out on the same lowest note, %.1f before)",
+               (double) r.after.hangP90Ms, (double) reachable, (double) r.before.hangP90Ms);
         if (r.after.hangP90Ms > 150.0f)
             check (calHasFinding (r, "hang-remaining", cal::Verdict::parameter) && gateOff != nullptr && gateOff->limit == cal::Limit::high,
                    "a release that stays long: Out am Anschlag and a parameter finding");

@@ -314,7 +314,7 @@ namespace
                + ",\"stepName\":" + jsonString (stepName (t.id.step))
                + ",\"string\":" + (open > 0 ? jsonString (noteText ((float) open, false)) : std::string ("null"))
                + ",\"openNote\":" + (open > 0 ? std::to_string (open) : std::string ("null"))
-               + ",\"variant\":" + (t.id.step == Step::eHigh ? std::to_string (t.id.variant) : std::string ("null"))
+               + ",\"variant\":" + (t.id.step == Step::eHigh || t.id.step == Step::doubleStop ? std::to_string (t.id.variant) : std::string ("null"))
                + ",\"file\":" + (hasAudio ? jsonString ("audio/" + id + ".wav") : std::string ("null"))
                + ",\"telemetry\":" + (hasAudio ? jsonString ("telemetry/" + id + ".csv") : std::string ("null"))
                + ",\"live\":" + (! t.liveHops.empty() ? jsonString ("telemetry/" + id + "-live.csv") : std::string ("null"))
@@ -381,8 +381,8 @@ namespace
         for (size_t c = 0; c < r.changes.size(); ++c)
         {
             const Change& ch = r.changes[c];
-            const bool preset = ch.key.rfind ("formantCurve", 0) == 0 || ch.key.rfind ("hiCutCurve", 0) == 0 || ch.key == "harmonyGainDb"
-                              || ch.key.rfind ("harmonyLevelCurve", 0) == 0;
+            // 2.2: the level per string (harmonyLevelCurve@...) is kept in the Geigen-Preset (scope profile)
+            const bool preset = ch.key.rfind ("formantCurve", 0) == 0 || ch.key.rfind ("hiCutCurve", 0) == 0 || ch.key == "harmonyGainDb";
             j += std::string (c > 0 ? "," : "") + "\n    {\"key\":" + jsonString (ch.key) + ",\"label\":" + jsonString (ch.label)
                + ",\"scope\":" + jsonString (preset ? "preset" : "profile") + ",\"unit\":" + jsonString (ch.unit)
                + ",\"before\":" + jsonNumber (ch.before) + ",\"after\":" + jsonNumber (ch.after) + ",\"wanted\":" + jsonNumber (ch.wanted)

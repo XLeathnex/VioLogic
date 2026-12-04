@@ -151,7 +151,7 @@ namespace
 
     bool differs (double a, double b) noexcept   { return std::abs (a - b) > 1.0e-4; }
 
-    /** "28.11.2026 (Profil \"Meine Geige\")" from AppSettings::lastCalibration, "noch nie" without one. */
+    /** "28.11.2026 (Geigen-Preset \"Meine Geige\")" from AppSettings::lastCalibration, "noch nie" without one. */
     juce::String lastCalibrationText (const juce::String& json)
     {
         if (json.isEmpty())
@@ -163,7 +163,7 @@ namespace
         auto text = date.substring (8, 10) + "." + date.substring (5, 7) + "." + date.substring (0, 4);
         const auto profile = v["profile"].toString();
         if (profile.isNotEmpty())
-            text << " (Profil " << quoted (profile) << ")";
+            text << " (Geigen-Preset " << quoted (profile) << ")";
         if (v["mode"].toString() == "pro")
             text << ", Profimodus";
         return text;
@@ -919,7 +919,7 @@ void CalibrationWizard::rebuildTable()
     // --- detection: the instrument profile
     const auto& b = r->detectionBefore;
     const auto& a = r->detectionAfter;
-    section (U ("Erkennung \xe2\x80\x93 Profil ") + quoted (session.host.profileName()));
+    section (U ("Erkennung \xe2\x80\x93 Geigen-Preset ") + quoted (session.host.profileName()));
     {
         const auto* c = change ("gainDb");
         value (U ("Verst\xc3\xa4rkung"), decibel (b.inputGainDb, true), decibel (a.inputGainDb, true),
@@ -992,7 +992,13 @@ void CalibrationWizard::rebuildTable()
                differs (r->soundBefore.harmonyGainDb, r->soundAfter.harmonyGainDb), { c },
                c != nullptr ? decibel (c->wanted, true) : juce::String());
     }
-    // 2.2: the harmony level per string (the curve's point at each open string), strings with E first
+    // 2.2: the harmony level per string (the curve's point at each open string), strings with E first;
+    // it is kept in the Geigen-Preset, not in the Sound-Preset
+    bool levelMeasured = false;
+    for (const auto& c : r->changes)
+        levelMeasured = levelMeasured || (c.key.rfind ("harmonyLevelCurve@", 0) == 0 && c.measured);
+    if (levelMeasured)
+        section (U ("Pegel je Saite \xe2\x80\x93 Geigen-Preset ") + quoted (session.host.profileName()));
     for (auto it = r->changes.rbegin(); it != r->changes.rend(); ++it)
         if (it->key.rfind ("harmonyLevelCurve@", 0) == 0 && it->measured)
             value (U (it->label), decibel (it->before, true), decibel (it->after, true), it->changed, { &*it }, decibel (it->wanted, true));
@@ -1255,7 +1261,7 @@ void CalibrationWizard::paintIntro (juce::Graphics& g)
     const bool camera = host.cameraDelivering();
     const std::pair<juce::String, juce::String> facts[] = {
         { U ("Geigen-Preset"), quoted (host.profileName()) },
-        { U ("Preset"), host.presetSlot() > 0 ? host.presetLabel() : U ("kein Preset geladen") },
+        { U ("Sound-Preset"), host.presetSlot() > 0 ? host.presetLabel() : U ("kein Sound-Preset geladen") },
         { U ("Harmonizer gemessen mit"), measuredWith (engine) },
         { U ("Kamera"), camera ? U ("an \xe2\x80\x93 die Totzone wird beim Spielen gemessen.") : U ("aus \xe2\x80\x93 die Totzone bleibt, wie sie ist.") },
         { U ("Audio"), host.audioDescription() },
