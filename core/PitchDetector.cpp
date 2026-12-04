@@ -86,23 +86,123 @@ namespace
             sum += a[i] * b[i];
         return sum;
     }
+
+    // 2.2: dotProduct for the short runs at the ends of a window (less set-up)
+    inline float shortDot (const float* a, const float* b, int n) noexcept
+    {
+        int i = 0;
+        float sum = 0.0f;
+       #if VIOLINMIDI_SSE
+        if (n >= 4)
+        {
+            __m128 s0 = _mm_mul_ps (_mm_loadu_ps (a), _mm_loadu_ps (b));
+            for (i = 4; i + 4 <= n; i += 4)
+                s0 = _mm_add_ps (s0, _mm_mul_ps (_mm_loadu_ps (a + i), _mm_loadu_ps (b + i)));
+            s0 = _mm_add_ps (s0, _mm_movehl_ps (s0, s0));
+            s0 = _mm_add_ss (s0, _mm_shuffle_ps (s0, s0, 1));
+            sum = _mm_cvtss_f32 (s0);
+        }
+       #elif VIOLINMIDI_NEON
+        if (n >= 4)
+        {
+            float32x4_t s0 = vmulq_f32 (vld1q_f32 (a), vld1q_f32 (b));
+            for (i = 4; i + 4 <= n; i += 4)
+                s0 = vaddq_f32 (s0, vmulq_f32 (vld1q_f32 (a + i), vld1q_f32 (b + i)));
+           #if defined (__aarch64__) || defined (_M_ARM64)
+            sum = vaddvq_f32 (s0);
+           #else
+            float lanes[4];
+            vst1q_f32 (lanes, s0);
+            sum = (lanes[0] + lanes[1]) + (lanes[2] + lanes[3]);
+           #endif
+        }
+       #endif
+        for (; i < n; ++i)
+            sum += a[i] * b[i];
+        return sum;
+    }
+
+    // 2.2: c[t] += row[t] for t = from..last
+    inline void addRow (float* __restrict c, const float* __restrict row, int from, int last) noexcept
+    {
+        for (int t = from; t <= last; ++t)
+            c[t] += row[t];
+    }
+
+    // 2.2: row[t] = sum of a[j] * a[j - t], j = 0..n-1, for the 16 lags t = tau..tau + 15.
+    // Sixteen lags share each sample, so a block's correlation with every lag costs
+    // less than one vector operation per product.
+    inline void blockLags16 (const float* a, int n, int tau, float* row) noexcept
+    {
+       #if VIOLINMIDI_SSE
+        __m128 s0 = _mm_setzero_ps(), s1 = s0, s2 = s0, s3 = s0;
+        for (int j = 0; j < n; ++j)
+        {
+            const __m128 x = _mm_set1_ps (a[j]);
+            const float* p = a + (j - tau - 15);   // p[15] belongs to lag tau, p[0] to tau + 15
+            s0 = _mm_add_ps (s0, _mm_mul_ps (x, _mm_loadu_ps (p)));
+            s1 = _mm_add_ps (s1, _mm_mul_ps (x, _mm_loadu_ps (p + 4)));
+            s2 = _mm_add_ps (s2, _mm_mul_ps (x, _mm_loadu_ps (p + 8)));
+            s3 = _mm_add_ps (s3, _mm_mul_ps (x, _mm_loadu_ps (p + 12)));
+        }
+        _mm_storeu_ps (row + tau,      _mm_shuffle_ps (s3, s3, _MM_SHUFFLE (0, 1, 2, 3)));
+        _mm_storeu_ps (row + tau + 4,  _mm_shuffle_ps (s2, s2, _MM_SHUFFLE (0, 1, 2, 3)));
+        _mm_storeu_ps (row + tau + 8,  _mm_shuffle_ps (s1, s1, _MM_SHUFFLE (0, 1, 2, 3)));
+        _mm_storeu_ps (row + tau + 12, _mm_shuffle_ps (s0, s0, _MM_SHUFFLE (0, 1, 2, 3)));
+       #elif VIOLINMIDI_NEON
+        float32x4_t s0 = vdupq_n_f32 (0.0f), s1 = s0, s2 = s0, s3 = s0;
+        for (int j = 0; j < n; ++j)
+        {
+            const float32x4_t x = vdupq_n_f32 (a[j]);
+            const float* p = a + (j - tau - 15);
+            s0 = vaddq_f32 (s0, vmulq_f32 (x, vld1q_f32 (p)));
+            s1 = vaddq_f32 (s1, vmulq_f32 (x, vld1q_f32 (p + 4)));
+            s2 = vaddq_f32 (s2, vmulq_f32 (x, vld1q_f32 (p + 8)));
+            s3 = vaddq_f32 (s3, vmulq_f32 (x, vld1q_f32 (p + 12)));
+        }
+        const auto reverse = [] (float32x4_t v) { v = vrev64q_f32 (v); return vextq_f32 (v, v, 2); };
+        vst1q_f32 (row + tau,      reverse (s3));
+        vst1q_f32 (row + tau + 4,  reverse (s2));
+        vst1q_f32 (row + tau + 8,  reverse (s1));
+        vst1q_f32 (row + tau + 12, reverse (s0));
+       #else
+        float sum[16] = {};
+        for (int j = 0; j < n; ++j)
+            for (int t = 0; t < 16; ++t)
+                sum[t] += a[j] * a[j - tau - t];
+        for (int t = 0; t < 16; ++t)
+            row[tau + t] = sum[t];
+       #endif
+    }
 }
 
-void PitchDetector::prepare (double sampleRate, float absoluteMinHz, float absoluteMaxHz)
+void PitchDetector::prepare (double sampleRate, float absoluteMinHz, float absoluteMaxHz, int blockSize)
 {
+    block = std::min (std::max (blockSize, 16), 1024);
     fs = sampleRate;
     absTauHi = (int) std::ceil (fs / (double) absoluteMinHz) + 2;
     maxMinWindow = (int) std::ceil (fs * kLargestMinWindowMs * 0.001) + 1;
 
     const int largestWindow = std::max (maxMinWindow,
                                         (int) std::ceil (kLargestWindowPeriods * (float) (absTauHi + 1)) + 1);
-    keep = absTauHi + 1 + largestWindow + 8;
+    keep = absTauHi + 1 + largestWindow + block + 32;   // 2.2: + the oldest block's start, + a tile of lags
 
     buffer.assign ((size_t) keep * 4, 0.0f);
-    prefix.assign ((size_t) keep + 1, 0.0);
+    prefix.assign (buffer.size() + 1, 0.0);
     nsdf.assign ((size_t) absTauHi + 4, 0.0f);
     candidates.clear();
     candidates.reserve ((size_t) absTauHi + 4);
+
+    // 2.2: enough rows for the longest window, plus the block being completed
+    rowLength = absTauHi + 4 + 16;
+    rowCount = largestWindow / block + 3;
+    rows.assign ((size_t) rowLength * (size_t) rowCount, 0.0f);
+    rowBlock.assign ((size_t) rowCount, 0);
+    rowFrom.assign ((size_t) rowCount, 0);
+    rowTau.assign ((size_t) rowCount, 0);
+    corr.assign ((size_t) absTauHi + 4, 0.0f);
+    windows.assign ((size_t) absTauHi + 4, 0);
+    rowPtr.assign ((size_t) rowCount, nullptr);
 
     windowPeriods = 1.0f;
     minWindow = std::max (8, (int) std::lround (fs * 0.003));
@@ -141,16 +241,22 @@ int PitchDetector::windowFor (int tau) const noexcept
 void PitchDetector::updateNeed() noexcept
 {
     need = std::min (keep, tauHi + 1 + windowFor (tauHi + 1));
+    for (int tau = 0; tau <= tauHi + 1 && tau < (int) windows.size(); ++tau)
+        windows[(size_t) tau] = windowFor (tau);
 }
 
 void PitchDetector::reset() noexcept
 {
     std::fill (buffer.begin(), buffer.end(), 0.0f);
+    std::fill (prefix.begin(), prefix.end(), 0.0);
     writePos = keep; // the history starts out as silence
+    total = 0;
+    std::fill (rowTau.begin(), rowTau.end(), 0);
 }
 
 void PitchDetector::push (const float* samples, int count) noexcept
 {
+    total += std::max (count, 0);
     const int capacity = (int) buffer.size();
     while (count > 0)
     {
@@ -158,9 +264,23 @@ void PitchDetector::push (const float* samples, int count) noexcept
         {
             std::memmove (buffer.data(), buffer.data() + (capacity - keep), (size_t) keep * sizeof (float));
             writePos = keep;
+            // 2.2: the running energy starts again with what is kept
+            double acc = 0.0;
+            for (int i = 0; i < keep; ++i)
+            {
+                acc += (double) buffer[(size_t) i] * (double) buffer[(size_t) i];
+                prefix[(size_t) i + 1] = acc;
+            }
         }
         const int n = std::min (count, capacity - writePos);
         std::memcpy (buffer.data() + writePos, samples, (size_t) n * sizeof (float));
+        // 2.2: the running energy, kept up to date here instead of summed again at every analysis
+        double acc = prefix[(size_t) writePos];
+        for (int i = writePos; i < writePos + n; ++i)
+        {
+            acc += (double) buffer[(size_t) i] * (double) buffer[(size_t) i];
+            prefix[(size_t) i + 1] = acc;
+        }
         writePos += n;
         samples += n;
         count -= n;
@@ -175,6 +295,88 @@ double PitchDetector::meanSquare (int count) const noexcept
     for (int i = 0; i < count; ++i)
         sum += (double) p[i] * (double) p[i];
     return sum / (double) count;
+}
+
+// 2.2: the correlation of one block (absolute block index) with the lags
+// from..tauHi + 1, from the cache or computed now. y[0..n) are the newest n
+// samples; the history before y holds at least one more block.
+const float* PitchDetector::blockRow (long long index, int from, const float* y, int n) noexcept
+{
+    const int slot = (int) (((index % rowCount) + rowCount) % rowCount);
+    float* row = rows.data() + (size_t) slot * (size_t) rowLength;
+    const int last = tauHi + 1;
+    if (rowBlock[(size_t) slot] == index && rowFrom[(size_t) slot] <= from && rowTau[(size_t) slot] >= last)
+        return row;
+
+    // whole tiles of 16 lags: the row and the history have room for the lags past the last
+    const float* a = y + (n - (int) (total - index * block));
+    for (int tau = from; tau <= last; tau += 16)
+        blockLags16 (a, block, tau, row);
+    rowBlock[(size_t) slot] = index;
+    rowFrom[(size_t) slot] = from;
+    rowTau[(size_t) slot] = last;
+    return row;
+}
+
+// 2.2: corr[tau] = sum of y[i] * y[i - tau] over the window of tau that ends with
+// the newest sample, for tau = 1..tauHi + 1. A window is: the newest h samples
+// (a block not yet complete, none when the analysis follows every block), the
+// complete blocks from the cache, and part of the oldest block - computed
+// directly, or as its cached row minus the part outside the window, whichever
+// is shorter. Windows shorter than a block are computed directly.
+void PitchDetector::correlate (const float* y, int n) noexcept
+{
+    const int h = (int) (total % block);
+    const long long newest = total / block - 1;
+    const int last = tauHi + 1;
+    const int* w = windows.data();
+    float* c = corr.data();
+
+    int first = 1;
+    for (; first <= last && w[first] - h < block; ++first)
+    {
+        const float* a = y + (n - w[first]);
+        c[first] = dotProduct (a, a - first, w[first]);
+    }
+    if (first > last)
+        return;
+
+    // every block a window reaches into, the oldest one included
+    const int blocks = std::min ((w[last] - h) / block + 1, rowCount - 1);
+    for (int k = 0; k < blocks; ++k)
+        rowPtr[(size_t) k] = blockRow (newest - k, first, y, n);
+
+    // Block by block: the lags whose window holds exactly k complete blocks get their part
+    // of block k (the oldest one they reach into); the longer ones get all of block k.
+    std::fill (c + first, c + last + 1, 0.0f);
+    for (int k = 0, from = first; from <= last; ++k)
+    {
+        int to = from;
+        while (to <= last && w[to] - h < (k + 1) * block)
+            ++to;
+
+        // The part is the newest `part` samples of block k: directly, or as the block's row
+        // minus the rest, whichever is shorter.
+        const float* row = rowPtr[(size_t) k];
+        const float* blockStart = y + (n - h - (k + 1) * block);
+        for (int tau = from; tau < to; ++tau)
+        {
+            const int part = w[tau] - h - k * block;
+            if (part <= 0)
+                continue;
+            if (2 * part <= block)
+                c[tau] += shortDot (blockStart + (block - part), blockStart + (block - part) - tau, part);
+            else
+                c[tau] += row[tau] - shortDot (blockStart, blockStart - tau, block - part);
+        }
+
+        addRow (c, row, to, last);
+        from = to;
+    }
+
+    if (h > 0)
+        for (int tau = first; tau <= last; ++tau)
+            c[tau] += dotProduct (y + (n - h), y + (n - h - tau), h);
 }
 
 // Sharpens a short period by following its multiples: the peak near m periods
@@ -216,14 +418,7 @@ PitchDetector::Result PitchDetector::analyse (float hintPeriod, bool preferHint)
     Result result;
     const int n = need;
     const float* y = buffer.data() + (writePos - n);
-
-    double acc = 0.0;
-    prefix[0] = 0.0;
-    for (int i = 0; i < n; ++i)
-    {
-        acc += (double) y[i] * (double) y[i];
-        prefix[(size_t) i + 1] = acc;
-    }
+    const double* prefix = this->prefix.data() + (writePos - n);   // 2.2: sums of squares up to y[i]
 
     if (prefix[(size_t) n] - prefix[(size_t) (n - minWindow)] < kSilenceMeanSquare * (double) minWindow)
         return result;
@@ -231,12 +426,11 @@ PitchDetector::Result PitchDetector::analyse (float hintPeriod, bool preferHint)
     // Normalised square-difference function, 1 = perfectly periodic at this lag.
     // It is needed from lag 1 on, because the lobe around lag 0 must be skipped.
     nsdf[0] = 1.0f;
+    correlate (y, n);
     for (int tau = 1; tau <= tauHi + 1; ++tau)
     {
-        const int w = windowFor (tau);
-        const float* a = y + (n - w);
-        const float* b = a - tau;
-        const double r = (double) dotProduct (a, b, w);
+        const int w = windows[(size_t) tau];
+        const double r = (double) corr[(size_t) tau];
         const double m = (prefix[(size_t) n] - prefix[(size_t) (n - w)])
                        + (prefix[(size_t) (n - tau)] - prefix[(size_t) (n - tau - w)]);
         nsdf[(size_t) tau] = m > 1.0e-12 ? (float) (2.0 * r / m) : 0.0f;

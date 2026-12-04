@@ -5,6 +5,13 @@
 // period T therefore only needs about two periods of signal: high violin
 // notes are found within a few milliseconds, the low strings of a 7-string
 // instrument take proportionally longer, and nothing waits for a fixed frame.
+//
+// 2.2: long windows are summed from cached block correlations. Every block of
+// samples (one analysis hop) is correlated with the long lags once, when it is
+// first needed; later analyses only add the cached rows up and compute the
+// part of the oldest block directly. The cost per analysis grows with the lag
+// range instead of its square, so the low strings of a 6/7-string cost little
+// more than a violin's.
 #pragma once
 
 #include <vector>
@@ -24,8 +31,10 @@ public:
         bool  octaveDoubt = false; ///< a period two or three times as long fits clearly better
     };
 
-    /** Allocates for the widest range that can ever be requested. */
-    void prepare (double sampleRate, float absoluteMinHz, float absoluteMaxHz);
+    /** Allocates for the widest range that can ever be requested.
+        @param blockSize  2.2: samples per cached correlation block; fastest when it is the
+                          number of samples pushed between two analyses */
+    void prepare (double sampleRate, float absoluteMinHz, float absoluteMaxHz, int blockSize = 64);
 
     /** Narrows the search range. Never allocates. */
     void setRange (float minHz, float maxHz) noexcept;
@@ -52,6 +61,10 @@ public:
 private:
     struct Candidate { float tau; float value; };
 
+    // 2.2: correlation of the window ending at the newest sample, all lags 1..tauHi + 1, into corr
+    void correlate (const float* y, int n) noexcept;
+    const float* blockRow (long long index, int from, const float* y, int n) noexcept;
+
     int  windowFor (int tau) const noexcept;
     float refine (float tau, float value) const noexcept;
     void updateNeed() noexcept;
@@ -71,6 +84,19 @@ private:
     std::vector<double> prefix;       // running sum of squares
     std::vector<float>  nsdf;
     std::vector<Candidate> candidates;
+
+    // 2.2: cached block correlations (a ring of rows, one per block of `block` samples)
+    int block = 64;
+    long long total = 0;              // samples pushed since reset()
+    int rowLength = 0;                // floats per row (lags 0..absTauHi + 1)
+    int rowCount = 0;                 // rows in the ring
+    std::vector<float> rows;
+    std::vector<long long> rowBlock;  // which block a row holds
+    std::vector<int> rowFrom;         // the lags it holds: rowFrom..rowTau (rowTau 0 = empty)
+    std::vector<int> rowTau;
+    std::vector<float> corr;          // the window's correlation per lag
+    std::vector<int> windows;         // windowFor (tau), for 0..tauHi + 1
+    std::vector<const float*> rowPtr; // the rows of the blocks in the window, newest first
 };
 
 } // namespace vm

@@ -65,7 +65,7 @@ void Engine::prepare (double sampleRate)
 
     const float absMinHz = (float) noteToHz ((double) kAbsLowestNote - kRangeMarginSemis, kMinA4Hz);
     const float absMaxHz = (float) noteToHz ((double) kAbsHighestNote + kRangeMarginSemis, kMaxA4Hz);
-    detector.prepare (fs, absMinHz, absMaxHz);
+    detector.prepare (fs, absMinHz, absMaxHz, hop);   // 2.2: one cached correlation block per hop
     tracker.prepare (fs / (double) hop);
     stage.prepare (fs / (double) hop);
     chords.prepare (fs / (double) hop);   // timing only: the chord and its key stay

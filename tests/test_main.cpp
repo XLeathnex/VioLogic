@@ -121,6 +121,7 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_bow.h"
 #include "test_bowcue.h"
 #include "test_ui.h"
+#include "test_perf22.h"   // 2.2: real-time efficiency
 
 //==============================================================================
 // Single bowed notes over the whole range of a 7-string violin.
@@ -1259,6 +1260,10 @@ const TestCase kTests[] = {
     { "zoom steps", zoomSteps },
     { "loudness window", loudnessWindow },
     { "output routing", outputRouting },
+    // 2.2: real-time efficiency
+    { "detector block cache", detectorBlockCache },
+    { "detector skipped hops", detectorSkippedHops },
+    { "onset after skipped analysis", onsetAfterSkippedAnalysis },
 };
 
 } // namespace
