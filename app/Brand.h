@@ -14,6 +14,8 @@
 //    Groups are made by alignment and spacing; separators are hairlines.
 //  - Type and control shapes follow macOS: the system typeface, 6 px corners.
 //  - One dominant element (the live display); everything else is quiet.
+//  - 2.3, the live display's timeline: the detected pitch in white on top of everything, MIDI
+//    output in orange, the audio harmonizer in emerald, crimson only for "no output".
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -50,6 +52,10 @@ namespace colour
     inline const juce::Colour emeraldDim { 0xff17694c };   // the ON plate of a switch
     inline const juce::Colour accent     = crimson;        // live data
     inline const juce::Colour problem    { 0xffe8a23a };   // amber: something needs attention
+    // 2.3: the timeline's layers: orange = MIDI goes out, emerald = the audio harmonizer plays,
+    // crimson = nothing goes out although the level is above In. Orange is redder than the amber
+    // above and as bright as emerald, so neither outshines the other (contrast 6.6:1 on `display`).
+    inline const juce::Colour orange     { 0xfff07a24 };
 }
 
 /** Corner radius of buttons, menus and segmented controls, as macOS draws them. */

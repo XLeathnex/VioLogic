@@ -3503,6 +3503,7 @@ void MainComponent::timerCallback()
     f.midiOut = m.midiOut;   // 2.3
     f.audioOut = m.audioOut;
     f.silentWhy = m.silentWhy;
+    f.mainOut = f.active && e.midiMain && m.midiOut;   // 2.3: the main note goes out as MIDI (orange bar)
     f.keyTonic = m.keyTonic;
 
     showChord (m, f);

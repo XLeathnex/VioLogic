@@ -431,7 +431,8 @@ void PerformanceView::paintNote (juce::Graphics& g, juce::Rectangle<int> area)
     const auto& f = frame;
     const int shown = f.active ? f.note : (f.heard ? juce::roundToInt (f.pitch) : -1);
 
-    // the note(s): sent in crimson, only heard in grey; the second one (double-string) beside it
+    // the note(s): 2.3: orange while MIDI goes out, emerald while only the audio harmonizer plays,
+    // grey while only heard; the second one (double-string) beside it
     const auto detail = r.removeFromBottom (24.0f);
     juce::String big;
     juce::Colour colourNow = colour::tertiary;
@@ -444,7 +445,7 @@ void PerformanceView::paintNote (juce::Graphics& g, juce::Rectangle<int> area)
         big = noteName (shown);
         if (f.active && f.note2 >= 0)
             big << " " << noteName (f.note2);
-        colourNow = f.active ? colour::crimson : colour::secondary;
+        colourNow = playedNoteColour (f);   // 2.3
     }
     const float size = juce::jmax (24.0f, fittedSize (big, r.getWidth(), juce::jmin (120.0f, r.getHeight() * 0.8f), 24.0f, false));
     g.setColour (colourNow);

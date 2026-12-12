@@ -44,9 +44,34 @@ struct LiveFrame
     bool  midiOut = false;     ///< orange: MIDI is sent
     bool  audioOut = false;    ///< green: the audio harmonizer plays
     vm::Silent silentWhy = vm::Silent::none;   ///< red: nothing sent although the level is above In
+    bool  mainOut = false;     ///< 2.3: the main note(s) go out as MIDI ("MIDI-Hauptstimme"): orange bars
+};
+
+/** 2.3: the display's history, a ring of the newest frames. Age 0 is the newest; an age older than
+    what is stored reads as an empty frame. Independent of the display, so a recorder can keep one
+    of its own or read the display's (LiveDisplay::history()). */
+class FrameHistory
+{
+public:
+    explicit FrameHistory (int capacity);
+
+    void push (const LiveFrame&);
+    void clear() noexcept;
+
+    const LiveFrame& at (int age) const noexcept;
+    int size() const noexcept       { return count; }               ///< frames stored
+    int capacity() const noexcept   { return (int) ring.size(); }
+
+private:
+    std::vector<LiveFrame> ring;
+    int head = 0, count = 0;
 };
 
 juce::String noteName (int midiNote);
+
+/** 2.3: the colour of the played note in the big displays: orange while MIDI goes out, emerald while
+    only the audio harmonizer plays, grey while the note is only heard. */
+juce::Colour playedNoteColour (const LiveFrame&);
 
 /** 2.2: the notes that sound now, lowest first, each once: the main note(s), the notes of the
     harmony channel and the audio harmonizer's voices (rounded). */
@@ -86,7 +111,8 @@ private:
     thresholds (25 %). A small zoom strip in the top left corner of the pitch graph
     zooms time (X) and pitch/level (Y) separately. */
 class LiveDisplay final : public juce::Component,
-                          public juce::SettableTooltipClient
+                          public juce::SettableTooltipClient,
+                          private juce::ScrollBar::Listener
 {
 public:
     LiveDisplay();
@@ -94,6 +120,12 @@ public:
     /** One frame from the meters, 30 times a second. The thresholds are the
         engine's In and Out levels in dB; they move the lines in the loudness curve. */
     void push (const LiveFrame&, float a4Hz, float gateDb, float gateOffDb);
+
+    /** 2.3: the frames the graph shows, newest first (at most kHistoryFrames, 10 minutes). Frames
+        with the master switch off are not stored: then the graph stands still (frozen) and can be
+        scrolled with the two scroll bars, the mouse wheel or by dragging; zoom goes on working. */
+    const FrameHistory& history() const noexcept   { return frames; }
+    bool isFrozen() const noexcept                 { return frozen; }
 
     /** A free area at the top left of the pitch graph, under the zoom strip, in
         this component's coordinates, for a translucent overlay (the camera HUD).
@@ -106,6 +138,11 @@ public:
     /** Explains the part under the mouse: the note, the pitch graph or the loudness curve. */
     juce::String getTooltip() override;
 
+    // 2.3: while frozen, the wheel and a drag move through the history (otherwise the parent gets the wheel)
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+
     /** 2.1: the zoom of both axes, steps into layout::kTimeSteps / kHeightSteps (from the settings,
         without onZoom). */
     void setZoom (int timeStep, int heightStep);
@@ -114,6 +151,7 @@ public:
 
     static constexpr int kFramesPerSecond = 30;
     static constexpr int kFrames = 24 * kFramesPerSecond + 1; // the longest zoom step, 24 s
+    static constexpr int kHistoryFrames = 10 * 60 * kFramesPerSecond;   // 2.3: 10 minutes (about 3 MB)
     static constexpr int kNoteWidth = 250;                     // the left part, with the note
 
 private:
@@ -141,26 +179,47 @@ private:
     };
 
     Layout layout() const;
-    const LiveFrame& frameAt (int age) const   { return frames[(size_t) ((head - age + kFrames) % kFrames)]; }
+    /** The frame `age` frames left of the right edge of the view (2.3: scrolled back while frozen). */
+    const LiveFrame& frameAt (int age) const   { return frames.at (viewAge + age); }
     int spanFrames() const;
     float spanSemitones() const;
     layout::LevelWindow levelWindow() const;          // the loudness lane's dB window at the current zoom
     void applyZoom (int timeStep, int heightStep);    // limits, tooltips, enabled states, repaint
     void zoomClicked (int timeStep, int heightStep);  // a click in the strip: apply and report
 
+    // 2.3: the frozen graph
+    void setFrozen (bool);
+    void scrollTo (int age, float pitchCentre);       // limits, scroll bars, repaint
+    int maxViewAge() const;
+    void updateScrollBars();
+    void scrollBarMoved (juce::ScrollBar*, double newRangeStart) override;
+
     void paintNote (juce::Graphics&, juce::Rectangle<float>);
     void paintTimeGrid (juce::Graphics&, const Layout&);
+    void paintBands (juce::Graphics&, const Layout&);       // 2.3: the output layers behind both graphs
+    void paintSilentReasons (juce::Graphics&, const Layout&);   // 2.3: the red band's reasons, over the grid
     void paintPitch (juce::Graphics&, const Layout&);
-    void paintVoices (juce::Graphics&, const Layout&);
-    void paintMainNotes (juce::Graphics&, const Layout&);   // 2.2: silver bars with the note's name
+    void paintVoices (juce::Graphics&, const Layout&, bool onMainRows);   // 2.3: in two passes, see paintPitch
+    void paintMainNotes (juce::Graphics&, const Layout&);   // 2.2: bars with the note's name (2.3: orange while sent)
     void paintGhosts (juce::Graphics&, const Layout&);      // 2.2: what the jump guard or the glissando lock held back
     void paintChord (juce::Graphics&, juce::Rectangle<float> free, const LiveFrame&);   // 2.2: right of the note
     void paintLevel (juce::Graphics&, const Layout&);
     void paintWatermark (juce::Graphics&, juce::Rectangle<float>);
 
-    std::vector<LiveFrame> frames;
-    int head = 0;
+    FrameHistory frames { kHistoryFrames };   // 2.3: 10 minutes instead of 24 s
+    LiveFrame current;             // 2.3: the latest frame, also while frozen (the note on the left)
     int idleFrames = kFrames + 1;  // frames in a row with nothing to show, at most kFrames + 1
+
+    // 2.3: frozen while the master switch is off
+    bool frozen = false;
+    int viewAge = 0;               // age of the frame at the right edge of the view
+    float liveCentre = 67.0f;      // the live view's centre, back when the graph runs again
+    long long pushed = 0;          // frames stored so far
+    std::vector<long long> breaks; // the first frame after each stop (a jump in time)
+    int dragAge = 0;
+    float dragCentre = 0.0f;
+    bool dragging = false;
+    juce::ScrollBar timeScroll { false }, pitchScroll { true };
     int outsideFrames = 0;     // frames in a row the pitch was near or past the edge of the view
     float centre = 67.0f;      // note in the middle of the history, follows the playing
     float shownCents = 0.0f;

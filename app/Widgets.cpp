@@ -74,13 +74,6 @@ namespace
         return f.heard ? f.pitch : f.outputPitch;
     }
 
-    /** The played melody goes out as MIDI. Not while a note is held by the
-        pentatonic sustain: then what is heard is a foreign note that is not sent. */
-    bool melodySent (const LiveFrame& f)
-    {
-        return f.active && ! f.held;
-    }
-
     /** A line through the points with the corners rounded off: quadratic curves
         from one midpoint to the next, so 30 points a second read as a played line.
         With `join` it continues the current sub-path instead of starting one. */
@@ -101,10 +94,10 @@ namespace
         "Ganz rechts ist jetzt.";
 
     const char* const kNoteTip =
-        "Die gespielte Note: rot, solange sie als MIDI gesendet wird, grau, wenn sie nur geh\xc3\xb6rt wird. "
-        "Rechts daneben, solange Harmonien klingen, der Akkord, den alle klingenden T\xc3\xb6ne zusammen bilden, und "
-        "darunter seine einzelnen T\xc3\xb6ne. "
-        "Darunter die Stimmung von \xe2\x88\x92" "50 bis +50 Cent und die Frequenz, ganz unten, was gerade hinausgeht.";
+        "Die gespielte Note: orange, solange MIDI gesendet wird, gr\xc3\xbcn, solange nur der Audio-Harmonizer "
+        "spielt, grau, wenn sie nur geh\xc3\xb6rt wird. Rechts daneben, solange Harmonien klingen, der Akkord, den "
+        "alle klingenden T\xc3\xb6ne zusammen bilden, und darunter seine einzelnen T\xc3\xb6ne. Darunter die "
+        "Stimmung von \xe2\x88\x92" "50 bis +50 Cent und die Frequenz, ganz unten, was gerade hinausgeht.";
 
     // spec 6, verbatim: over the pitch graph and over the loudness lane, then the part's own text
     const char* const kAnalysisTip =
@@ -112,20 +105,25 @@ namespace
         "inklusive Schwellenwert-Linien. Zoome Zeit (X-Achse) und Tonh\xc3\xb6he/Pegel (Y-Achse) unabh\xc3\xa4ngig voneinander.";
 
     const char* const kPitchTip =
-        "Tonh\xc3\xb6henverlauf als Notenrolle, ganz rechts ist jetzt. Silberne Balken: die gesendete Hauptnote "
-        "(Kanal der Melodie), am Anfang mit ihrem Namen; mit Double-String zwei Balken. Gr\xc3\xbcne Balken: die "
-        "MIDI-Harmonien auf dem Harmonie-Kanal. Rote Balken: die Stimmen des Audio-Harmonizers. Spielen beide dieselbe "
-        "Note, ist der Balken halb gr\xc3\xbcn, halb rot. Gestrichelte Balken zeigen, wo der Sprungschutz (\xe2\x80\x9eSprung\xe2\x80\x9c) "
-        "oder die Glissando-Sperre (\xe2\x80\x9eGliss\xe2\x80\x9c) etwas zur\xc3\xbc" "ckgehalten hat. Die d\xc3\xbcnne Linie ist die roh "
-        "erkannte Tonh\xc3\xb6he.";
+        "Tonh\xc3\xb6henverlauf als Notenrolle, ganz rechts ist jetzt. Die wei\xc3\x9f" "e Linie ist die erkannte "
+        "Tonh\xc3\xb6he mit ihrem Vibrato, immer im Vordergrund. Der Hintergrund zeigt, was hinausgeht: orange, "
+        "solange MIDI gesendet wird, gr\xc3\xbcn, solange der Audio-Harmonizer spielt (beides zugleich: oben orange, "
+        "unten gr\xc3\xbcn), rot, wo der Pegel \xc3\xbc" "ber der In-Schwelle liegt, aber nichts erklingt; dort steht, "
+        "wenn Platz ist, der Grund (kein Ton, Sprung, Oktave, Tonart, unsicher, Leersaite). In Pausen unter der "
+        "In-Schwelle bleibt er neutral. Orange Balken: die MIDI-Noten, kr\xc3\xa4" "ftig die Hauptnote mit ihrem Namen "
+        "(mit Double-String zwei Balken), heller die Harmonien auf dem Harmonie-Kanal. Gr\xc3\xbcne Balken: die "
+        "Stimmen des Audio-Harmonizers. Ein grauer Balken ist die erkannte Note, solange die MIDI-Hauptstimme nicht "
+        "sendet. Gestrichelte Balken zeigen, wo der Sprungschutz (\xe2\x80\x9eSprung\xe2\x80\x9c) oder die "
+        "Glissando-Sperre (\xe2\x80\x9eGliss\xe2\x80\x9c) etwas zur\xc3\xbc" "ckgehalten hat.";
 
     // {range}: the dB range of the lane at the current zoom ("von -72 bis 0 dB")
     const char* const kLevelTip =
-        "Lautst\xc3\xa4rkeverlauf im selben Zeitraster wie die Tonh\xc3\xb6he dar\xc3\xbc" "ber, {range}: "
-        "Bogenansatz, Crescendo und Decrescendo direkt unter den gespielten T\xc3\xb6nen. Rot, solange eine Note gesendet wird. "
-        "Die obere Linie (In) ist die Einschalt-Schwelle: dar\xc3\xbc" "ber kann ein Ton beginnen. Die gestrichelte (Out) "
-        "ist die Ausschalt-Schwelle: darunter endet er. Beide folgen den Reglern. Die Punkte zeigen, wo eine Note "
-        "beginnt (rot) und wo sie endet (silbern). Die feinen senkrechten Striche zeigen, wie weit der Pegel zwischen "
+        "Lautst\xc3\xa4rkeverlauf im selben Zeitraster wie die Tonh\xc3\xb6he dar\xc3\xbc" "ber, {range}: Bogenansatz, "
+        "Crescendo und Decrescendo direkt unter den gespielten T\xc3\xb6nen. Orange, solange MIDI gesendet wird, "
+        "gr\xc3\xbcn, solange nur der Audio-Harmonizer spielt; der Hintergrund wie oben. Die obere Linie (In) ist "
+        "die Einschalt-Schwelle: dar\xc3\xbc" "ber kann ein Ton beginnen. Die gestrichelte (Out) ist die "
+        "Ausschalt-Schwelle: darunter endet er. Beide folgen den Reglern. Die Punkte zeigen, wo die Ausgabe beginnt "
+        "(farbig) und wo sie endet (silbern). Die feinen senkrechten Striche zeigen, wie weit der Pegel zwischen "
         "zwei Bildern schwankt \xe2\x80\x93 so sind auch kurze Einbr\xc3\xbc" "che beim Bogenwechsel zu sehen.";
 
     const char* const kTimeAxisTip =
@@ -137,6 +135,46 @@ namespace
         "zwei engsten Stufen zeigt auch die Lautst\xc3\xa4rke nur den Bereich um die In- und Out-Schwelle, damit "
         "Bogenwechsel und Schwellen genau zu sehen sind.";
 
+    // 2.3: over both graphs while the master switch is off
+    const char* const kFrozenTip =
+        "Erkennung aus: Der Verlauf steht still. Mit den Scrollbalken, dem Mausrad oder durch Ziehen mit der Maus "
+        "lassen sich die letzten 10 Minuten durchsehen, waagrecht die Zeit, senkrecht die Tonh\xc3\xb6he; der Zoom "
+        "bleibt aktiv. Eine gestrichelte senkrechte Linie zeigt, wo die Erkennung zwischendurch aus war. Mit der "
+        "Erkennung an l\xc3\xa4uft die Anzeige wieder live.";
+
+    // 2.3: the scroll range of the frozen pitch axis: C0 to C9
+    constexpr float kLowestNote = 12.0f, kHighestNote = 120.0f;
+
+    /** 2.3: why nothing goes out, as the red band says it; empty for the general reasons. */
+    juce::String silentLabel (vm::Silent why)
+    {
+        switch (why)
+        {
+            case vm::Silent::noPitch:     return text ("kein Ton");
+            case vm::Silent::jumpGuard:   return text ("Sprung");
+            case vm::Silent::octaveGuard: return text ("Oktave");
+            case vm::Silent::keyFilter:   return text ("Tonart");
+            case vm::Silent::uncertain:   return text ("unsicher");
+            case vm::Silent::bleed:       return text ("Leersaite");
+            case vm::Silent::none:
+            case vm::Silent::other:
+            default:                      return {};
+        }
+    }
+
+    /** 2.3: a time mark: "1,5 s" under a minute, "5:12" or "5:12,5" beyond. */
+    juce::String clockTime (float seconds)
+    {
+        if (seconds < 59.95f)
+            return decimal (seconds) + " s";
+        const int tenths = juce::roundToInt (seconds * 10.0f);
+        const int rest = tenths % 600;
+        auto t = juce::String (tenths / 600) + ":" + juce::String (rest / 10).paddedLeft ('0', 2);
+        if (rest % 10 != 0)
+            t << "," << juce::String (rest % 10);
+        return t;
+    }
+
     /** "-72" with the real minus sign, whole dB, no unit. */
     juce::String wholeDecibels (float db)
     {
@@ -145,6 +183,40 @@ namespace
     }
 }
 
+juce::Colour playedNoteColour (const LiveFrame& f)
+{
+    if (f.active && f.midiOut)
+        return colour::orange;
+    return f.audioOut ? colour::emerald : colour::secondary;
+}
+
+//==============================================================================
+FrameHistory::FrameHistory (int capacity) : ring ((size_t) juce::jmax (1, capacity))
+{
+}
+
+void FrameHistory::push (const LiveFrame& f)
+{
+    head = (head + 1) % capacity();
+    ring[(size_t) head] = f;
+    count = juce::jmin (capacity(), count + 1);
+}
+
+void FrameHistory::clear() noexcept
+{
+    head = 0;
+    count = 0;
+}
+
+const LiveFrame& FrameHistory::at (int age) const noexcept
+{
+    static const LiveFrame empty {};
+    if (age < 0 || age >= count)
+        return empty;
+    return ring[(size_t) ((head - age + capacity()) % capacity())];
+}
+
+//==============================================================================
 juce::String noteName (int midiNote)
 {
     static const char* names[] = { "C", "C\xe2\x99\xaf", "D", "D\xe2\x99\xaf", "E", "F",
@@ -304,8 +376,7 @@ void LiveDisplay::AxisLabel::paint (juce::Graphics& g)
 
 //==============================================================================
 LiveDisplay::LiveDisplay()
-    : frames ((size_t) kFrames),
-      timeLabel ("Zeit"),
+    : timeLabel ("Zeit"),
       heightLabel (text ("H\xc3\xb6he"))
 {
     setOpaque (true);
@@ -343,19 +414,28 @@ LiveDisplay::LiveDisplay()
     heightOutButton.onClick = [this] { zoomClicked (zoomX, zoomY + 1); };
     heightInButton.onClick  = [this] { zoomClicked (zoomX, zoomY - 1); };
     zoomResetButton.onClick = [this] { zoomClicked (layout::kStandardZoom, layout::kStandardZoom); };
+
+    // 2.3: the scroll bars of the frozen graph (time below the time marks, pitch right of the graph)
+    for (auto* bar : { &timeScroll, &pitchScroll })
+    {
+        bar->setAutoHide (false);
+        bar->setWantsKeyboardFocus (false);
+        bar->setMouseClickGrabsKeyboardFocus (false);
+        bar->addListener (this);
+        addChildComponent (*bar);
+    }
     applyZoom (layout::kStandardZoom, layout::kStandardZoom);
 }
 
 void LiveDisplay::push (const LiveFrame& f, float a4Hz, float gateDb, float gateOffDb)
 {
-    const auto& before = frames[(size_t) head];
+    const auto& before = current;
     const bool changed = f.enabled != before.enabled || f.triadCount != before.triadCount || f.held != before.held
                       || f.frozenNote != before.frozenNote || f.harmonyFrozen != before.harmonyFrozen
                       || std::strncmp (f.chord, before.chord, sizeof (f.chord)) != 0;
 
-    head = (head + 1) % kFrames;
-    frames[(size_t) head] = f;
-    frames[(size_t) head].chord[sizeof (f.chord) - 1] = 0;   // always terminated, whatever the sender wrote
+    current = f;
+    current.chord[sizeof (f.chord) - 1] = 0;   // always terminated, whatever the sender wrote
     a4 = a4Hz;
 
     const bool thresholdsMoved = ! juce::exactlyEqual (gateDb, gateIn) || ! juce::exactlyEqual (gateOffDb, gateOut);
@@ -363,6 +443,21 @@ void LiveDisplay::push (const LiveFrame& f, float a4Hz, float gateDb, float gate
     gateOut = gateOffDb;
     if (thresholdsMoved && zoomY != layout::kStandardZoom)
         applyZoom (zoomX, zoomY);   // the loudness window and its tooltip follow the thresholds
+
+    // 2.3: with the master switch off the graph stands still: nothing is stored, nothing scrolls,
+    // and only a change of the note part (or of the In/Out lines) repaints
+    if (! f.enabled)
+    {
+        setFrozen (true);
+        if (changed || thresholdsMoved)
+            repaint();
+        return;
+    }
+    setFrozen (false);
+    frames.push (current);
+    ++pushed;
+    while (! breaks.empty() && pushed - breaks.front() > (long long) kHistoryFrames)
+        breaks.erase (breaks.begin());
 
     // Something to show: a pitch, a note, or a level the loudness curve lifts off its floor for.
     const bool live = f.active || f.heard;
@@ -464,7 +559,121 @@ void LiveDisplay::applyZoom (int timeStep, int heightStep)
     heightOutButton.setEnabled (zoomY < last);
     heightInButton.setEnabled (zoomY > 0);
     zoomResetButton.setEnabled (zoomX != layout::kStandardZoom || zoomY != layout::kStandardZoom);
+    if (frozen)
+        scrollTo (viewAge, centre);   // 2.3: the frozen view keeps its right edge and its middle
     repaint();
+}
+
+//==============================================================================
+// 2.3: the frozen graph
+
+void LiveDisplay::setFrozen (bool on)
+{
+    if (on == frozen)
+        return;
+
+    frozen = on;
+    dragging = false;
+    if (on)
+    {
+        liveCentre = centre;
+    }
+    else
+    {
+        centre = liveCentre;
+        if (pushed > 0 && (breaks.empty() || breaks.back() != pushed))
+            breaks.push_back (pushed);   // the next frame follows a stop
+    }
+    viewAge = 0;
+    timeScroll.setVisible (on);
+    pitchScroll.setVisible (on);
+    updateScrollBars();
+    repaint();
+}
+
+int LiveDisplay::maxViewAge() const
+{
+    // back until the oldest stored frame stands at the left edge
+    return juce::jmax (0, frames.size() - 1 - spanFrames());
+}
+
+void LiveDisplay::scrollTo (int age, float pitchCentre)
+{
+    const float half = spanSemitones() * 0.5f;
+    const int newAge = juce::jlimit (0, maxViewAge(), age);
+    const float newCentre = juce::jlimit (kLowestNote + half, kHighestNote - half, pitchCentre);
+    const bool moved = newAge != viewAge || ! juce::exactlyEqual (newCentre, centre);
+    viewAge = newAge;
+    centre = newCentre;
+    updateScrollBars();
+    if (moved)
+        repaint();
+}
+
+void LiveDisplay::updateScrollBars()
+{
+    if (! frozen)
+        return;
+
+    // time: the whole history from the oldest frame (0) to the newest; the thumb is the view
+    const int span = spanFrames();
+    const double length = (double) (maxViewAge() + span);
+    timeScroll.setRangeLimits (0.0, length, juce::dontSendNotification);
+    timeScroll.setCurrentRange (length - (double) span - (double) viewAge, (double) span, juce::dontSendNotification);
+    timeScroll.setSingleStepSize ((double) span / 20.0);
+
+    // pitch: top down from the highest note, the thumb as high as the Y zoom's span
+    const float semitones = spanSemitones();
+    pitchScroll.setRangeLimits (0.0, (double) (kHighestNote - kLowestNote), juce::dontSendNotification);
+    pitchScroll.setCurrentRange ((double) (kHighestNote - (centre + semitones * 0.5f)), (double) semitones, juce::dontSendNotification);
+    pitchScroll.setSingleStepSize (0.5);
+}
+
+void LiveDisplay::scrollBarMoved (juce::ScrollBar* bar, double newRangeStart)
+{
+    if (! frozen)
+        return;
+    if (bar == &timeScroll)
+        scrollTo (juce::roundToInt (timeScroll.getMaximumRangeLimit() - newRangeStart) - spanFrames(), centre);
+    else if (bar == &pitchScroll)
+        scrollTo (viewAge, kHighestNote - (float) newRangeStart - spanSemitones() * 0.5f);
+}
+
+void LiveDisplay::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
+{
+    if (! frozen)
+    {
+        Component::mouseWheelMove (e, wheel);   // the parent's, as before
+        return;
+    }
+
+    // sideways (or with Shift) through time, up and down through the pitch
+    float dx = wheel.deltaX, dy = wheel.deltaY;
+    if (e.mods.isShiftDown() && std::abs (dx) < std::abs (dy))
+        std::swap (dx, dy);
+    const float shift = dx * (float) spanFrames() * 0.5f;
+    const int step = shift > 0.0f ? juce::jmax (1, juce::roundToInt (shift)) : (shift < 0.0f ? juce::jmin (-1, juce::roundToInt (shift)) : 0);
+    scrollTo (viewAge + step, centre + dy * spanSemitones() * 0.5f);
+}
+
+void LiveDisplay::mouseDown (const juce::MouseEvent& e)
+{
+    const auto l = layout();
+    dragging = frozen && (l.pitch.contains (e.position) || l.level.contains (e.position));
+    dragAge = viewAge;
+    dragCentre = centre;
+}
+
+void LiveDisplay::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! dragging || ! frozen)
+        return;
+
+    // the picture follows the mouse: to the right shows older frames, down shows higher notes
+    const auto l = layout();
+    const auto d = e.getOffsetFromDragStart().toFloat();
+    scrollTo (dragAge + juce::roundToInt (d.x / juce::jmax (1.0f, l.pitch.getWidth()) * (float) spanFrames()),
+              dragCentre + d.y / juce::jmax (1.0f, l.pitch.getHeight()) * spanSemitones());
 }
 
 LiveDisplay::Layout LiveDisplay::layout() const
@@ -509,6 +718,12 @@ void LiveDisplay::resized()
     heightInButton.setBounds (strip.removeFromLeft (kSignWidth));
     strip.removeFromLeft (kGroupGap);
     zoomResetButton.setBounds (strip);
+
+    // 2.3: under the time marks and in the padding right of the pitch graph, outside both graphs
+    const auto l = layout();
+    timeScroll.setBounds (juce::Rectangle<float> (l.pitch.getX(), l.timeRow.getBottom() + 2.0f, l.pitch.getWidth(), 10.0f).toNearestInt());
+    pitchScroll.setBounds (juce::Rectangle<float> (l.pitch.getRight() + 6.0f, l.pitch.getY(), 10.0f, l.pitch.getHeight()).toNearestInt());
+    updateScrollBars();
 }
 
 juce::String LiveDisplay::getTooltip()
@@ -519,15 +734,18 @@ juce::String LiveDisplay::getTooltip()
     const auto p = getMouseXYRelative().toFloat();
     const float split = l.pitch.getBottom() + kLevelGap * 0.5f;
 
+    // 2.3: while frozen, how to move through it comes first
+    const auto intro = frozen ? text (kFrozenTip) + "\n\n" + text (kAnalysisTip) : text (kAnalysisTip);
+
     if (p.x < (float) kNoteWidth)
         return text (kNoteTip);
     if (p.x >= l.labels.getX() && p.y < split)
-        return text (kAnalysisTip) + "\n\n" + text (kPitchTip);
+        return intro + "\n\n" + text (kPitchTip);
     if (p.x >= l.labels.getX() && p.y < l.level.getBottom())
     {
         const auto w = levelWindow();
         const auto range = "von " + wholeDecibels (w.bottom) + " bis " + wholeDecibels (w.top) + " dB";
-        return text (kAnalysisTip) + "\n\n" + text (kLevelTip).replace ("{range}", range);
+        return intro + "\n\n" + text (kLevelTip).replace ("{range}", range);
     }
     return SettableTooltipClient::getTooltip();
 }
@@ -542,18 +760,28 @@ void LiveDisplay::paint (juce::Graphics& g)
 
     paintNote (g, l.note);
     paintWatermark (g, l.pitch);
+    paintBands (g, l);   // 2.3
     paintTimeGrid (g, l);
     paintPitch (g, l);
     paintLevel (g, l);
+
+    // 2.3: a quiet track under each scroll bar of the frozen graph (the theme draws only the thumb)
+    if (frozen)
+    {
+        g.setColour (colour::control);
+        for (auto* bar : { &timeScroll, &pitchScroll })
+            g.fillRoundedRectangle (bar->getBounds().toFloat(), 4.0f);
+    }
 }
 
 void LiveDisplay::paintNote (juce::Graphics& g, juce::Rectangle<float> r)
 {
-    const auto& f = frames[(size_t) head];
+    const auto& f = current;   // 2.3: also while the graph stands still
     const bool live = f.active || f.heard;
     const int shown = f.active ? f.note : (f.heard ? juce::roundToInt (f.pitch) : -1);
 
-    // the note, large: what is sent in crimson, what is only heard in grey
+    // the note, large: 2.3: orange while MIDI goes out, emerald while only the audio harmonizer
+    // plays, grey while it is only heard
     const float baseline = r.getY() + 74.0f;
     float noteRight = r.getX();   // 2.2: the chord goes right of it
     if (! f.enabled)
@@ -571,7 +799,7 @@ void LiveDisplay::paintNote (juce::Graphics& g, juce::Rectangle<float> r)
         const auto small = font (24.0f);
         const float wBig = juce::GlyphArrangement::getStringWidth (big, letter);
 
-        g.setColour (f.active ? colour::crimson : colour::secondary);
+        g.setColour (playedNoteColour (f));   // 2.3
         g.setFont (big);
         g.drawSingleLineText (letter, juce::roundToInt (r.getX()) - 3, juce::roundToInt (baseline));
         g.setFont (small);
@@ -601,7 +829,7 @@ void LiveDisplay::paintNote (juce::Graphics& g, juce::Rectangle<float> r)
     {
         const float cents = juce::jlimit (-50.0f, 50.0f, shownCents);
         const float x = scale.getX() + scale.getWidth() * (0.5f + cents / 100.0f);
-        g.setColour (f.active ? colour::crimson : colour::secondary);
+        g.setColour (playedNoteColour (f));   // 2.3
         g.fillRect (x - 1.0f, y - 12.0f, 2.0f, 16.0f);
     }
 
@@ -752,18 +980,21 @@ void LiveDisplay::paintWatermark (juce::Graphics& g, juce::Rectangle<float> plot
 
 void LiveDisplay::paintTimeGrid (juce::Graphics& g, const Layout& l)
 {
-    // One time grid for both graphs, with the marks below; they follow the zoom.
+    // One time grid for both graphs, with the marks below; they follow the zoom and (2.3) the scroll
+    // position of the frozen graph, counted from its newest frame ("Stopp").
     const auto& z = layout::kTimeSteps[zoomX];
-    const int marks = juce::roundToInt (z.seconds / z.tickSeconds);
     const auto& plot = l.pitch;
+    const float offset = (float) viewAge / (float) kFramesPerSecond;   // seconds from the newest frame to the right edge
+    const int first = (int) std::ceil (offset / z.tickSeconds - 0.001f);
+    const int last = (int) std::floor ((offset + z.seconds) / z.tickSeconds + 0.001f);
 
     g.setFont (font (11.0f));
-    for (int k = 0; k <= marks; ++k)
+    for (int k = first; k <= last; ++k)
     {
         const float seconds = (float) k * z.tickSeconds;
-        const float x = plot.getRight() - seconds / z.seconds * plot.getWidth();
+        const float x = plot.getRight() - (seconds - offset) / z.seconds * plot.getWidth();
 
-        if (k > 0 && k < marks)
+        if (x < plot.getRight() - 1.0f && x > plot.getX() + 1.0f)
         {
             g.setColour (colour::grid);
             g.fillRect (std::round (x), plot.getY(), 1.0f, plot.getHeight());
@@ -771,13 +1002,119 @@ void LiveDisplay::paintTimeGrid (juce::Graphics& g, const Layout& l)
         }
 
         const auto row = l.timeRow.withTrimmedTop (3.0f);
+        const auto name = k == 0 ? juce::String (frozen ? "Stopp" : "jetzt") : minus() + clockTime (seconds);
         g.setColour (colour::silver.withAlpha (k == 0 ? 0.9f : 0.6f));
-        if (k == 0)
-            g.drawText ("jetzt", row.withLeft (x - 60.0f).withRight (x), juce::Justification::centredRight);
-        else if (k == marks)
-            g.drawText (minus() + decimal (seconds) + " s", row.withLeft (x).withWidth (60.0f), juce::Justification::centredLeft);
+        if (x > plot.getRight() - 30.0f)
+            g.drawText (name, row.withLeft (x - 60.0f).withRight (x), juce::Justification::centredRight);
+        else if (x < plot.getX() + 30.0f)
+            g.drawText (name, row.withLeft (x).withWidth (60.0f), juce::Justification::centredLeft);
         else
-            g.drawText (minus() + decimal (seconds) + " s", row.withLeft (x - 30.0f).withWidth (60.0f), juce::Justification::centred);
+            g.drawText (name, row.withLeft (x - 30.0f).withWidth (60.0f), juce::Justification::centred);
+    }
+}
+
+void LiveDisplay::paintBands (juce::Graphics& g, const Layout& l)
+{
+    // 2.3: behind both graphs, frame by frame, what goes out: orange where MIDI is sent, emerald where
+    // the audio harmonizer plays (both at once: orange in the upper half, emerald in the lower), crimson
+    // where the level is above In and an output is wanted, yet nothing sounds (Engine::fillOutputMeter).
+    // Pauses stay neutral. Only the frames in view are read.
+    const auto plot = l.pitch;
+    const int frameSpan = spanFrames();
+    const auto xAt = [plot, frameSpan] (float age) { return plot.getRight() - age / (float) frameSpan * plot.getWidth(); };
+    const auto stateAt = [this] (int age)
+    {
+        const auto& f = frameAt (age);
+        const int out = (f.midiOut ? 1 : 0) | (f.audioOut ? 2 : 0);
+        return out != 0 ? out : (f.silentWhy != vm::Silent::none ? 8 + (int) f.silentWhy : 0);
+    };
+
+    constexpr float kBandAlpha = 0.16f, kRedAlpha = 0.2f;
+    for (int age = 0; age <= frameSpan;)
+    {
+        const int state = stateAt (age);
+        int end = age;
+        while (end + 1 <= frameSpan && stateAt (end + 1) == state)
+            ++end;
+
+        const float x0 = juce::jmax (plot.getX(), xAt ((float) end + 0.5f));
+        const float x1 = juce::jmin (plot.getRight(), xAt ((float) age - 0.5f));
+        if (state != 0 && x1 > x0)
+        {
+            for (const auto& lane : { plot, l.level })
+            {
+                const juce::Rectangle<float> column (x0, lane.getY(), x1 - x0, lane.getHeight());
+                if (state == 3)
+                {
+                    auto upper = column;
+                    const auto lower = upper.removeFromBottom (column.getHeight() * 0.5f);
+                    g.setColour (colour::orange.withAlpha (kBandAlpha));
+                    g.fillRect (upper);
+                    g.setColour (colour::emerald.withAlpha (kBandAlpha));
+                    g.fillRect (lower);
+                }
+                else
+                {
+                    g.setColour (state == 1 ? colour::orange.withAlpha (kBandAlpha)
+                                 : state == 2 ? colour::emerald.withAlpha (kBandAlpha)
+                                              : colour::crimson.withAlpha (kRedAlpha));
+                    g.fillRect (column);
+                }
+            }
+        }
+        age = end + 1;
+    }
+
+    // where the master switch was off in between: the time jumps there, a dashed line marks it
+    const float dashes[] = { 3.0f, 3.0f };
+    g.setColour (colour::silver.withAlpha (0.45f));
+    for (const auto first : breaks)
+    {
+        const float age = (float) (pushed - 1 - first - viewAge) + 0.5f;   // between it and the frame before
+        if (age < 0.0f || age > (float) frameSpan)
+            continue;
+        const float x = std::round (xAt (age)) + 0.5f;
+        for (const auto& lane : { plot, l.level })
+            g.drawDashedLine ({ x, lane.getY(), x, lane.getBottom() }, dashes, (int) std::size (dashes), 1.0f);
+    }
+}
+
+void LiveDisplay::paintSilentReasons (juce::Graphics& g, const Layout& l)
+{
+    // 2.3: in a red band wide enough for it, why nothing goes out, at the foot of the pitch graph,
+    // on a dark plate so the grid does not run through it
+    const auto plot = l.pitch;
+    const int frameSpan = spanFrames();
+    const auto xAt = [plot, frameSpan] (float age) { return plot.getRight() - age / (float) frameSpan * plot.getWidth(); };
+    const auto reasonAt = [this] (int age)
+    {
+        const auto& f = frameAt (age);
+        return f.midiOut || f.audioOut ? vm::Silent::none : f.silentWhy;
+    };
+
+    const auto labelFont = font (10.0f, true);
+    g.setFont (labelFont);
+    for (int start = 0; start <= frameSpan;)
+    {
+        const auto why = reasonAt (start);
+        int end = start;
+        while (end + 1 <= frameSpan && reasonAt (end + 1) == why)
+            ++end;
+        const float x0 = juce::jmax (plot.getX(), xAt ((float) end + 0.5f));
+        const float x1 = juce::jmin (plot.getRight(), xAt ((float) start - 0.5f));
+        start = end + 1;
+        if (why == vm::Silent::none)
+            continue;
+
+        const auto label = silentLabel (why);
+        const float w = juce::GlyphArrangement::getStringWidth (labelFont, label) + 8.0f;
+        if (label.isEmpty() || x1 - x0 < w + 4.0f)
+            continue;
+        const auto plate = juce::Rectangle<float> ((x0 + x1 - w) * 0.5f, plot.getBottom() - 16.0f, w, 13.0f);
+        g.setColour (colour::display.withAlpha (0.75f));
+        g.fillRoundedRectangle (plate, 3.0f);
+        g.setColour (colour::crimson.interpolatedWith (colour::text, 0.6f));
+        g.drawText (label, plate, juce::Justification::centred, false);
     }
 }
 
@@ -832,16 +1169,34 @@ void LiveDisplay::paintPitch (juce::Graphics& g, const Layout& l)
         }
     }
 
-    // the curves may reach a few pixels past "now", so the live dot is whole
+    // the curves may reach a few pixels past "now", so the live dot is whole (2.3: not while frozen,
+    // the pitch scroll bar is there)
     juce::Graphics::ScopedSaveState state (g);
-    g.reduceClipRegion (plot.withTrimmedRight (-7.0f).toNearestInt());
+    g.reduceClipRegion (plot.withTrimmedRight (frozen ? 0.0f : -7.0f).toNearestInt());
 
-    // 2.2, a piano roll: the harmony voices (green: MIDI on the harmony channel, red: the audio
-    // harmonizer), the main note(s) as silver bars with their names, dashed ghost bars where the
-    // jump guard or the glissando lock held something back, and over it all the raw pitch as a thin line.
-    paintVoices (g, l);
+    // 2.2, a piano roll; 2.3 colours: the harmony voices (orange: MIDI on the harmony channel, emerald:
+    // the audio harmonizer), the main note(s) as orange bars with their names while they go out as
+    // MIDI, dashed ghost bars where the jump guard or the glissando lock held something back, and over
+    // it all, always on top, the detected pitch as a white line.
+    paintSilentReasons (g, l);
+    paintVoices (g, l, false);
     paintMainNotes (g, l);
+    paintVoices (g, l, true);   // the strips on a main note's row go over its bar
     paintGhosts (g, l);
+
+    // 2.3: the frozen graph says so, top right, where "now" would be
+    if (frozen)
+    {
+        const auto label = text ("Angehalten \xc2\xb7 Erkennung aus");
+        const auto labelFont = font (11.0f, true);
+        const float w = juce::GlyphArrangement::getStringWidth (labelFont, label) + 14.0f;
+        const auto box = juce::Rectangle<float> (plot.getRight() - w - 6.0f, plot.getY() + 6.0f, w, 18.0f);
+        g.setColour (colour::display.withAlpha (0.85f));
+        g.fillRoundedRectangle (box, 4.0f);
+        g.setColour (colour::silver);
+        g.setFont (labelFont);
+        g.drawText (label, box, juce::Justification::centred, false);
+    }
 
     juce::Path raw;
     for (int which = 0; which < 2; ++which)
@@ -867,25 +1222,30 @@ void LiveDisplay::paintPitch (juce::Graphics& g, const Layout& l)
         }
         flush();
     }
-    g.setColour (colour::text.withAlpha (0.55f));
-    g.strokePath (raw, juce::PathStrokeType (1.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    // 2.3: white, always, on a dark edge, so it reads over every band and bar
+    const juce::PathStrokeType::JointStyle joint = juce::PathStrokeType::curved;
+    const juce::PathStrokeType::EndCapStyle cap = juce::PathStrokeType::rounded;
+    g.setColour (colour::display.withAlpha (0.7f));
+    g.strokePath (raw, juce::PathStrokeType (3.6f, joint, cap));
+    g.setColour (colour::text);
+    g.strokePath (raw, juce::PathStrokeType (1.5f, joint, cap));
 
-    // the live end of the line
+    // the live end of the line: a white dot, its halo in the colour of what goes out
     const auto& now = frameAt (0);
-    if (now.heard)
+    if (now.heard && ! frozen)
     {
         const juce::Point<float> pt (xFor (0), yFor (now.pitch));
-        if (melodySent (now))
+        if (now.midiOut || now.audioOut)
         {
-            g.setColour (colour::crimson.withAlpha (0.3f));
+            g.setColour ((now.midiOut ? colour::orange : colour::emerald).withAlpha (0.35f));
             g.fillEllipse (juce::Rectangle<float> (11.0f, 11.0f).withCentre (pt));
         }
-        g.setColour (melodySent (now) ? colour::crimson : colour::tertiary);
+        g.setColour (colour::text);
         g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre (pt));
     }
 
     // nothing left in the view (push() repaints once more when the last trace has gone)
-    if (idleFrames > frameSpan)
+    if (idleFrames > frameSpan && ! frozen)
     {
         // The grid is wiped from under the words and the watermark put back, so
         // no line runs through the text and the emblem stays whole.
@@ -907,11 +1267,13 @@ void LiveDisplay::paintPitch (juce::Graphics& g, const Layout& l)
     }
 }
 
-void LiveDisplay::paintVoices (juce::Graphics& g, const Layout& l)
+void LiveDisplay::paintVoices (juce::Graphics& g, const Layout& l, bool onMainRows)
 {
-    // 2.2: the harmony voices as bars, one row per note: green where the harmony channel plays it
-    // (MIDI), red where the audio harmonizer does, the upper half green and the lower half red where
-    // both do. On the row of a main note they are a strip along the lower edge of its silver bar.
+    // 2.2: the harmony voices as bars, one row per note. 2.3 colours: orange where the harmony channel
+    // plays it (MIDI, lighter than the main note), emerald where the audio harmonizer does, the upper
+    // half orange and the lower half emerald where both do. On the row of a main note they are a strip
+    // along the lower edge of its bar, set off by a dark hairline; those are drawn in the second pass
+    // (onMainRows), after the main bars.
     const auto plot = l.pitch;
     const float span = spanSemitones();
     const float top = centre + span * 0.5f;
@@ -951,6 +1313,7 @@ void LiveDisplay::paintVoices (juce::Graphics& g, const Layout& l)
     juce::Graphics::ScopedSaveState state (g);
     g.reduceClipRegion (plot.toNearestInt());
     const auto has = [] (const uint64_t* set, int n) { return ((set[n >> 6] >> (n & 63)) & 1) != 0; };
+    const auto harmonyOrange = colour::orange.withAlpha (0.55f);   // 2.3: MIDI harmony, lighter than the main note
 
     for (int n = juce::jmax (0, (int) std::floor (top - span) - 1); n <= juce::jmin (127, (int) std::ceil (top) + 1); ++n)
     {
@@ -979,24 +1342,31 @@ void LiveDisplay::paintVoices (juce::Graphics& g, const Layout& l)
             int end = age;
             while (end + 1 <= frameSpan && stateAt (end + 1) == v)
                 ++end;
+            if (((v & 4) != 0) != onMainRows)
+            {
+                age = end + 1;
+                continue;
+            }
 
             const float x0 = xFor (end), x1 = xFor (age);
             const auto bar = juce::Rectangle<float> (x0, y - barH * 0.5f, juce::jmax (2.0f, x1 - x0), barH);
             const bool midi = (v & 1) != 0, audio = (v & 2) != 0;
             if ((v & 4) != 0)
             {
-                // under the silver bar: a strip at its lower edge, green and red side by side in height
+                // under the main bar: a strip at its lower edge, orange over emerald where both play
                 auto strip = bar.withTop (bar.getBottom() - juce::jmin (4.0f, barH * 0.4f));
+                g.setColour (colour::display);
+                g.fillRect (strip.withHeight (1.0f).translated (0.0f, -1.0f));
                 if (midi && audio)
                 {
-                    g.setColour (colour::emerald);
+                    g.setColour (harmonyOrange);
                     g.fillRect (strip.removeFromTop (strip.getHeight() * 0.5f));
-                    g.setColour (colour::crimson);
+                    g.setColour (colour::emerald);
                     g.fillRect (strip);
                 }
                 else
                 {
-                    g.setColour (midi ? colour::emerald : colour::crimson);
+                    g.setColour (midi ? harmonyOrange : colour::emerald);
                     g.fillRect (strip);
                 }
             }
@@ -1004,14 +1374,14 @@ void LiveDisplay::paintVoices (juce::Graphics& g, const Layout& l)
             {
                 auto upper = bar;
                 const auto lower = upper.removeFromBottom (barH * 0.5f);
-                g.setColour (colour::emerald.withAlpha (0.85f));
+                g.setColour (harmonyOrange);
                 g.fillRect (upper);
-                g.setColour (colour::crimson.withAlpha (0.85f));
+                g.setColour (colour::emerald.withAlpha (0.85f));
                 g.fillRect (lower);
             }
             else
             {
-                g.setColour ((midi ? colour::emerald : colour::crimson).withAlpha (0.85f));
+                g.setColour (midi ? harmonyOrange : colour::emerald.withAlpha (0.85f));
                 g.fillRect (bar);
             }
             age = end + 1;
@@ -1021,8 +1391,9 @@ void LiveDisplay::paintVoices (juce::Graphics& g, const Layout& l)
 
 void LiveDisplay::paintMainNotes (juce::Graphics& g, const Layout& l)
 {
-    // 2.2: the note(s) sent on the main channel as strong silver bars; where a bar begins inside the
-    // view, its name ("A4") at its start. With double-string a second bar for the second note.
+    // 2.2: the note(s) of the main voice as strong bars; where a bar begins inside the view, its name
+    // ("A4") at its start. With double-string a second bar for the second note. 2.3: orange while they
+    // go out as MIDI ("MIDI-Hauptstimme"), a dim grey bar while they are only tracked.
     const auto plot = l.pitch;
     const float span = spanSemitones();
     const float top = centre + span * 0.5f;
@@ -1038,49 +1409,49 @@ void LiveDisplay::paintMainNotes (juce::Graphics& g, const Layout& l)
 
     for (int which = 0; which < 2; ++which)
     {
+        // 2.3: the note and whether it goes out, as note * 2 + out, -1 for none
         const auto noteAt = [this, which] (int age)
         {
             const auto& f = frameAt (age);
-            return f.active ? (which == 0 ? f.note : f.note2) : -1;
+            const int n = f.active ? (which == 0 ? f.note : f.note2) : -1;
+            return n >= 0 ? n * 2 + (f.mainOut ? 1 : 0) : -1;
         };
 
         for (int age = 0; age <= frameSpan;)
         {
-            const int note = noteAt (age);
-            if (note < 0)
+            const int key = noteAt (age);
+            if (key < 0)
             {
                 ++age;
                 continue;
             }
             int end = age;
-            while (end + 1 <= frameSpan && noteAt (end + 1) == note)
+            while (end + 1 <= frameSpan && noteAt (end + 1) == key)
                 ++end;
 
+            const int note = key >> 1;
+            const bool out = (key & 1) != 0;
             const float x0 = xFor (end), x1 = xFor (age);
             const float y = yFor ((float) note);
             const auto bar = juce::Rectangle<float> (x0, y - barH * 0.5f, juce::jmax (2.0f, x1 - x0), barH);
-            g.setColour (colour::silver.withAlpha (0.78f));
+            const auto fill = out ? colour::orange.withAlpha (0.9f) : colour::silver.withAlpha (0.45f);
+            g.setColour (fill);
             g.fillRect (bar);
 
-            if (end < frameSpan)   // the note-on is inside the view: a bright edge and the name
+            // the note-on is inside the view (and not only where the bar changes colour): a bright edge and the name
+            const int before = noteAt (end + 1);
+            if (end < frameSpan && (before < 0 || (before >> 1) != note))
             {
-                g.setColour (colour::text);
+                g.setColour (out ? colour::orange.brighter (0.6f) : colour::silver);   // white is the pitch's alone
                 g.fillRect (bar.withWidth (2.0f));
 
+                // 2.3: always above the bar, in its colour: inside it the white pitch line would cross it
                 const auto name = noteName (note);
                 const float w = juce::GlyphArrangement::getStringWidth (labelFont, name);
                 g.setFont (labelFont);
-                if (barH >= 11.0f && bar.getWidth() >= w + 8.0f)
-                {
-                    g.setColour (colour::display);
-                    g.drawText (name, bar.withTrimmedLeft (4.0f), juce::Justification::centredLeft, false);
-                }
-                else
-                {
-                    g.setColour (colour::silver);
-                    g.drawText (name, juce::Rectangle<float> (bar.getX(), bar.getY() - 13.0f, w + 4.0f, 12.0f),
-                                juce::Justification::centredLeft, false);
-                }
+                g.setColour (out ? colour::orange.brighter (0.25f) : colour::silver);
+                g.drawText (name, juce::Rectangle<float> (bar.getX(), bar.getY() - 13.0f, w + 4.0f, 12.0f),
+                            juce::Justification::centredLeft, false);
             }
             age = end + 1;
         }
@@ -1192,11 +1563,13 @@ void LiveDisplay::paintLevel (juce::Graphics& g, const Layout& l)
     g.setColour (colour::separator);
     g.fillRect (lane.getX(), std::round (base) - 1.0f, lane.getWidth(), 1.0f);
 
-    // The level history in two colours: crimson while a note is sent, silver
-    // otherwise. Each run is a line and a faint area down to the floor; where
-    // the colour changes, the new run starts at the last point of the old one.
-    juce::Path line[2], area[2];
-    std::vector<std::pair<juce::Point<float>, bool>> edges;   // note-on (true) and note-off points
+    // The level history in three colours (2.3): orange while MIDI goes out, emerald while only the
+    // audio harmonizer plays, silver otherwise. Each run is a line and a faint area down to the floor;
+    // where the colour changes, the new run starts at the last point of the old one.
+    const juce::Colour runColour[3] = { colour::silver, colour::orange, colour::emerald };
+    const auto runOf = [] (const LiveFrame& f) { return f.midiOut ? 1 : (f.audioOut ? 2 : 0); };
+    juce::Path line[3], area[3];
+    std::vector<std::pair<juce::Point<float>, int>> edges;   // where the output starts (its colour) or ends (0)
     std::vector<juce::Point<float>> points;
     points.reserve ((size_t) frameSpan + 2);
     int run = -1;
@@ -1216,13 +1589,14 @@ void LiveDisplay::paintLevel (juce::Graphics& g, const Layout& l)
     for (int age = frameSpan; age >= 0; --age)
     {
         const auto& f = frameAt (age);
-        const int c = f.active ? 1 : 0;
+        const int c = runOf (f);
         const juce::Point<float> pt (xFor (age), yFor (f.levelDb));
 
         if (c != run && run >= 0)
         {
             const auto last = points.back();
-            edges.push_back ({ c == 1 ? pt : last, c == 1 });
+            if (c == 0 || run == 0)   // the output starts or ends (not where it changes colour)
+                edges.push_back ({ c != 0 ? pt : last, c });
             flush();
             points.push_back (last);
         }
@@ -1232,7 +1606,7 @@ void LiveDisplay::paintLevel (juce::Graphics& g, const Layout& l)
     flush();
 
     juce::Graphics::ScopedSaveState state (g);
-    g.reduceClipRegion (lane.expanded (0.0f, 2.0f).withTrimmedRight (-7.0f).toNearestInt());
+    g.reduceClipRegion (lane.expanded (0.0f, 2.0f).withTrimmedRight (frozen ? 0.0f : -7.0f).toNearestInt());
 
     // How far the level moved between two frames (a bow change dips for 20 to 80 ms, less
     // than a frame): a 1-px line from the lowest to the highest level, under the curve.
@@ -1243,14 +1617,18 @@ void LiveDisplay::paintLevel (juce::Graphics& g, const Layout& l)
         if (high - low < 2.0f || high <= lowDb)
             continue;
         const float y0 = yFor (high), y1 = yFor (low);
-        g.setColour (f.active ? colour::crimson.withAlpha (0.25f) : colour::silver.withAlpha (0.18f));
+        const int c = runOf (f);
+        g.setColour (runColour[c].withAlpha (c != 0 ? 0.25f : 0.18f));
         g.fillRect (juce::Rectangle<float> (std::round (xFor (age)) - 0.5f, y0, 1.0f, juce::jmax (1.0f, y1 - y0)));
     }
 
     g.setColour (colour::silver.withAlpha (0.05f));
     g.fillPath (area[0]);
-    g.setColour (colour::crimson.withAlpha (0.12f));
-    g.fillPath (area[1]);
+    for (int c = 1; c < 3; ++c)
+    {
+        g.setColour (runColour[c].withAlpha (0.12f));
+        g.fillPath (area[c]);
+    }
 
     // the thresholds: the In line solid, the Out line dashed, as the meter's tall and short marks
     const float inDb = gateIn, outDb = juce::jmin (gateIn, gateOut);
@@ -1265,27 +1643,31 @@ void LiveDisplay::paintLevel (juce::Graphics& g, const Layout& l)
     const juce::PathStrokeType::EndCapStyle cap = juce::PathStrokeType::rounded;
     g.setColour (colour::silver.withAlpha (0.55f));
     g.strokePath (line[0], juce::PathStrokeType (1.2f, joint, cap));
-    g.setColour (colour::crimson);
-    g.strokePath (line[1], juce::PathStrokeType (1.5f, joint, cap));
-
-    // where a note started (crimson) and ended (silver), right on the curve
-    for (const auto& [pt, on] : edges)
+    for (int c = 1; c < 3; ++c)
     {
-        g.setColour (on ? colour::crimson : colour::silver);
+        g.setColour (runColour[c]);
+        g.strokePath (line[c], juce::PathStrokeType (1.5f, joint, cap));
+    }
+
+    // where the output started (in its colour) and ended (silver), right on the curve
+    for (const auto& [pt, c] : edges)
+    {
+        g.setColour (runColour[c]);
         g.fillEllipse (juce::Rectangle<float> (4.5f, 4.5f).withCentre (pt));
     }
 
-    // the live end
+    // the live end (2.3: not while the graph stands still)
     const auto& now = frameAt (0);
-    if (now.levelDb > lowDb + 0.5f)
+    if (now.levelDb > lowDb + 0.5f && ! frozen)
     {
         const juce::Point<float> pt (xFor (0), yFor (now.levelDb));
-        if (now.active)
+        const int c = runOf (now);
+        if (c != 0)
         {
-            g.setColour (colour::crimson.withAlpha (0.3f));
+            g.setColour (runColour[c].withAlpha (0.3f));
             g.fillEllipse (juce::Rectangle<float> (11.0f, 11.0f).withCentre (pt));
         }
-        g.setColour (now.active ? colour::crimson : colour::silver);
+        g.setColour (runColour[c]);
         g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre (pt));
     }
 

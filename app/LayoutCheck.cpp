@@ -468,7 +468,7 @@ namespace
 
             juce::Rectangle<int> strip;
             for (auto* child : display->getChildren())
-                if (child->isVisible())
+                if (child->isVisible() && dynamic_cast<const juce::ScrollBar*> (child) == nullptr)   // 2.3: the frozen graph's scroll bars sit outside the plot
                     strip = strip.isEmpty() ? child->getBounds() : strip.getUnion (child->getBounds());
             if (strip.isEmpty())
                 fail ("the zoom strip is missing");
