@@ -78,7 +78,7 @@ private:
     const float* blockRow (long long index, int from, const float* y, int n) noexcept;
 
     int  windowFor (int tau) const noexcept;
-    const Candidate* openStringCheck (const Candidate* chosen, const float* y, int n) const noexcept;
+    const Candidate* openStringCheck (const Candidate* chosen, const float* y, int n) noexcept;
     float refine (float tau, float value) const noexcept;
     void updateNeed() noexcept;
 
@@ -94,7 +94,9 @@ private:
     int refineLimit = 1;              // longest lag used to sharpen short periods
     static constexpr int kMaxOpenPeriods = 14;
     float openPeriod[kMaxOpenPeriods] = {}; // 2.2: open strings and their common periods, samples
+    bool  openCommon[kMaxOpenPeriods] = {}; // 2.3.1: this one is the common period of two strings
     int openCount = 0;
+    Candidate commonPart { 0.0f, 0.0f };    // 2.3.1: openStringCheck()'s note under a common period
 
     std::vector<float>  buffer;
     std::vector<double> prefix;       // running sum of squares

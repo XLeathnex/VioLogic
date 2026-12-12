@@ -76,13 +76,17 @@ struct CertainGate
     void reset() noexcept   { open = false; clearHops = doubtHops = closedHops = 0; note = -1; }
 
     /** One hop while the tracker holds a note. `settled`: not in a transition and no leap held back;
-        `trackerNote` / `trackerAttacks`: a change of either is the tracker's own new lock. */
+        `trackerNote` / `trackerAttacks`: a change of either is the tracker's own new lock.
+        2.3.1 `ringing` (NoteTracker::ringing()): the note only rings out under In. Its overtones
+        take over and the estimate's doubt grows (octave doubt, less clarity, flips, drift) while
+        nothing new can start: an open gate stays open, as a Schmitt trigger (no flutter in the
+        decay). The tracker still decides: a change of note is a new lock, its end ends the gate. */
     bool update (float tracked, bool settled, int trackerNote, unsigned trackerAttacks,
-                 bool voiced, float raw, float clarity, bool octaveDoubt) noexcept
+                 bool voiced, float raw, float clarity, bool octaveDoubt, bool ringing = false) noexcept
     {
         const bool near = voiced && std::abs (raw - tracked) < kBand;
         const bool certain = near && settled && clarity >= kOpenClarity && ! octaveDoubt;
-        const bool doubt = ! near || ! settled || clarity < kHoldClarity || octaveDoubt;
+        const bool doubt = ! ringing && (! near || ! settled || clarity < kHoldClarity || octaveDoubt);
         clearHops = certain ? clearHops + 1 : 0;
         doubtHops = doubt ? doubtHops + 1 : 0;
         const bool locked = trackerNote != note || trackerAttacks != attacks;

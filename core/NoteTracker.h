@@ -120,6 +120,12 @@ public:
         within a quarter semitone of that point. Same in all bend modes. */
     bool sliding() const noexcept        { return active && gliding; }
 
+    /** 2.3.1: true while the note only rings out: its level fell under In (Settings::gateDb) and
+        has not come back 2 dB above it since; a new attack ends it. No new note starts there, and
+        the tracker keeps the note against the estimate flipping to its overtones (ringing hold);
+        "Ganz sicher" keeps the harmonizer open (CertainGate). Out still ends the note. */
+    bool ringing() const noexcept        { return active && ringingNow; }
+
 private:
     void applySettings (const Settings& s, int offset, MidiEventList& out);
     enum class ExprUpdate { Follow, Raise, Seed };
@@ -251,6 +257,7 @@ private:
     int   riseMinAge = 0;
     int   riseWindowHops = 30;       // 40 ms
     bool  jumpHolding = false;
+    bool  ringingNow = false;    // 2.3.1: ringing()
     bool  gliding = false;
     float glideAnchor = 60.0f;       // where the last attack or clean step put the pitch
     float glideCentre = 60.0f;       // vibrato-free pitch

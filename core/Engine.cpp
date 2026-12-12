@@ -443,7 +443,8 @@ void Engine::updateCertainGate (const Settings& s) noexcept
         return;
     }
     certainGating = ! certain.update (tracker.trackedPitch(), tracker.wantsHint() && ! tracker.jumpHeld(), tracker.note(),
-                                      tracker.attacks(), hopInput.voiced, hopInput.pitch, hopInput.clarity, hopInput.octaveDoubt);
+                                      tracker.attacks(), hopInput.voiced, hopInput.pitch, hopInput.clarity, hopInput.octaveDoubt,
+                                      tracker.ringing());   // 2.3.1: ringing hold
     heldMute = ! certain.open;
 }
 

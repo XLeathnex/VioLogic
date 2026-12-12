@@ -142,6 +142,7 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_chordfreeze23.h"   // 2.3: Chord Freeze step mode
 #include "test_diag23.h"   // 2.3: the diagnosis recording
 #include "test_audio23.h"   // 2.3 (A): harmonizer pitch guard, pitch smoothing, "Ganz sicher"
+#include "test_audio231.h"   // 2.3.1: ringing out under In, the common period of two strings, FV in audio
 
 //==============================================================================
 // Single bowed notes over the whole range of a 7-string violin.
@@ -1368,6 +1369,11 @@ const TestCase kTests[] = {
     { "audio 2.3: Ganz sicher, the review's cases", audio23CertainReview },
     { "audio 2.3: Ganz sicher through a held note", audio23CertainHold },
     { "timeline 2.3: the key filter as reason", timelineKeyFilterReason },
+    // 2.3.1
+    { "audio 2.3.1: Ganz sicher while a note rings out", audio231RingingGate },
+    { "audio 2.3.1: ringing hold against overtone flips", audio231RingingHold },
+    { "audio 2.3.1: open string plucked with its fifth ringing", audio231OpenFifth },
+    { "audio 2.3.1: fixed harmonies (FV) in the audio harmonizer", audio231FreeVoicing },
 };
 
 } // namespace

@@ -50,6 +50,10 @@ namespace
     constexpr float  kOpenMatch = 1.0293f;             // half a semitone
     constexpr float  kOpenMinValue = 0.5f;             // ...with at least this clarity
     constexpr float  kOpenRatioTolerance = 0.04f;      // per multiple
+    // 2.3.1: the note found under two strings' common period is reported with at
+    // least this clarity, where the other string pulls the correlation at its period
+    // down: enough to hold a note, not to start one.
+    constexpr float  kCommonClarity = 0.6f;
 
     /** Power of x at the given frequency (cycles per sample), Goertzel. */
     inline double partialPower (const float* x, int n, double cyclesPerSample) noexcept
@@ -256,9 +260,13 @@ void PitchDetector::setOpenStrings (const float* openHz, int count) noexcept
         if (! (openHz[i] > 0.0f))
             continue;
         const float period = (float) (fs / (double) openHz[i]);
+        openCommon[openCount] = false;
         openPeriod[openCount++] = period;
         if (i + 1 < count)
+        {
+            openCommon[openCount] = true;
             openPeriod[openCount++] = 2.0f * period;   // with the string a fifth above (2:3)
+        }
     }
 }
 
@@ -270,16 +278,34 @@ void PitchDetector::follow (const PitchDetector& other) noexcept
     minWindow = std::min (other.minWindow, maxMinWindow);
     openCount = other.openCount;
     for (int i = 0; i < openCount; ++i)
+    {
         openPeriod[i] = other.openPeriod[i];
+        openCommon[i] = other.openCommon[i];
+    }
     updateNeed();
 }
 
-const PitchDetector::Candidate* PitchDetector::openStringCheck (const Candidate* chosen, const float* y, int n) const noexcept
+const PitchDetector::Candidate* PitchDetector::openStringCheck (const Candidate* chosen, const float* y, int n) noexcept
 {
     const float tau = chosen->tau;
+    const auto near = [tau] (float period) { return tau <= period * kOpenMatch && tau * kOpenMatch >= period; };
     bool atOpen = false;
-    for (int i = 0; i < openCount && ! atOpen; ++i)
-        atOpen = tau <= openPeriod[i] * kOpenMatch && tau * kOpenMatch >= openPeriod[i];
+    float common = 0.0f;   // 2.3.1: the common period of two strings the chosen one is, or is twice
+    for (int i = 0; i < openCount; ++i)
+    {
+        if (near (openPeriod[i]))
+        {
+            atOpen = true;
+            if (openCommon[i])
+                common = tau;
+        }
+        else if (openCommon[i] && near (2.0f * openPeriod[i]))
+        {
+            atOpen = true;
+            if (common <= 0.0f)
+                common = 0.5f * tau;
+        }
+    }
     if (! atOpen)
         return chosen;
 
@@ -306,11 +332,49 @@ const PitchDetector::Candidate* PitchDetector::openStringCheck (const Candidate*
                 shorterPower = partialPower (x, length, (double) k / (double) tau);
             }
     }
-    if (shorter == nullptr)
-        return chosen;
-
     const double fundamental = partialPower (x, length, 1.0 / (double) tau);
-    return fundamental * kOpenWeakPower < shorterPower ? shorter : chosen;
+    if (shorter != nullptr && fundamental * kOpenWeakPower < shorterPower)
+        return shorter;
+
+    // 2.3.1: two neighbouring strings a fifth apart ringing together (G3 plucked while D4 still
+    // rings): the correlation repeats perfectly only at their common period, and its peak near a
+    // half or a third of it is pulled aside by the other string, by up to a tenth, out of reach
+    // of the search above. Then the partials at exactly two and three times the common period's
+    // frequency decide: the stronger one is the note, if the common period has almost no
+    // fundamental of its own and no fifth or seventh partial (a real low note has all of them).
+    // The detector may also take twice the common period (open D4 and A4 at D2): then neither
+    // it nor the common period itself has a fundamental.
+    if (! (common > 0.0f))
+        return chosen;
+    int bestK = 0;
+    double bestPower = 0.0;
+    for (int k = 2; k <= 3; ++k)
+    {
+        const double power = partialPower (x, length, (double) k / (double) common);
+        if (power > bestPower)
+        {
+            bestPower = power;
+            bestK = k;
+        }
+    }
+    const double commonFundamental = common < tau ? partialPower (x, length, 1.0 / (double) common) : fundamental;
+    if (bestK == 0 || ! (std::max (fundamental, commonFundamental) * kOpenWeakPower < bestPower))
+        return chosen;
+    // Two strings a fifth apart have partials only at multiples of two and three of the common
+    // frequency. A fifth or seventh partial means a real low note, or another pair sharing that
+    // period (an open G3 ringing under E4, 3:5, repeats at C2 like C3 and G3 together).
+    if (! (std::max (partialPower (x, length, 5.0 / (double) common), partialPower (x, length, 7.0 / (double) common)) * kOpenWeakPower < bestPower))
+        return chosen;
+    const float part = common / (float) bestK;
+    const int at = (int) std::lround (part);
+    if (at - 1 < tauLo || at + 1 > tauHi)
+        return chosen;
+    float value = std::max (nsdf[(size_t) at], std::max (nsdf[(size_t) at - 1], nsdf[(size_t) at + 1]));
+    value = std::max (value, std::min (chosen->value, kCommonClarity));
+    if (value < kOpenMinValue)
+        return chosen;
+    commonPart = { part, value };
+    return &commonPart;
 }
 
 void PitchDetector::setWindow (float periods, float minWindowMs) noexcept
@@ -633,8 +697,12 @@ PitchDetector::Result PitchDetector::analyse (float hintPeriod, bool preferHint)
 
     // Does a period two or three times as long fit clearly better? Then the
     // chosen one may be an overtone (a bowed string can start with a squeak).
+    // 2.3.1: not when the longer one was just found to be the common period of
+    // two strings, with hardly any fundamental of its own.
     for (const auto& c : candidates)
     {
+        if (chosen == &commonPart)
+            break;
         const float ratio = c.tau / chosen->tau;
         const bool multiple = std::abs (ratio - 2.0f) < 0.06f || std::abs (ratio - 3.0f) < 0.09f;
         if (multiple && chosen->value < c.value * kDoubtRatio)

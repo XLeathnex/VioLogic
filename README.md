@@ -18,6 +18,14 @@ Von Version 1.2 bis 1.5 hieß die App Archet, bis 1.1 ViolinMIDI.
 Sie ist einstimmig, auf gestrichene Saiten abgestimmt und für eine 7-saitige Geige mit
 Tonabnehmer ausgelegt (B♭1 bis A7).
 
+## Neu in 2.3.1
+
+- **„Ganz sicher“ beim Ausklingen:** Klingt ein Ton unter der In-Schwelle aus, bleibt die Harmonie
+  stehen, bis Out erreicht ist, statt zu flattern; Sprünge der Erkennung auf Obertöne beenden oder
+  verändern den Ton dort nicht mehr.
+- **Gezupfte leere Saiten:** Klingt die Nachbarsaite im Quintabstand noch, springt die Erkennung
+  nicht mehr ein oder zwei Oktaven zu tief (G3 mit klingender D4 wurde G2, D4 mit A4 wurde D2).
+
 ## Neu in 2.3
 
 - **[Audio-Harmonizer](#audio-harmonizer):** kein Knacken mehr bei Saiten- und Oktavsprüngen und
@@ -164,7 +172,7 @@ Expression-Pedale, deshalb können sich Regler anderer Geräte mitbewegen.
 | **Dynamik: Feste Stärke** | Jede Note mit derselben Velocity, eingestellt unter „Anschlagstärke“ (sie steht dann am Platz der Dynamik-Glättung). |
 | **Dynamik-Ziel** | Welcher Controller den Verlauf trägt: CC11 (Expression), CC1 (Modwheel), CC2 (Breath) oder CC1 und CC11 zusammen. |
 | **Dynamik-Glättung** | 0 bis 150 ms. Glättet schnelle Pegelschwankungen des Bogens im Controller. Wirkt nur bei „Anschlag und Verlauf“; bei „Feste Stärke“ zeigt derselbe Platz die Anschlagstärke. |
-| **Ansprache** | Schnell, Normal, Sicher oder Ganz sicher („Ganz“), siehe [Verzögerung](#verzögerung). Per MIDI: „Ansprache“ wählt wie in 2.2 Schnell, Normal oder Sicher, „Ansprache: Ganz sicher an/aus“ schaltet Ganz sicher. **Ganz sicher** startet einen Ton (MIDI und Audio) erst nach einer sehr sicheren Erkennung (klare Tonhöhe über mehrere Messungen, kein Oktavzweifel). Solange die Erkennung unsicher ist (Bogenwechsel-Kratzen, Oktavzweifel), bleiben die Harmoniestimmen still, MIDI wechselt nie auf eine unsichere Tonhöhe, und die Grafik zeigt rot „unsicher“. Lieber still als falsch; dafür kommt ein Ton etwas später, und auf den tiefen Saiten setzt die Harmonie öfter kurz aus. |
+| **Ansprache** | Schnell, Normal, Sicher oder Ganz sicher („Ganz“), siehe [Verzögerung](#verzögerung). Per MIDI: „Ansprache“ wählt wie in 2.2 Schnell, Normal oder Sicher, „Ansprache: Ganz sicher an/aus“ schaltet Ganz sicher. **Ganz sicher** startet einen Ton (MIDI und Audio) erst nach einer sehr sicheren Erkennung (klare Tonhöhe über mehrere Messungen, kein Oktavzweifel). Solange die Erkennung unsicher ist (Bogenwechsel-Kratzen, Oktavzweifel), bleiben die Harmoniestimmen still, MIDI wechselt nie auf eine unsichere Tonhöhe, und die Grafik zeigt rot „unsicher“. Lieber still als falsch; dafür kommt ein Ton etwas später, und auf den tiefen Saiten setzt die Harmonie öfter kurz aus. Klingt der Ton unter der In-Schwelle aus, bleibt die Harmonie dagegen stehen, bis der Pegel unter Out fällt oder ein neuer Ton beginnt. |
 | **Tiefster Ton / Saiten** | Töne darunter werden ignoriert. Höher gesetzt reagieren auch tiefe Lagen schneller. Die Saitenwahl 4/5/6/7 daneben stellt den tiefsten Ton passend ein (G3, C3, F2, B♭1). |
 | **Kammerton A** | Bezugston für die Notenzuordnung, 430 bis 450 Hz. |
 | **MIDI-Kanal** | Kanal 1 bis 16, oder MPE: jede Note auf einem eigenen Kanal (2 bis 16) mit ±48 Halbtönen Pitch Bend, Dynamik zusätzlich als Channel Pressure. Der Harmonie-Kanal bleibt dabei ein gewöhnlicher Kanal. |
@@ -483,7 +491,10 @@ Solange das Fenster offen ist, sind Presets und Profile gesperrt; die Statuszeil
 - **Einschwingen**: Ein gestrichener Ton beginnt oft zu tief. Solange der Bogenansatz noch
   anschwillt, wird die Note nachgezogen statt neu angeschlagen.
 - **Ausklingen**: Obertöne oder leere Saiten, die nach dem Ton weiterklingen, lösen keine
-  neue Note aus.
+  neue Note aus. Unter der In-Schwelle behält der Ton seine Tonhöhe, auch wenn die Erkennung auf
+  einen Oberton (Quinte, Oktave) oder die Oktave darunter springt; erst die Out-Schwelle beendet ihn.
+- **Zwei leere Saiten im Quintabstand** (eine gezupft, die andere klingt noch nach): Erkannt wird
+  der Ton, der wirklich klingt, nicht die Oktave unter der tieferen Saite.
 
 ## Updates und frühere Versionen
 
