@@ -1,4 +1,5 @@
 #include "DoubleString.h"
+#include "Calibration.h"   // 2.3: calib::Instrument, the open strings
 
 #include <algorithm>
 #include <cmath>
@@ -25,6 +26,9 @@ namespace
     constexpr float  kMinSecondRatio = 0.2f;   // of the first note's score
     constexpr float  kSecondLevelDb = 6.0f;    // its strongest own partial at most this far under the strongest of all:
                                                // a bowed second string, not a neighbour ringing along
+    constexpr float  kStoppedLevelDb = 9.0f;  // 2.3: ... for a note that is no open string (it cannot ring along
+                                               // sympathetically; bowed double stops are often 4 to 10 dB apart)
+    constexpr float  kOpenToleranceSemis = 0.35f;   // 2.3: this close to an open string counts as one
     constexpr int    kOnAnalyses = 4;          // a second note starts after this many analyses in a row
     constexpr int    kOffAnalyses = 4;         // ... and ends after this many without it
     constexpr int    kSwitchAnalyses = 6;      // a sounding second note moves to another after this many
@@ -99,6 +103,10 @@ void DoubleString::reset() noexcept
     fresh = false;
     pairAgree = 0;
     pairNotes[0] = pairNotes[1] = -1;
+    lowAgree = 0;
+    lowNote = -1;
+    lastMain = oldMain = -1;
+    oldMainAge = 1000;
     forget();
 }
 
@@ -140,6 +148,13 @@ bool DoubleString::push (const float* x, int n, const Settings& s, bool wanted) 
         return false;
 
     fresh = true;
+    // 2.3: how long the lowest note found has stayed the same, and the last pair seen
+    {
+        const int low = found.count == 0 ? -1
+                      : (int) std::lround (found.count == 2 ? std::min (found.pitch[0], found.pitch[1]) : found.pitch[0]);
+        lowAgree = low >= 0 && low == lowNote ? lowAgree + 1 : (low >= 0 ? 1 : 0);
+        lowNote = low;
+    }
     if (found.count == 2)
     {
         const int a = (int) std::lround (std::min (found.pitch[0], found.pitch[1]));
@@ -163,6 +178,34 @@ bool DoubleString::stablePair (float& lower, float& upper) const noexcept
     lower = std::min (found.pitch[0], found.pitch[1]);
     upper = std::max (found.pitch[0], found.pitch[1]);
     return true;
+}
+
+bool DoubleString::confirms (float estimate) const noexcept
+{
+    if (lowAgree < kPairAnalyses)
+        return false;
+    for (int i = 0; i < found.count; ++i)
+        if (std::abs (estimate - found.pitch[i]) < 0.5f)
+            return true;
+    return false;
+}
+
+bool DoubleString::underneath (float estimate, float& lowest) const noexcept
+{
+    if (lowAgree < kPairAnalyses || found.count == 0)
+        return false;
+    lowest = found.count == 2 ? std::min (found.pitch[0], found.pitch[1]) : found.pitch[0];
+    const float upper = found.count == 2 ? std::max (found.pitch[0], found.pitch[1]) : lowest;
+    return estimate < lowest - 6.5f && subharmonic (estimate, lowest, upper);
+}
+
+bool DoubleString::isOpen (float note) const noexcept
+{
+    for (int i = 0; i < openCount; ++i)   // also an octave or two up: a ringing string's weak fundamental read there
+        for (int up = 0; up <= 24; up += 12)
+            if (std::abs (note - (float) (openNotes[i] + up)) < kOpenToleranceSemis)
+                return true;
+    return false;
 }
 
 bool DoubleString::subharmonic (float note, float lower, float upper) noexcept
@@ -301,6 +344,14 @@ bool DoubleString::analyseBegin (const Settings& s) noexcept
 
     lowestA = clampi (s.lowestNote, kAbsLowestNote, kAbsHighestNote - 12);
     highestA = clampi (s.highestNote, lowestA + 12, kAbsHighestNote);
+    if (lowestA != openFor)   // 2.3: the open strings the lowest note implies (as Engine::configure)
+    {
+        const calib::Instrument instrument = calib::Instrument::fromLowestNote (lowestA);
+        openCount = std::min (instrument.strings, (int) std::size (openNotes));
+        for (int i = 0; i < openCount; ++i)
+            openNotes[i] = instrument.open[i];
+        openFor = lowestA;
+    }
     a4A = std::isfinite (s.a4Hz) ? std::min (std::max (s.a4Hz, kMinA4Hz), kMaxA4Hz) : 440.0f;
 
     // Low strings need the longer window to tell their partials apart.
@@ -433,8 +484,9 @@ bool DoubleString::analyseStep() noexcept
             if (std::abs (hzToNote (candidates[i], a4) - work.pitch[0]) < 0.7f)
                 continue;
             const Fit f = fitRefined (candidates[i], firstFit.used, kShared);
+            const float levelDb = isOpen (hzToNote (f.f0, a4)) ? kSecondLevelDb : kStoppedLevelDb;   // 2.3
             if (f.fresh >= 2 && f.freshLow >= 1 && f.score >= kMinSecondScore && f.score >= kMinSecondRatio * firstFit.score
-                && f.ownDb >= maxDb - kSecondLevelDb && f.score > other.score)
+                && f.ownDb >= maxDb - levelDb && f.score > other.score)
                 other = f;
         }
 
@@ -457,6 +509,11 @@ bool DoubleString::finish() noexcept
 }
 
 //==============================================================================
+int DoubleString::windowAnalyses() const noexcept
+{
+    return fftN / std::max (1, step);   // analyses until a sound has left the window
+}
+
 void DoubleString::forget() noexcept
 {
     second = pending = -1;
@@ -470,7 +527,20 @@ void DoubleString::follow (const Main& main) noexcept
     {
         forget();
         fresh = false;
+        lastMain = oldMain = -1;   // 2.3
         return;
+    }
+
+    // 2.3: the main note before a step (a run, legato) stays in the analysis window for a while:
+    // it is no second note until the window has passed it
+    if (main.note != lastMain)
+    {
+        if (lastMain >= 0)
+        {
+            oldMain = lastMain;
+            oldMainAge = 0;
+        }
+        lastMain = main.note;
     }
 
     // The main note took the key of the second note (the stage ended it).
@@ -483,6 +553,8 @@ void DoubleString::follow (const Main& main) noexcept
     if (! fresh)
         return;
     fresh = false;
+    if (oldMainAge < 1000)
+        ++oldMainAge;
 
     // Of the two notes found, the one that is not the main note.
     int candidate = -1;
@@ -494,11 +566,19 @@ void DoubleString::follow (const Main& main) noexcept
         const auto nearMain = [&main] (int x) {
             return std::abs (x - main.note) <= 1 || (main.trackerNote >= 0 && std::abs (x - main.trackerNote) <= 1);
         };
+        // 2.3: a weak low fundamental is often read an octave up, so a note in the main note's
+        // pitch class (within two octaves) counts as the main note when neither is the main note itself
+        const auto mainClass = [&main] (int x) {
+            const auto same = [x] (int m) { return m >= 0 && std::abs (x - m) <= 24 && (x - m) % 12 == 0; };
+            return same (main.note) || same (main.trackerNote);
+        };
         int pick = -1;
         if (isMain (a) != isMain (b))
             pick = isMain (a) ? 1 : 0;
         else if (! isMain (a) && nearMain (a) != nearMain (b))
             pick = nearMain (a) ? 1 : 0;
+        else if (! isMain (a) && mainClass (a) != mainClass (b))
+            pick = mainClass (a) ? 1 : 0;
         if (pick >= 0)
         {
             candidate = pick == 0 ? a : b;
@@ -507,15 +587,31 @@ void DoubleString::follow (const Main& main) noexcept
     }
     if (candidate == main.note || candidate < 0 || candidate > 127)
         candidate = -1;
+    if (candidate >= 0 && candidate == oldMain && std::abs (oldMain - main.note) <= 2 && oldMainAge <= windowAnalyses())   // 2.3: a step
+        candidate = -1;
+    // 2.3: an octave of the main note is no second note: the piezo's strong even partials (E string)
+    // and a weak low fundamental read it there, and its octave voices would double the main note's
+    if (candidate >= 0 && main.note >= 0 && candidate != main.note && std::abs (candidate - main.note) % 12 == 0)
+        candidate = -1;
 
-    if (candidate >= 0 && candidate == pending)
+    // 2.3: the same pitch class an octave or two away agrees (a weak fundamental read either
+    // way); the lower reading is kept, as the sieve rather loses a weak fundamental than invents one
+    const auto octaveOf = [] (int x, int y) { return x >= 0 && y >= 0 && std::abs (x - y) <= 24 && (x - y) % 12 == 0; };
+    if (candidate >= 0 && octaveOf (candidate, pending))
+    {
         ++agree;
+        if (candidate <= pending)
+        {
+            pending = candidate;
+            pendingPitch = candidatePitch;
+        }
+    }
     else
     {
         pending = candidate;
+        pendingPitch = candidatePitch;
         agree = candidate >= 0 ? 1 : 0;
     }
-    pendingPitch = candidatePitch;
 
     if (second >= 0)
     {
@@ -524,6 +620,8 @@ void DoubleString::follow (const Main& main) noexcept
             misses = 0;
             secondPitch = candidatePitch;
         }
+        else if (octaveOf (candidate, second))
+            misses = 0;   // 2.3: its octave reading keeps it (the note and its pitch stay)
         else if (++misses >= kOffAnalyses)
         {
             second = -1;
@@ -532,10 +630,10 @@ void DoubleString::follow (const Main& main) noexcept
     }
 
     const int needed = second < 0 ? kOnAnalyses
-                     : (std::abs (candidate - second) % 12 == 0 ? kOctaveSwitchAnalyses : kSwitchAnalyses);
-    if (candidate >= 0 && candidate != second && agree >= needed)
+                     : (octaveOf (pending, second) ? kOctaveSwitchAnalyses : kSwitchAnalyses);
+    if (pending >= 0 && pending != second && candidate >= 0 && agree >= needed && (second < 0 || ! octaveOf (pending, second) || pending < second))
     {
-        second = candidate;
+        second = pending;
         secondPitch = pendingPitch;
         misses = 0;
     }

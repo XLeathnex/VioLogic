@@ -183,6 +183,7 @@ struct Settings
     // --- 2.3
     bool         bleedSuppression = false;  ///< "Leersaiten-Dämpfung": a ringing open string is masked once a new note starts on another pitch (detection for MIDI and audio)
     float        harmonyPitchSmoothing = 0.0f; ///< "Tonhöhen-Glättung" of the audio harmonizer, 0 .. 1 (0 = as 2.2)
+    int          doubleChannel  = 0;        ///< 2.3 "2. Ton auf": the double-string second note's channel, 0 = midiChannel (2.2), 1 .. 16 = that channel (a mono patch on the main channel plays only one note)
 
     // --- MPE: every note on its own channel 2..16, bend range 48 (OutputStage)
     bool         mpe            = false;

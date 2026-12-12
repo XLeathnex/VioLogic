@@ -42,6 +42,7 @@ namespace
     constexpr int kTimerHz = 30;
     constexpr int kMpeItem = 17;   // the entry after the sixteen channels
     constexpr int kMidiOffItem = 18;   // 2.2: "Aus" in both channel boxes (Settings::midiMain / midiHarmony off)
+    constexpr int kDoubleOnMainItem = 19;   // 2.3: "Hauptkanal" in the Double-String channel box (Settings::doubleChannel 0)
     constexpr int kEmblemSize = 30, kBrandGap = 8, kBrandWidth = 132;   // the emblem and word mark at the left of the header
     constexpr float kWordMarkHeight = 17.0f;
 
@@ -684,6 +685,17 @@ MainComponent::MainComponent (const Options& o) : options (o)
     addAndMakeVisible (channelsRow);
     addItem (channelsName, channelsRow);
 
+    // 2.3: Double-String: where the second note goes (a mono patch on the main channel plays only one of two notes)
+    setupName (doubleChannelName, U ("Double: 2. Ton"));
+    doubleChannelBox.addItem ("Hauptkanal", kDoubleOnMainItem);
+    for (int channel = 1; channel <= 16; ++channel)
+        doubleChannelBox.addItem ("Kanal " + juce::String (channel), channel);
+    setupBox (doubleChannelBox, U ("Double-String-Erkennung (Beta): Kanal f\xc3\xbcr den zweiten Ton eines Doppelgriffs. Hauptkanal: beide T\xc3\xb6ne "
+                                   "auf dem MIDI-Kanal der Hauptstimme \xe2\x80\x93 das braucht dort einen mehrstimmigen Klang; ein einstimmiger "
+                                   "(Mono/Legato) Klang spielt nur einen der beiden T\xc3\xb6ne. Ein eigener Kanal (z. B. mit einer zweiten Instanz "
+                                   "des Solo-Klangs in MainStage) oder der Harmonie-Kanal macht den zweiten Ton sicher h\xc3\xb6rbar."));
+    addItem (doubleChannelName, doubleChannelBox);
+
     setupName (dynamicsName, "Dynamik");
     dynamicsBox.addItem ("Anschlag und Verlauf", 1);
     dynamicsBox.addItem ("Nur Anschlag", 2);
@@ -1067,6 +1079,7 @@ void MainComponent::applySettingsToControls()
     lowestBox.setSelectedId (e.lowestNote, quiet);
     channelBox.setSelectedId (! e.midiMain ? kMidiOffItem : (e.mpe ? kMpeItem : e.midiChannel), quiet);   // 2.2: Aus
     triadChannelBox.setSelectedId (! e.midiHarmony ? kMidiOffItem : e.triadChannel, quiet);
+    doubleChannelBox.setSelectedId (e.doubleChannel >= 1 && e.doubleChannel <= 16 ? e.doubleChannel : kDoubleOnMainItem, quiet);   // 2.3
     rootBox.setSelectedId (e.keyRoot + 1, quiet);
     scaleBox.setSelectedId (vm::scale::clampMode (e.scaleMode) + 1, quiet);
     voicingBox.setSelectedId (vm::scale::clampVoicing (e.voicing) + 1, quiet);
@@ -1134,6 +1147,10 @@ void MainComponent::pushSettings()
     e.midiHarmony = triadChannelBox.getSelectedId() != kMidiOffItem;   // 2.2
     if (e.midiHarmony)
         e.triadChannel = juce::jlimit (1, 16, triadChannelBox.getSelectedId());
+    {
+        const int id = doubleChannelBox.getSelectedId();   // 2.3
+        e.doubleChannel = id >= 1 && id <= 16 ? id : 0;
+    }
     e.keyRoot = juce::jlimit (0, 11, rootBox.getSelectedId() - 1);
     e.scaleMode = vm::scale::clampMode (scaleBox.getSelectedId() - 1);
 
@@ -1234,6 +1251,8 @@ void MainComponent::pushSettings()
     }
     triadChannelBox.setEnabled (e.triad);
     channelsName.setSecondAlpha (e.triad ? 1.0f : 0.5f);
+    doubleChannelBox.setEnabled (e.doubleString && ! e.mpe);   // 2.3: only Double-String sends a second note
+    doubleChannelName.setAlpha (e.doubleString && ! e.mpe ? 1.0f : 0.5f);
     // 2.2: Double-String: only the octave voicings, from the fixed key (DoubleString::restrict); the rest is locked
     for (const auto& entry : kVoicingMenu)
         voicingBox.setItemEnabled (entry.index + 1, ! e.doubleString || entry.index == vm::scale::kFreeVoicing

@@ -1547,11 +1547,14 @@ void OutputStage::flushTailsOn (int channel, int offset, MidiEventList& out)
 
 void OutputStage::updateSecond (int offset, MidiEventList& out)
 {
-    const int channel = cfg.midiChannel - 1;
+    // 2.3: on its own channel (doubleChannel) or on the main channel; on its own channel it belongs
+    // to the main voice, so "MIDI-Hauptstimme" aus silences it too
+    const bool own = cfg.doubleChannel >= 1 && cfg.doubleChannel <= 16 && cfg.doubleChannel != cfg.midiChannel;
+    const int channel = own ? cfg.doubleChannel - 1 : cfg.midiChannel - 1;
     const int wanted = secondWanted;
     int note = -1;
 
-    if (cfg.doubleString && ! cfg.mpe && cur.note >= 0 && ! cur.held && soloFreeze != Freeze::On
+    if (cfg.doubleString && ! cfg.mpe && (! own || cfg.midiMain) && cur.note >= 0 && ! cur.held && soloFreeze != Freeze::On
         && wanted >= 0 && wanted <= 127 && wanted != cur.note && ! soloHas (channel, wanted)
         && ! harmonyHas (channel, wanted) && ! frozenHas (channel, wanted) && allowed (wanted))
         note = wanted;

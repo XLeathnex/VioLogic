@@ -223,7 +223,8 @@
 // R10 Second note (2.2 beta, doubleString, not with mpe). Before every
 //     process() call the Engine hands over the second note the player sounds
 //     (setSecondNote with DoubleString::note2(); -1 = none). This is the only
-//     path a second note is sent on. It sounds on midiChannel while a main note
+//     path a second note is sent on. It sounds on midiChannel (2.3: or on
+//     doubleChannel, 1 .. 16, while midiMain is on) while a main note
 //     sounds that is not held, if it is neither the main note nor the old one
 //     of a legato change, the key filter allows it and the solo track is not
 //     frozen, with the main note's velocity. Its harmony (by R4h, so only
