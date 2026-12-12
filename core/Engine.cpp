@@ -30,6 +30,9 @@ namespace
     constexpr float  kVibratoSemis = 0.6f;       // glissando lock: the coupled vibrato moves the voices at most this far,
     constexpr double kVibratoRampMs = 60.0;      // ... and comes and goes over this (a rest found, a slide again)
     constexpr double kModeFadeMs = 20.0;         // double-string mode switched mid-note: crossfade of the two processors
+    // 2.3: Tonhöhen-Glättung (Settings::harmonyPitchSmoothing)
+    constexpr double kPitchSmoothMaxMs = 150.0;  // the time constant at 100 %
+    constexpr float  kPitchSmoothResetSemis = 1.0f;   // a larger move of the correction is a new note, taken at once
 
 
     inline double noteToHz (double note, double a4) noexcept
@@ -323,6 +326,8 @@ void Engine::fillOutputMeter (const Settings& s) noexcept
         return;
     if (currentMeter.jumpBlocked)
         currentMeter.silentWhy = Silent::jumpGuard;
+    else if (certainGating)   // 2.3
+        currentMeter.silentWhy = Silent::uncertain;
     else if (! currentMeter.voiced)
         currentMeter.silentWhy = Silent::noPitch;
     else
@@ -378,6 +383,23 @@ void Engine::audioAnchorReset() noexcept
     sliding = glissLocked = false;
     lockBend = 0.0f;
     vibWeight = 0.0f;
+    heardGuard.reset();   // 2.3
+    corrValid = false;
+}
+
+// 2.3: "Ganz sicher" (Response::Certain), the audio gate (CertainGate in AudioGuards.h) and the
+// timeline's reason (Silent::uncertain): a pitch is there but not (yet) locked with enough confidence.
+void Engine::updateCertainGate (const Settings& s) noexcept
+{
+    const bool on = s.response == Response::Certain;
+    if (! on || ! tracker.isActive())
+    {
+        certain.reset();
+        certainGating = on && hopInput.voiced;
+        return;
+    }
+    certainGating = ! certain.update (tracker.trackedPitch(), tracker.wantsHint() && ! tracker.jumpHeld(), tracker.note(),
+                                      tracker.attacks(), hopInput.voiced, hopInput.pitch, hopInput.clarity, hopInput.octaveDoubt);
 }
 
 // 2.2: where the pitch rests while the glissando lock holds (the coupled vibrato's centre). Whether
@@ -550,9 +572,11 @@ void Engine::updateHarmonizerFrame (const Settings& s) noexcept
     // 2.2: while the jump guard holds a leap back, the harmonizer still hears the leap (its grains
     // follow the waveform that comes in): the voices are measured from that pitch, so they stay on
     // the held harmony like the MIDI. The bend stays on the held pitch.
-    const float heard = tracker.jumpHeld() && currentMeter.voiced && currentMeter.pitch > 0.0f ? currentMeter.pitch : pitch;
+    // 2.3: only a clear and stable estimate (AudioPitchGuard), never a stray one of a single hop
+    const float heard = heardGuard.update (pitch, tracker.jumpHeld(), hopInput.voiced, hopInput.pitch, hopInput.clarity, hopInput.octaveDoubt);
 
     frame.sounding = true;
+    frame.mute = s.response == Response::Certain && ! certain.open;   // 2.3: "Ganz sicher", silent while in doubt
     frame.periodSamples = period (heard);
     bool unison = false;
     for (int i = 0; i < audioCount && frame.voiceCount < Harmonizer::kMaxVoices; ++i)
@@ -563,8 +587,20 @@ void Engine::updateHarmonizerFrame (const Settings& s) noexcept
     // 2.2: drop voicing is decided on the whole intervals of the chord (a locked voice must not flip
     // an octave while the violin slides past it), then the voices are placed from the pitch heard.
     applyDropVoicing (frame, audioRoot, s);
+    // 2.3: Tonhöhen-Glättung. The voices follow the violin's waveform by themselves; the correction
+    // (root - heard + bend) is what pulls them towards the tempered notes, and it carries the
+    // estimate's jitter. Smoothed with a time constant of up to 150 ms, fast moves (jitter, most of
+    // the vibrato) stay in the violin's own pitch, slow ones (intonation) are still corrected. A new
+    // note, an attack or a jump of the correction is taken at once. 0 = as 2.2.
+    const float corr = (float) audioRoot - heard + bend;
+    const float smoothing = std::min (std::max (s.harmonyPitchSmoothing, 0.0f), 1.0f);
+    if (smoothing > 0.0f && corrValid && ! take && ! attackNow && ! step && std::abs (corr - corrSmooth) < kPitchSmoothResetSemis)
+        corrSmooth += (corr - corrSmooth) * (float) (1.0 - std::exp (-(double) hop / fs / (smoothing * kPitchSmoothMaxMs * 0.001)));
+    else
+        corrSmooth = corr;
+    corrValid = true;
     for (int i = 0; i < frame.voiceCount; ++i)
-        frame.semitones[i] += (float) audioRoot - heard + bend;
+        frame.semitones[i] += corrSmooth;
 
     // 2.2: the root in the harmony (Settings::rootInHarmony) is the violin itself, unprocessed
     // (the harmonizer adds it only where the dry violin is not already heard). Off: no unison at all.
@@ -680,6 +716,8 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
 
     hopEvents.clear();
     tracker.process (in, s, offset, hopEvents);
+    hopInput = in;   // 2.3: the audio path (AudioPitchGuard, CertainGate)
+    updateCertainGate (s);   // 2.3
     // 2.2: the glissando lock watches what the tracker plays (OutputStage R4g)
     stage.setGlide (tracker.isActive() ? tracker.note() : -1, tracker.trackedPitch());
     stage.setSecondNote (s.doubleString ? doubles.note2() : -1, 0);   // 2.2 beta: R10, the stage sends it

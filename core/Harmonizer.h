@@ -43,6 +43,9 @@ public:
         bool  root = false;           ///< 2.2: the unison is part of the harmony (Settings::rootInHarmony): the
                                       ///< violin itself, unprocessed, joins the voices in the wet sum (only with
                                       ///< dryKill; otherwise it is already there). Not counted in `semitones`.
+        bool  mute = false;           ///< 2.3: "Ganz sicher": the pitch is in doubt; the live voices fade out within
+                                      ///< a few ms (what still rings on too) and none start until it is false again.
+                                      ///< The marks keep following the tone; the root (Frame::root) is not affected.
     };
 
     Harmonizer();

@@ -246,9 +246,9 @@ PerformanceView::DspLatency PerformanceView::dspLatency (const vm::Settings& s, 
     {
         case vm::Response::Fast:   periods = 0.80; minWindow = 0.0025; onsetPeriods = 0.0; confirm = 2; break;
         case vm::Response::Normal: break;
-        case vm::Response::Safe:
-        case vm::Response::Certain:   // 2.3: area A refines this
-                                   periods = 1.25; minWindow = 0.004;  onsetPeriods = 2.0; confirm = 5; break;
+        case vm::Response::Safe:   periods = 1.25; minWindow = 0.004;  onsetPeriods = 2.0; confirm = 5; break;
+        // 2.3: "Ganz sicher" (NoteTracker C1): Safe's window, 8 clear hops and 3 periods
+        case vm::Response::Certain: periods = 1.25; minWindow = 0.004; onsetPeriods = 3.0; confirm = 8; break;
     }
     const double window = juce::jmax (minWindow, periods * lag);
     const int hops = juce::jmax (confirm, (int) std::ceil (onsetPeriods * lag / hopSec));

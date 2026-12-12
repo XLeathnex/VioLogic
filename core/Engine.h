@@ -4,6 +4,7 @@
 // provided the output list has enough capacity reserved (see kMaxEventsPerHop).
 #pragma once
 
+#include "AudioGuards.h"    // 2.3
 #include "Biquad.h"
 #include "ChordTracker.h"
 #include "DoubleString.h"   // 2.2
@@ -230,6 +231,15 @@ private:
     float vibWeight = 0.0f;                  // 2.2: share of the coupled vibrato while locked (0 while sliding)
     // 2.2: switching double-string mode while the audio harmony sounds: the outgoing processor plays
     // on for a short crossfade (no click); its output goes through these buffers (allocated in prepare)
+    // 2.3: the input pitch the audio voices are measured from (AudioPitchGuard), the pitch smoothing
+    // of their correction (Settings::harmonyPitchSmoothing) and "Ganz sicher" (CertainGate)
+    void  updateCertainGate (const Settings& s) noexcept;
+    NoteTracker::Input hopInput;             // the detector's estimate at the last hop
+    AudioPitchGuard heardGuard;
+    float corrSmooth = 0.0f;
+    bool  corrValid = false;
+    CertainGate certain;
+    bool  certainGating = false;             // the timeline's Silent::uncertain
     std::vector<float> fadeL, fadeR;
     int  modeFadePos = 0, modeFadeLen = 0;   // modeFadePos < modeFadeLen: a crossfade runs
     bool fadeFromOctaves = false;            // the outgoing processor: OctaveShifter (else Harmonizer)

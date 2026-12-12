@@ -4,6 +4,11 @@
 //        [--body 0..1] [--ensemble 0..1] [--spread 0..1] [--hicut Hz] [--nodrop] [--gain dB]
 //        [--drykill] [--release ms] [--overlap ms] [--coupling 0..1] [--chromatic] [--harmony dB]
 //        [--start s] [--length s] [--report]
+//        [--engine] [--block N] [--cpu] [--frames out.csv] [--smoothing 0..1] [--response 0..3]
+//
+// 2.3: --cpu times every Engine::process block (--block samples, default 256) and prints
+// the median, p99 and max per block; --frames writes one row per analysis hop (what the
+// harmonizer was told: period, voices, and the raw estimate), with --engine.
 //
 // --body and --hicut set the formant and high-cut curves flat at that value;
 // without them the standard key-tracked curves of the app are used.
@@ -28,6 +33,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <chrono>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -575,6 +581,9 @@ int main (int argc, char** argv)
     s.triad = true;
     s.audioHarmony = true;
     bool wantReport = false, throughEngine = false, normalise = false;
+    bool wantCpu = false;          // 2.3
+    int blockArg = 0;              // 2.3
+    std::string framesPath;        // 2.3
     double start = 0.0, length = 0.0;
     for (int i = 3; i < argc; ++i)
     {
@@ -602,6 +611,11 @@ int main (int argc, char** argv)
         else if (a == "--report")    wantReport = true;
         else if (a == "--engine")    throughEngine = true;   // the sound path the app uses: Engine::process with outputs
         else if (a == "--normalise") normalise = true;       // bring the output to -1 dBFS (quiet recordings)
+        else if (a == "--block")     blockArg = (int) num();   // 2.3
+        else if (a == "--cpu")       wantCpu = true;                     // 2.3
+        else if (a == "--frames")    { framesPath = value; ++i; }        // 2.3
+        else if (a == "--smoothing") s.harmonyPitchSmoothing = (float) num();   // 2.3
+        else if (a == "--response")  s.response = (vm::Response) std::min (3, std::max (0, (int) num()));   // 2.3
         else { std::printf ("unknown option %s\n", a.c_str()); return 2; }
     }
 
@@ -630,7 +644,16 @@ int main (int argc, char** argv)
     vm::MidiEventList events;
     events.reserve (4096);
     // One analysis hop per block, so a frame is built at every hop.
-    const int block = throughEngine ? 256 : engine.hopSize() * engine.decimation();
+    int block = throughEngine ? 256 : engine.hopSize() * engine.decimation();
+    if (throughEngine && blockArg > 0)
+        block = blockArg;   // 2.3
+    if (throughEngine && ! framesPath.empty())
+        block = engine.hopSize() * engine.decimation();   // 2.3: one row per hop
+    std::FILE* framesFile = framesPath.empty() ? nullptr : std::fopen (framesPath.c_str(), "w");
+    if (framesFile != nullptr)
+        std::fprintf (framesFile, "t,voiced,pitch,clarity,jump,sounding,period,count,s0,s1,s2,root,attack,revoice,level,audioVoices,silent,mute\n");
+    std::vector<double> blockSec;   // 2.3: --cpu
+    blockSec.reserve (wav.mono.size() / (size_t) std::max (1, block) + 2);
     const double hopSec = (double) block / fs;
 
     std::vector<float> left (wav.mono.size()), right (wav.mono.size());
@@ -641,7 +664,21 @@ int main (int argc, char** argv)
         const int n = (int) std::min<size_t> ((size_t) block, wav.mono.size() - pos);
         events.clear();
         if (throughEngine)
+        {
+            const auto t0 = std::chrono::steady_clock::now();
             engine.process (wav.mono.data() + pos, n, s, events, left.data() + pos, right.data() + pos);
+            if (wantCpu)
+                blockSec.push_back (std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count());
+            if (framesFile != nullptr)
+            {
+                const vm::Engine::Meter& m = engine.meter();
+                const vm::Harmonizer::Frame& f = engine.harmonizerFrame();
+                std::fprintf (framesFile, "%.5f,%d,%.3f,%.3f,%d,%d,%.2f,%d,%.3f,%.3f,%.3f,%d,%u,%d,%.1f,%d,%d,%d\n",
+                              (double) (pos + (size_t) n) / fs, m.voiced ? 1 : 0, m.pitch, m.clarity, m.jumpBlocked ? 1 : 0,
+                              f.sounding ? 1 : 0, f.periodSamples, f.voiceCount, f.semitones[0], f.semitones[1], f.semitones[2],
+                              f.root ? 1 : 0, f.attack, f.revoice ? 1 : 0, m.levelDb, m.audioVoiceCount, (int) m.silentWhy, f.mute ? 1 : 0);
+            }
+        }
         else
             engine.process (wav.mono.data() + pos, n, s, events);
         for (const vm::MidiEvent& e : events)
@@ -654,6 +691,21 @@ int main (int argc, char** argv)
         harmonizer.setFrame (f);
         harmonizer.process (wav.mono.data() + pos, left.data() + pos, right.data() + pos, n, s);
         hops.push_back ({ (double) pos / fs, f, m.pitch, m.note });
+    }
+
+    if (framesFile != nullptr)
+        std::fclose (framesFile);
+    if (wantCpu && ! blockSec.empty())
+    {
+        double total = 0.0;
+        for (double b : blockSec)
+            total += b;
+        std::sort (blockSec.begin(), blockSec.end());
+        const auto at = [&] (double q) { return blockSec[std::min (blockSec.size() - 1, (size_t) (q * (double) blockSec.size()))] * 1.0e6; };
+        std::printf ("# cpu: %zu blocks of %d samples (%.2f ms): median %.1f us, p99 %.1f us, p99.9 %.1f us, max %.1f us, "
+                     "total %.3f s for %.1f s of audio, harmonizer %.3f s\n",
+                     blockSec.size(), block, 1000.0 * block / fs, at (0.5), at (0.99), at (0.999), blockSec.back() * 1.0e6,
+                     total, (double) wav.mono.size() / fs, engine.harmonizerSeconds());
     }
 
     double peak = 0.0, inPeak = 0.0;

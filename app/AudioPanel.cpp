@@ -44,8 +44,9 @@ namespace
     constexpr int kTopY = kColumnsY + 2;                 // centred on the curves' titles
     constexpr int kSep1Y = kTopY + 116;                  // 296: under the trim
     constexpr int kDropY = kSep1Y + 10;                  // switch row 328 .. 354
-    constexpr int kBlockY[] = { kTopY + 58, kTopY, kDropY + 62, kDropY + 120, kDropY + 178 };   // trim under the level | ensemble, coupling, spread
-    constexpr int kSep2Y = kBlockY[4] + kSliderOffset + kSliderH + 14;   // 542
+    // trim under the level | ensemble, coupling, 2.3: pitch smoothing (under the coupling), spread
+    constexpr int kBlockY[] = { kTopY + 58, kTopY, kDropY + 62, kDropY + 120, kDropY + 236, kDropY + 178 };
+    constexpr int kSep2Y = kBlockY[4] + kSliderOffset + kSliderH + 14;   // 600 (2.3: the spread is the lowest block)
     constexpr int kApplyY = kSep2Y + 10;                 // the name line; the button 574 .. 600
     constexpr int kApplyW = 264, kApplyH = 26;
     constexpr int kLampSize = 10, kLampX = kRightX + 192;   // the clip lamp on the trim's name line
@@ -133,6 +134,12 @@ namespace
         "bewegen sich genau mit der Geige. 0 %: Sie bleiben ruhig auf dem temperierten Ton, ein ruhiger "
         "Streicherteppich unter einem breiten Solo-Vibrato. Standard 100 %. Doppelklick: Standard.";
 
+    // 2.3
+    const char* const kSmoothingTip =
+        "Tonh\xc3\xb6hen-Gl\xc3\xa4ttung: Wie ruhig die Harmoniestimmen in der Tonh\xc3\xb6he bleiben. Die Stimmen folgen der Geige von "
+        "selbst; die Korrektur zur temperierten Stimmung (nach der Vibrato-Kopplung) wird hier gegl\xc3\xa4ttet "
+        "(bis 150 ms bei 100 %). Kleines Zittern der Erkennung verschwindet, das Vibrato klingt nat\xc3\xbcrlicher mit, "
+        "die Intonation wird weiter korrigiert. Neue T\xc3\xb6ne werden sofort \xc3\xbc" "bernommen. 0 % = wie bisher. Geh\xc3\xb6rt zum Sound-Preset.";
     const char* const kSpreadTip =
         "Stereo-Panorama: verteilt die Harmoniestimmen abwechselnd nach links und rechts, jede an ihren eigenen Platz; "
         "die Geige bleibt in der Mitte. 35 %: Die \xc3\xa4u\xc3\x9f" "eren Stimmen liegen bei 35 % links und rechts. "
@@ -313,12 +320,14 @@ AudioPanel::AudioPanel (const Values& v, const juce::String& info)
     setupBlock (blocks[2], U ("Ensemble-Entkopplung"), percent, 0.0, 100.0, 1.0, 100.0, U (kEnsembleTip));
     setupBlock (blocks[3], U ("Vibrato-Kopplung"), percent, 0.0, 100.0, 1.0, 100.0, U (kCouplingTip));
     setupBlock (blocks[4], U ("Stereo-Panorama"), percent, 0.0, 100.0, 1.0, 35.0, U (kSpreadTip));
+    setupBlock (blocks[5], U ("Tonh\xc3\xb6hen-Gl\xc3\xa4ttung"), percent, 0.0, 100.0, 1.0, 0.0, U (kSmoothingTip));   // 2.3
 
     blocks[0].slider.setValue (current.harmonyTrimDb, juce::dontSendNotification);
     blocks[1].slider.setValue (current.harmonyGainDb, juce::dontSendNotification);
     blocks[2].slider.setValue (current.ensemble * 100.0, juce::dontSendNotification);
     blocks[3].slider.setValue (current.vibratoCoupling * 100.0, juce::dontSendNotification);
     blocks[4].slider.setValue (current.stereoSpread * 100.0, juce::dontSendNotification);
+    blocks[5].slider.setValue (current.pitchSmoothing * 100.0, juce::dontSendNotification);   // 2.3
 
     clipLamp.setTooltip (U (kClipTip));
     addAndMakeVisible (clipLamp);
@@ -443,6 +452,7 @@ void AudioPanel::setValues (const Values& v)
     blocks[2].slider.setValue (v.ensemble * 100.0, juce::dontSendNotification);
     blocks[3].slider.setValue (v.vibratoCoupling * 100.0, juce::dontSendNotification);
     blocks[4].slider.setValue (v.stereoSpread * 100.0, juce::dontSendNotification);
+    blocks[5].slider.setValue (v.pitchSmoothing * 100.0, juce::dontSendNotification);   // 2.3
 
     current = v;
     current.formant = formantEditor.getCurve();
@@ -478,6 +488,7 @@ void AudioPanel::changed()
     current.ensemble = (float) (blocks[2].slider.getValue() / 100.0);
     current.vibratoCoupling = (float) (blocks[3].slider.getValue() / 100.0);
     current.stereoSpread = (float) (blocks[4].slider.getValue() / 100.0);
+    current.pitchSmoothing = (float) (blocks[5].slider.getValue() / 100.0);   // 2.3
     current.dryKill = dryKillSwitch.isOn();
 
     showEnabledState();

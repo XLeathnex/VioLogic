@@ -390,10 +390,15 @@ MainComponent::MainComponent (const Options& o) : options (o)
     // --- detection
     addColumn ("Erkennung");
     setupName (responseName, "Ansprache");
-    setupSegments (responseButtons, responseRow, 2, { "Schnell", "Normal", "Sicher" },
+    // 2.3: the 4th segment "Ganz sicher" (short "Ganz": four labels share the column)
+    setupSegments (responseButtons, responseRow, 2, { "Schnell", "Normal", "Sicher", "Ganz" },
                    { U ("K\xc3\xbcrzeste Verz\xc3\xb6gerung."),
                      U ("Ausgewogen."),
-                     U ("Wartet, bis die Tonh\xc3\xb6he eindeutig ist. Hilft auf den tiefen Saiten.") });
+                     U ("Wartet, bis die Tonh\xc3\xb6he eindeutig ist. Hilft auf den tiefen Saiten."),
+                     U ("Ganz sicher: Ein Ton (MIDI und Audio-Harmonizer) beginnt erst, wenn die Tonh\xc3\xb6he mit sehr hoher "
+                        "Sicherheit stabil erkannt ist. Bei Zweifel (Bogenwechsel, Rauschen, Oktav-Unsicherheit) bleiben die "
+                        "Harmoniestimmen still, statt falsch zu klingen; MIDI wechselt nie auf eine unsichere Tonh\xc3\xb6he. "
+                        "Etwas mehr Verz\xc3\xb6gerung als \xe2\x80\x9eSicher\xe2\x80\x9c.") });
     addItem (responseName, responseRow);
 
     // 2.2: the string count sets the lowest note (and shows the count that a lowest note needs)
@@ -1048,7 +1053,7 @@ void MainComponent::applySettingsToControls()
     freezeSoloButton.setToggleState (e.freezeSolo, quiet);
     freezeHarmonyButton.setToggleState (e.freezeHarmony, quiet);
     modeButtons[juce::jlimit (0, 2, (int) e.bendMode)].setToggleState (true, quiet);
-    responseButtons[juce::jlimit (0, 2, (int) e.response)].setToggleState (true, quiet);
+    responseButtons[juce::jlimit (0, 3, (int) e.response)].setToggleState (true, quiet);   // 2.3: 4 segments
     articulationButtons[juce::jlimit (0, 2, (int) e.articulation)].setToggleState (true, quiet);
     filterButtons[e.keyFilter ? 1 : 0].setToggleState (true, quiet);
     holdButtons[e.pentaSustain ? 1 : 0].setToggleState (true, quiet);
@@ -1105,7 +1110,7 @@ void MainComponent::pushSettings()
     e.freezeHarmony = freezeHarmonyButton.getToggleState();
 
     e.bendMode = (vm::BendMode) selectedSegment (modeButtons, 3);
-    e.response = (vm::Response) selectedSegment (responseButtons, 3);
+    e.response = (vm::Response) selectedSegment (responseButtons, 4);   // 2.3: 4 segments
     e.articulation = (vm::Articulation) selectedSegment (articulationButtons, 3);
     e.keyFilter = selectedSegment (filterButtons, 2) == 1;
     e.pentatonic = false;   // the pentatonic scales are in the list of scales
@@ -1760,6 +1765,7 @@ AudioPanel::Values MainComponent::audioPanelValues() const
     values.harmonyTrimDb = e.harmonyTrimDb;
     values.level = e.harmonyLevelCurve;
     values.lowestNote = e.lowestNote;
+    values.pitchSmoothing = e.harmonyPitchSmoothing;   // 2.3
     return values;
 }
 
@@ -1798,6 +1804,7 @@ void MainComponent::showAudioPanel()
         engine.dryKill = v.dryKill;
         engine.harmonyTrimDb = v.harmonyTrimDb;      // 2.2
         engine.harmonyLevelCurve = v.level;          // 2.2: the profile's, saved with it
+        engine.harmonyPitchSmoothing = v.pitchSmoothing;   // 2.3
         safeThis->pushSettings();
 
         if (safePanel != nullptr)

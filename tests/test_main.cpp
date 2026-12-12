@@ -134,6 +134,7 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_integration22.h"   // 2.2: audio and MIDI harmony together
 #include "test_midiout22.h"   // 2.2: MIDI-Hauptstimme / MIDI-Harmonien
 #include "test_octavefreeze22.h"   // 2.2: double-string freeze and glissando lock (review fixes)
+#include "test_audio23.h"   // 2.3 (A): harmonizer pitch guard, pitch smoothing, "Ganz sicher"
 
 //==============================================================================
 // Single bowed notes over the whole range of a 7-string violin.
@@ -1329,6 +1330,11 @@ const TestCase kTests[] = {
     { "double string: freeze follows the stage", octaveFreezeFollowsStage },
     { "double string: freeze loop, level, clip LED", octaveFreezeLoop },
     { "double string: no glissando lock", doubleStringNoGlissLock },
+    // 2.3 (A): the audio harmonizer's pitch, pitch smoothing, "Ganz sicher"
+    { "audio 2.3: pitch guard during a held leap", audio23PitchGuard },
+    { "audio 2.3: octave filter keeps the intervals", audio23OctaveFilter },
+    { "audio 2.3: pitch smoothing", audio23Smoothing },
+    { "audio 2.3: Ganz sicher", audio23Certain },
 };
 
 } // namespace

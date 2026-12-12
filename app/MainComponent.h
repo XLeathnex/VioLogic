@@ -448,7 +448,7 @@ private:
 
     // detection
     juce::Label responseName, lowestName, tuningName, tuningValue, octaveName, articulationName;
-    juce::TextButton responseButtons[3], articulationButtons[3];
+    juce::TextButton responseButtons[4], articulationButtons[3];   // 2.3: response has "Ganz sicher"
     ButtonRow responseRow, articulationRow;
     juce::ComboBox lowestBox;
     juce::Slider tuningSlider;

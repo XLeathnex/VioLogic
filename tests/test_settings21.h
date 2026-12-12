@@ -74,7 +74,8 @@ inline void settingsTable21()
     // The keys of 2.0, in its order, with its ranges: they must never change.
     struct Old { const char* key; double low, high; };
     const Old old[] = {
-        { "bendMode", 0, 2 }, { "bendRange", 0.1, 96 }, { "dynamics", 0, 2 }, { "response", 0, 2 },
+        { "bendMode", 0, 2 }, { "bendRange", 0.1, 96 }, { "dynamics", 0, 2 }, { "response", 0, 3 },   // 2.3: response 3 "Ganz sicher" (older versions clamp it to 2, Sicher)
+       
         { "lowestNote", 28, 60 }, { "gainDb", -12, 36 }, { "gateDb", -70, -20 }, { "fixedVelocity", 1, 127 },
         { "a4Hz", 430, 450 }, { "midiChannel", 1, 16 }, { "vibratoSmoothing", 0, 1 }, { "keyFilter", 0, 1 },
         { "keyRoot", 0, 11 }, { "scaleMode", 0, vm::scale::kScaleCount - 1 }, { "pentatonic", 0, 1 }, { "pentaSustain", 0, 1 },
@@ -89,7 +90,7 @@ inline void settingsTable21()
     };
     const auto& table = sf::table();
     const size_t n = std::size (old);
-    check (table.size() == n + 4 + 6, "table: %d rows, expected %d (2.0) + 4 (2.1) + 6 (2.2)", (int) table.size(), (int) n);
+    check (table.size() == n + 4 + 6 + 1, "table: %d rows, expected %d (2.0) + 4 (2.1) + 6 (2.2) + 1 (2.3)", (int) table.size(), (int) n);   // 2.3: harmonyPitchSmoothing
     for (size_t i = 0; i < n && i < table.size(); ++i)
     {
         const auto& f = table[i];
