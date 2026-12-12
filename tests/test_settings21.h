@@ -89,7 +89,7 @@ inline void settingsTable21()
     };
     const auto& table = sf::table();
     const size_t n = std::size (old);
-    check (table.size() == n + 4 + 6, "table: %d rows, expected %d (2.0) + 4 (2.1) + 6 (2.2)", (int) table.size(), (int) n);
+    check (table.size() == n + 4 + 6 + 1, "table: %d rows, expected %d (2.0) + 4 (2.1) + 6 (2.2) + 1 (2.3: bleedSuppression)", (int) table.size(), (int) n);
     for (size_t i = 0; i < n && i < table.size(); ++i)
     {
         const auto& f = table[i];
@@ -110,8 +110,8 @@ inline void settingsTable21()
     // The scope column: the 13 values of the instrument profile and the wiring.
     const std::vector<std::string> profile = { "lowestNote", "gainDb", "gateDb", "gateOffDb", "octaveAttackGuard", "octaveAttackMs",
                                                "octaveSustainGuard", "octaveSustainMs", "jumpGuard", "jumpIntervalSemis",
-                                               "jumpWindowMs", "jumpLockMs", "bridgeMs" };
-    check (sf::keysOf (sf::Field::Scope::profile) == profile, "the profile rows are the 13 of the instrument profile");
+                                               "jumpWindowMs", "jumpLockMs", "bridgeMs", "bleedSuppression" };   // 2.3: + bleedSuppression
+    check (sf::keysOf (sf::Field::Scope::profile) == profile, "the profile rows are the 14 of the instrument profile");
     check (sf::keysOf (sf::Field::Scope::wiring) == std::vector<std::string> { "dryKill" }, "the wiring row is dryKill");
 
     // The new fields: defaults, round trip through the table and the text, clamping.
@@ -235,11 +235,11 @@ inline void settingsKeepOnPresetLoad()
 
     const std::vector<std::string> expected = { "lowestNote", "gainDb", "gateDb", "gateOffDb", "octaveAttackGuard", "octaveAttackMs",
                                                 "octaveSustainGuard", "octaveSustainMs", "jumpGuard", "jumpIntervalSemis",
-                                                "jumpWindowMs", "jumpLockMs", "bridgeMs", "dryKill" };
+                                                "jumpWindowMs", "jumpLockMs", "bridgeMs", "dryKill", "bleedSuppression" };   // 2.3
     std::string list;
     for (const auto& k : kept)
         list += k + " ";
-    check (kept == expected, "kept exactly the 13 profile fields and dryKill, found: %s", list.c_str());
+    check (kept == expected, "kept exactly the 14 profile fields and dryKill, found: %s", list.c_str());
 
     // Nothing outside the table changes: curves, voices, the fields the app fills in.
     check (loaded.formantCurve == preset.formantCurve && loaded.freeVoicing == preset.freeVoicing && loaded.voicingVoices == preset.voicingVoices,

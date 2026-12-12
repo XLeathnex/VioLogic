@@ -366,7 +366,7 @@ juce::StringArray ProfileStore::selfTest()
                 "2.0's clamp of the dead zone is no outside change, and the profile's 0.2 stays");
     }
 
-    // The settings table: the preset image has no profile key, the profile keys are the 13 of kProfileFields.
+    // The settings table: the preset image has no profile key, the profile keys are the first kProfileTableFields of kProfileFields (2.3: 14).
     {
         const vm::Settings e;
         expect (fields::toVar (e).hasProperty ("gainDb") && ! fields::toVar (e, fields::Part::presetImage).hasProperty ("gainDb"),
@@ -375,7 +375,7 @@ juce::StringArray ProfileStore::selfTest()
         bool agree = keys.size() == vm::kProfileTableFields;
         for (int i = 0; agree && i < vm::kProfileTableFields; ++i)
             agree = keys.contains (vm::kProfileFields[i].key);
-        expect (agree, "the table's profile rows are the 13 values of the profile");
+        expect (agree, "the table's profile rows are the table values of the profile");
         expect (! fields::toVar (e, fields::Part::presetImage).hasProperty (vm::settingsfile::kHarmonyLevelCurve)
                     && fields::toVar (e).hasProperty (vm::settingsfile::kHarmonyLevelCurve),
                 "2.2: the level per string is in preset files, not in the preset image");

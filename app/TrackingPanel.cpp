@@ -24,7 +24,9 @@ namespace
     constexpr int kSubRow1Y = 248, kSubRowPitch = 28, kSubRowH = 24;   // 248, 276, 304 (to 328)
     constexpr int kSep3Y = 340;
     constexpr int kGroup4Y = 352;                        // row to 400
-    constexpr int kHeight = kGroup4Y + kRowOffset + kRowH + kHeadingY;   // 414
+    constexpr int kSep4Y = 412;                          // 2.3
+    constexpr int kGroup5Y = 424;                        // 2.3: Leersaiten-Daempfung, row to 472
+    constexpr int kHeight = kGroup5Y + kRowOffset + kRowH + kHeadingY;   // 486
 
     // Sub rows: name left (110), slider, value right (76).
     constexpr int kSubNameW = 110, kSubValueW = 76, kSubGap = 6;
@@ -78,7 +80,11 @@ TrackingPanel::TrackingPanel (const Values& v)
                            "gehaltenen Tons heraus. H\xc3\xb6here Werte machen den Ton stabiler, reagieren aber etwas tr\xc3\xa4ger "
                            "auf gewollte Oktavspr\xc3\xbcnge.")),
       jumpSwitch (3, U ("Filtert versehentlich angerissene Nachbarsaiten heraus, indem ungew\xc3\xb6hnlich gro\xc3\x9f" "e "
-                        "Intervallspr\xc3\xbcnge kurzzeitig zur\xc3\xbc" "ckgehalten werden."))
+                        "Intervallspr\xc3\xbcnge kurzzeitig zur\xc3\xbc" "ckgehalten werden.")),
+      bleedSwitch (4, U ("Leersaiten-D\xc3\xa4mpfung: Klingt eine eben gespielte leere Saite weiter, wenn auf einer anderen "
+                         "Saite ein neuer Ton beginnt, wird sie (Grundton und Obert\xc3\xb6ne) aus der Tonh\xc3\xb6henerkennung "
+                         "ausgeblendet \xe2\x80\x93 f\xc3\xbcr MIDI und den Audio-Harmonizer. Eine neu angestrichene leere Saite "
+                         "wird nie unterdr\xc3\xbc" "ckt. Geh\xc3\xb6rt zum Geigen-Preset."))
 {
     setupSlider (attackSlider, 0.0, 60.0, 1.0, 50.0,
                  U ("Anstreich-Schutz (Attack): Wartet beim Bogenansatz kurz ab und pr\xc3\xbc" "ft auf den tieferen Grundton, "
@@ -103,6 +109,7 @@ TrackingPanel::TrackingPanel (const Values& v)
     attackSwitch.set (current.attackOn);
     sustainSwitch.set (current.sustainOn);
     jumpSwitch.set (current.jumpOn);
+    bleedSwitch.set (current.bleedOn);   // 2.3
     attackSlider.setValue (current.attackMs, juce::dontSendNotification);
     sustainSlider.setValue (current.sustainMs, juce::dontSendNotification);
     intervalSlider.setValue (current.jumpInterval, juce::dontSendNotification);
@@ -110,7 +117,7 @@ TrackingPanel::TrackingPanel (const Values& v)
     lockSlider.setValue (current.jumpLockMs, juce::dontSendNotification);
     bridgeSlider.setValue (current.bridgeMs, juce::dontSendNotification);
 
-    for (auto* s : { &attackSwitch, &sustainSwitch, &jumpSwitch })
+    for (auto* s : { &attackSwitch, &sustainSwitch, &jumpSwitch, &bleedSwitch })
     {
         addAndMakeVisible (s->row);
         s->offButton.onClick = [this] { changed(); };
@@ -165,6 +172,7 @@ void TrackingPanel::changed()
     current.jumpWindowMs = (float) windowSlider.getValue();
     current.jumpLockMs = (float) lockSlider.getValue();
     current.bridgeMs = (float) bridgeSlider.getValue();
+    current.bleedOn = bleedSwitch.isOn();   // 2.3
 
     attackSlider.setEnabled (current.attackOn);
     sustainSlider.setEnabled (current.sustainOn);
@@ -198,6 +206,7 @@ void TrackingPanel::resized()
     }
 
     bridgeSlider.setBounds (kMargin, kGroup4Y + kRowOffset, kContentW, kRowH);
+    bleedSwitch.row.setBounds (kMargin, kGroup5Y + kRowOffset, kSwitchW, kRowH);   // 2.3
 }
 
 void TrackingPanel::paint (juce::Graphics& g)
@@ -209,7 +218,7 @@ void TrackingPanel::paint (juce::Graphics& g)
     g.drawText ("Tracking-Filter", juce::Rectangle<int> (kMargin, kHeadingY, kContentW, kHeadingH),
                 juce::Justification::centredLeft, false);
 
-    for (const int y : { kSep1Y, kSep2Y, kSep3Y })
+    for (const int y : { kSep1Y, kSep2Y, kSep3Y, kSep4Y })
     {
         g.setColour (colour::hairline);
         g.fillRect (kMargin, y, kContentW, 1);
@@ -235,6 +244,13 @@ void TrackingPanel::paint (juce::Graphics& g)
               kGroup2Y, current.sustainOn);
     nameLine (U ("\xc3\x9c" "berbr\xc3\xbc" "ckung (Haltezeit)"), juce::String (juce::roundToInt (bridgeSlider.getValue())) + " ms",
               kGroup4Y, true);
+    // 2.3: open-string bleed suppression, a switch only
+    nameLine (U ("Leersaiten-D\xc3\xa4mpfung"), current.bleedOn ? U ("an") : U ("aus"), kGroup5Y, current.bleedOn);
+    g.setFont (font (11.5f));
+    g.setColour (colour::secondary.withMultipliedAlpha (current.bleedOn ? 1.0f : 0.6f));
+    g.drawText (U ("klingende leere Saite ausblenden"),
+                juce::Rectangle<int> (kMargin + kSwitchW + kSwitchGap, kGroup5Y + kRowOffset, kContentW - kSwitchW - kSwitchGap, kRowH),
+                juce::Justification::centredLeft, false);
 
     // Jump guard: heading line, then the three sub rows.
     g.setFont (font (12.5f));

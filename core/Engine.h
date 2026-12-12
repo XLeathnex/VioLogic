@@ -5,6 +5,7 @@
 #pragma once
 
 #include "Biquad.h"
+#include "BleedGuard.h"     // 2.3
 #include "ChordTracker.h"
 #include "DoubleString.h"   // 2.2
 #include "Harmonizer.h"
@@ -156,6 +157,8 @@ public:
     double harmonizerSeconds() const noexcept                { return harmonizerSec; }
     /** 2.2 beta: the double-string analysis (for tests and tools). */
     const DoubleString& doubleString() const noexcept        { return doubles; }
+    /** 2.3: the open-string bleed suppression (Settings::bleedSuppression; for tests and tools). */
+    const BleedGuard& bleedGuard() const noexcept            { return bleed; }
 
 private:
     void configure (const Settings& s);
@@ -177,6 +180,7 @@ private:
     std::vector<float> hopBuffer;
 
     PitchDetector detector;
+    BleedGuard bleed;                // 2.3: Settings::bleedSuppression; nothing of it runs while that is off
     NoteTracker tracker;
     OutputStage stage;
 

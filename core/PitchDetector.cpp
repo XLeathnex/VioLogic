@@ -262,6 +262,18 @@ void PitchDetector::setOpenStrings (const float* openHz, int count) noexcept
     }
 }
 
+void PitchDetector::follow (const PitchDetector& other) noexcept
+{
+    tauLo = other.tauLo;
+    tauHi = std::min (other.tauHi, absTauHi - 2);
+    windowPeriods = other.windowPeriods;
+    minWindow = std::min (other.minWindow, maxMinWindow);
+    openCount = other.openCount;
+    for (int i = 0; i < openCount; ++i)
+        openPeriod[i] = other.openPeriod[i];
+    updateNeed();
+}
+
 const PitchDetector::Candidate* PitchDetector::openStringCheck (const Candidate* chosen, const float* y, int n) const noexcept
 {
     const float tau = chosen->tau;

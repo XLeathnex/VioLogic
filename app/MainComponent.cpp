@@ -58,6 +58,7 @@ namespace
         values.jumpWindowMs = e.jumpWindowMs;
         values.jumpLockMs = e.jumpLockMs;
         values.bridgeMs = e.bridgeMs;
+        values.bleedOn = e.bleedSuppression;   // 2.3
         return values;
     }
 
@@ -67,7 +68,8 @@ namespace
             && a.sustainOn == b.sustainOn && juce::approximatelyEqual (a.sustainMs, b.sustainMs)
             && a.jumpOn == b.jumpOn && a.jumpInterval == b.jumpInterval
             && juce::approximatelyEqual (a.jumpWindowMs, b.jumpWindowMs) && juce::approximatelyEqual (a.jumpLockMs, b.jumpLockMs)
-            && juce::approximatelyEqual (a.bridgeMs, b.bridgeMs);
+            && juce::approximatelyEqual (a.bridgeMs, b.bridgeMs)
+            && a.bleedOn == b.bleedOn;   // 2.3
     }
 
     juce::String decimalComma (double value, int places)
@@ -1574,6 +1576,7 @@ void MainComponent::showTrackingPanel()
         engine.jumpWindowMs = v.jumpWindowMs;
         engine.jumpLockMs = v.jumpLockMs;
         engine.bridgeMs = v.bridgeMs;
+        engine.bleedSuppression = v.bleedOn;   // 2.3: Leersaiten-Daempfung (Geigen-Preset)
         safeThis->pushSettings();
     };
     panel->setJumpLocked (settings.engine.doubleString, jumpLockedTip());   // 2.2
