@@ -43,6 +43,11 @@ public:
         bool  root = false;           ///< 2.2: the unison is part of the harmony (Settings::rootInHarmony): the
                                       ///< violin itself, unprocessed, joins the voices in the wet sum (only with
                                       ///< dryKill; otherwise it is already there). Not counted in `semitones`.
+        // 2.3: step freezing (Chord Freeze)
+        float trackPeriod = 0.0f;     ///< while frozen: the period of the tone played now (0 = none); the analysis
+                                      ///< follows it, so a new take loops the tone as it is (the level stays the frozen tone's)
+        unsigned refreeze = 0;        ///< counts new takes: a change while frozen loops the tone as it is now with these
+                                      ///< `semitones` (from `periodSamples`, now that tone's), crossfading from the old chord
     };
 
     Harmonizer();

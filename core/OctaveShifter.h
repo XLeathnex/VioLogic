@@ -51,8 +51,17 @@ public:
     void setState (unsigned shiftMask, bool root, bool sounding, float keyNote, float secondNote = 0.0f) noexcept;
 
     /** Hold the harmony (the stage's freeze, not Settings::freezeHarmony). The loop is taken
-        once the voices have sounded for 0.25 s without a break; until then they stay live. */
-    void setFrozen (bool hold) noexcept { freezeWanted = hold; }
+        once the voices have sounded for 0.25 s without a break; until then they stay live.
+        2.3: `take` counts the stage's captures (OutputStage::freezeTakes): a new one while held
+        takes the loop anew - the old loop fades into the live voices over 60 ms and the new one
+        is taken from them and faded in as the first was (step freezing). */
+    void setFrozen (bool hold, unsigned take = 0) noexcept
+    {
+        if (hold && freezeWanted && take != freezeTake)
+            frozen = false;
+        freezeWanted = hold;
+        freezeTake = take;
+    }
 
     /** `left`/`right` receive the output (they must not overlap the input).
         Uses harmonyTrimDb, harmonyGainDb, harmonyLevelCurve, hiCutCurve,
@@ -98,6 +107,7 @@ private:
     int    holdMask = 0, holdPos = 0, heard = 0;   // heard: samples sounding without a break
     double loopLen = 0.0, loopPos = 0.0;
     bool   freezeWanted = false, frozen = false;
+    unsigned freezeTake = 0;           // 2.3: the stage's capture count at the last setFrozen
     float  freezeMix = 0.0f;           // 0 live voices, 1 the loop
     float  frozenLevelDb = 0.0f, loopGain = 0.0f;   // the level curve at the frozen note, the loop's gain
 };

@@ -42,6 +42,10 @@ namespace
     constexpr int kTimerHz = 30;
     constexpr int kMpeItem = 17;   // the entry after the sixteen channels
     constexpr int kMidiOffItem = 18;   // 2.2: "Aus" in both channel boxes (Settings::midiMain / midiHarmony off)
+    // 2.3: the voicing menu after the types (ids 1 .. 13): its commands and the own voicings
+    constexpr int kVoicingSaveItem = 90, kVoicingRenameItem = 91, kVoicingDeleteItem = 92;
+    constexpr int kOwnVoicingFirst = 101;
+    double nowSeconds() { return juce::Time::getMillisecondCounterHiRes() * 0.001; }   // 2.3: Chord Freeze timing
     constexpr int kEmblemSize = 30, kBrandGap = 8, kBrandWidth = 132;   // the emblem and word mark at the left of the header
     constexpr float kWordMarkHeight = 17.0f;
 
@@ -200,6 +204,16 @@ namespace
 }
 
 //==============================================================================
+// 2.3: the press and release of "Harmonie halten" (Chord Freeze, see chordFreezePress)
+struct MainComponent::PressListener final : public juce::MouseListener
+{
+    explicit PressListener (MainComponent& o) : owner (o) {}
+    void mouseDown (const juce::MouseEvent&) override { owner.chordFreezePress(); }
+    void mouseUp (const juce::MouseEvent&) override   { owner.chordFreezeRelease(); }
+    MainComponent& owner;
+};
+
+//==============================================================================
 MainComponent::MainComponent (const Options& o) : options (o)
 {
     setOpaque (true);
@@ -343,6 +357,25 @@ MainComponent::MainComponent (const Options& o) : options (o)
     setupLatch (freezeHarmonyButton, "Harmonie halten", freezeTip);
     setSwitchStyle (freezeSoloButton, SwitchStyle::latch);
     setSwitchStyle (freezeHarmonyButton, SwitchStyle::latch);
+    // 2.3: "Harmonie halten" acts on the press and the hold (Chord Freeze, two modes), not on a click;
+    // "MIDI an/aus" beside the master switch
+    freezeHarmonyButton.setClickingTogglesState (false);
+    freezeHarmonyButton.onClick = nullptr;
+    freezeHarmonyButton.setTooltip (U ("Harmonie halten (Chord Freeze), zwei Modi. Kurz dr\xc3\xbc" "cken: friert den gerade klingenden Akkord ein, "
+                                       "noch einmal kurz: gibt ihn frei. 4 s halten: friert sofort ein und schaltet in den Step-Modus "
+                                       "(\xe2\x80\x9eHarmonie Step\xe2\x80\x9c): jeder kurze Druck nimmt dann den gerade gespielten Akkord und h\xc3\xa4lt ihn "
+                                       "bis zum n\xc3\xa4" "chsten Druck. Wieder 4 s halten: zur\xc3\xbc" "ck zum Ein/Aus-Modus, der Akkord endet. "
+                                       "Per MIDI dr\xc3\xbc" "ckt eine Note von Note-on bis Note-off, ein Controller von Wert 64 bis unter 64. "
+                                       "Ein rastender Fu\xc3\x9fschalter (latching) kann nicht kurz und lang unterscheiden: als Taster "
+                                       "(momentary) einstellen oder \xe2\x80\x9e" "Freeze Harmonie: Step-Modus an/aus\xe2\x80\x9c auf einen zweiten Schalter legen."));
+    freezePressListener = std::make_unique<PressListener> (*this);
+    freezeHarmonyButton.addMouseListener (freezePressListener.get(), false);
+    setupLatch (midiButton, "MIDI an", U ("Schaltet beide MIDI-Ausg\xc3\xa4nge zusammen: MIDI-Hauptstimme und MIDI-Harmonien. Aus merkt sich, "
+                                          "welche an waren, An stellt genau die wieder her (beide, wenn keiner an war). Der Audio-Harmonizer "
+                                          "spielt weiter. Einzeln: \xe2\x80\x9e" "Aus\xe2\x80\x9c in den Kanal-Men\xc3\xbcs oder in der Performance-Ansicht."));
+    setSwitchStyle (midiButton, SwitchStyle::status);
+    midiButton.setClickingTogglesState (false);
+    midiButton.onClick = [this] { setMidiOutputs (! midiOutputsOn()); };
 
     // --- input
     addColumn ("Eingang");
@@ -578,13 +611,15 @@ MainComponent::MainComponent (const Options& o) : options (o)
     addItem (harmonyRootName, harmonyRootRow);
 
     setupName (voicingName, "Voicing");
-    for (const auto& entry : kVoicingMenu)
-        addDescribedItem (voicingBox, entry.index + 1, U (entry.name), U (entry.description));
+    ownVoicings = ownvoicings::fromJson (settings.ownVoicingsJson);   // 2.3
+    rebuildVoicingMenu();
     voicingBox.setTooltip (U ("Welche Stimmen die Harmonie bildet. In der Liste steht unter jedem Namen die Klangwirkung. "
                               "Nach der Wahl \xc3\xb6" "ffnet sich die Intervall-Matrix: Dort lassen sich T\xc3\xb6ne hinzuf\xc3\xbcgen oder abw\xc3\xa4hlen. "
                               "\xe2\x80\x9e" "FV\xe2\x80\x9c hinter dem Namen zeigt, dass die Harmonieart so ver\xc3\xa4ndert wurde."));
     voicingBox.onChange = [this]
     {
+        if (voicingMenuCommand())   // 2.3: an own voicing or a command
+            return;
         pushSettings();
         if (! loading)
             showVoicingPanel();   // every type opens its matrix (2.0)
@@ -1138,7 +1173,9 @@ void MainComponent::pushSettings()
     e.scaleMode = vm::scale::clampMode (scaleBox.getSelectedId() - 1);
 
     // A newly chosen harmony type starts with its own voices; what was added to the previous one is not carried over.
-    const int voicing = vm::scale::clampVoicing (voicingBox.getSelectedId() - 1);
+    const int selectedVoicing = voicingBox.getSelectedId();   // 2.3: an own voicing plays as the Total Free Voicing
+    const int voicing = selectedVoicing >= kOwnVoicingFirst ? vm::scale::kFreeVoicing
+                      : selectedVoicing > vm::scale::kVoicingCount ? e.voicing : vm::scale::clampVoicing (selectedVoicing - 1);
     if (voicing != e.voicing)
     {
         e.voicingEdited = false;
@@ -1249,6 +1286,9 @@ void MainComponent::pushSettings()
     freezeHarmonyButton.setEnabled (e.enabled && e.triad);
 
     masterButton.setButtonText (e.enabled ? "Erkennung an" : "Erkennung aus");
+    midiButton.setToggleState (midiOutputsOn(), quiet);   // 2.3
+    midiButton.setButtonText (midiOutputsOn() ? "MIDI an" : "MIDI aus");
+    refreshFreezeButton();
     octaveButton.setButtonText (juce::String (e.jumpGuard ? "Sprungschutz an" : "Sprungschutz aus") + U (" \xc2\xb7 ")
                                 + milliseconds (e.bridgeMs) + U (" \xe2\x80\xa6"));
     if (e.doubleString)   // 2.2
@@ -1306,6 +1346,13 @@ void MainComponent::refreshVoicingLabel()
             voicingBox.changeItemText (entry.index + 1, wanted);
     }
     voicingBox.setSelectedId (current + 1, juce::dontSendNotification);   // shows a changed text of the same entry
+
+    // 2.3: an own voicing the settings play shows its name; renaming and deleting need one
+    const int own = currentOwnVoicing();
+    voicingBox.setItemEnabled (kVoicingRenameItem, own >= 0);
+    voicingBox.setItemEnabled (kVoicingDeleteItem, own >= 0);
+    if (own >= 0)
+        voicingBox.setSelectedId (kOwnVoicingFirst + own, juce::dontSendNotification);
 }
 
 void MainComponent::setMode (int index)
@@ -1316,6 +1363,7 @@ void MainComponent::setMode (int index)
 
 void MainComponent::allNotesOff()
 {
+    chordFreeze.reset();   // 2.3: back to the Ein/Aus mode
     freezeSoloButton.setToggleState (false, juce::dontSendNotification);
     freezeHarmonyButton.setToggleState (false, juce::dontSendNotification);
     pushSettings();
@@ -1341,6 +1389,16 @@ void MainComponent::remoteControl (int paramIndex, bool isNote, int value)
         for (const char* id : kCalibrated)
             if (param.id == id)
                 return;
+    }
+
+    // 2.3: "Harmonie halten" is a button: pressed from note-on (controller >= 64) to note-off (< 64)
+    if (param.momentary)
+    {
+        if (isNote ? value > 0 : value >= 64)
+            chordFreezePress();
+        else
+            chordFreezeRelease();
+        return;
     }
 
     // 2.2: an action that switches something on and off (head gestures, performance view) follows a
@@ -1376,6 +1434,10 @@ void MainComponent::remoteControl (int paramIndex, bool isNote, int value)
         allNotesOff();
     else if (param.id == "performanceView")   // 2.2
         showPerformance (! performance.isVisible());
+    else if (param.id == "freezeStep")   // 2.3
+        chordFreezeStepMode (! chordFreeze.stepMode());
+    else if (param.id == "midiOutputs")   // 2.3
+        setMidiOutputs (! midiOutputsOn());
     // 2.2: the head gestures on or off, as the switches in the camera window
     else if (param.id == "gestureNod" || param.id == "gestureShake")
     {
@@ -1409,6 +1471,10 @@ std::optional<double> MainComponent::feedbackState (int paramIndex) const
         return cameraSettings.shakeOn ? 1.0 : 0.0;
     if (param.id == "performanceView")
         return performance.isVisible() ? 1.0 : 0.0;
+    if (param.id == "freezeStep")   // 2.3
+        return chordFreeze.stepMode() ? 1.0 : 0.0;
+    if (param.id == "midiOutputs")
+        return midiOutputsOn() ? 1.0 : 0.0;
 
     return std::nullopt;
 }
@@ -1517,7 +1583,8 @@ void MainComponent::showVoicingPanel()
     const int voicing = vm::scale::clampVoicing (e.voicing);
     const bool isFree = voicing == vm::scale::kFreeVoicing;
 
-    auto panel = std::make_unique<VoicingPanel> (voicingTitle (voicing), isFree, vm::voicingMask (e), vm::scale::presetMask (voicing),
+    const int ownIndex = currentOwnVoicing();   // 2.3: an own voicing by its name
+    auto panel = std::make_unique<VoicingPanel> (ownIndex >= 0 ? ownVoicings[(size_t) ownIndex].name : voicingTitle (voicing), isFree, vm::voicingMask (e), vm::scale::presetMask (voicing),
                                                  e.harmonySource == vm::HarmonySource::ExternalChords || e.harmonyMode == vm::HarmonyMode::Diatonic);
     juce::Component::SafePointer<MainComponent> safeThis (this);
 
@@ -3047,7 +3114,7 @@ void MainComponent::cameraAction (int action)
     {
         case CameraSettings::actionHarmony:        e.triad = ! e.triad; break;
         case CameraSettings::actionFreezeSolo:     e.freezeSolo = ! e.freezeSolo; break;
-        case CameraSettings::actionFreezeHarmony:  e.freezeHarmony = ! e.freezeHarmony; break;
+        case CameraSettings::actionFreezeHarmony:  chordFreezeTap(); return;   // 2.3: a nod is a short press
         case CameraSettings::actionDetection:      e.enabled = ! e.enabled; break;
         case CameraSettings::actionPresetNext:     if (! calibrating) presetBar->step (1); return;
         case CameraSettings::actionPresetPrevious: if (! calibrating) presetBar->step (-1); return;
@@ -3517,6 +3584,7 @@ void MainComponent::timerCallback()
     }
 
     // 2.1: Chord Freeze, whatever switched it, and the bow tab's counters
+    chordFreezeTick();   // 2.3: the 4 s hold of "Harmonie halten"
     const bool frozen = e.enabled && e.triad && e.freezeHarmony;
     freezeBadge.setOn (frozen, false);
     bowStrokesNow = m.bowStrokes;
@@ -3804,11 +3872,19 @@ void MainComponent::layoutDisplay (juce::Rectangle<int> displayArea)
     // as its text needs and the rest shared ("Harmonie halten" is the longer one)
     const int buttonsWidth = LiveDisplay::kNoteWidth - 2 * kMargin;
     auto freezeRow = juce::Rectangle<int> (displayArea.getX() + kMargin, displayArea.getBottom() - kMargin - 26, buttonsWidth, 26);
-    masterButton.setBounds (freezeRow.translated (0, -32).withHeight (26));
+    {
+        // 2.3: the master switch as wide as its longer text, "MIDI an/aus" beside it
+        auto top = freezeRow.translated (0, -32).withHeight (26);
+        const auto f = getLookAndFeel().getTextButtonFont (masterButton, 26);
+        const int master = juce::roundToInt (juce::GlyphArrangement::getStringWidth (f, "Erkennung aus")) + 22;
+        masterButton.setBounds (top.removeFromLeft (juce::jmin (master, (top.getWidth() - 6) * 3 / 5)));
+        top.removeFromLeft (6);
+        midiButton.setBounds (top);
+    }
     {
         const auto f = getLookAndFeel().getTextButtonFont (freezeSoloButton, 26);
         const float solo = juce::GlyphArrangement::getStringWidth (f, freezeSoloButton.getButtonText());
-        const float harmony = juce::GlyphArrangement::getStringWidth (f, freezeHarmonyButton.getButtonText());
+        const float harmony = juce::GlyphArrangement::getStringWidth (f, U ("Harmonie halten"));   // 2.3: its longest text
         const int spare = buttonsWidth - 6 - juce::roundToInt (solo + harmony);
         freezeSoloButton.setBounds (freezeRow.removeFromLeft (juce::roundToInt (solo) + spare / 2));
     }
@@ -4061,8 +4137,11 @@ void MainComponent::setupPerformance()
     list.push_back ({ "Glissando-Sperre", U ("Gleitest du ohne neuen Bogenstrich, bleibt die Harmonie (MIDI und Audio) auf der zuletzt angestrichenen "
                                             "Note. Ein sauberer Griffwechsel nimmt sie sofort mit, Vibrato bleibt."),
                       state ("glissLock"), toggle ("glissLock"), [&e] { return ! e.doubleString; } });   // 2.2: off with Double-String
-    list.push_back ({ "Harmonie halten", U ("Friert die Harmonie ein (Freeze): die Stimmen klingen weiter, w\xc3\xa4hrend du dar\xc3\xbc" "ber spielst."),
-                      state ("freezeHarmony"), toggle ("freezeHarmony"), [&e] { return e.enabled && e.triad; } });
+    // 2.3: a button with two modes (kurz: an/aus bzw. Step, 4 s halten: Modus), as in the main window
+    list.push_back ({ "Harmonie halten", U ("Friert die Harmonie ein (Freeze): die Stimmen klingen weiter, w\xc3\xa4hrend du dar\xc3\xbc" "ber "
+                                           "spielst. 4 s halten: Step-Modus, dann nimmt jeder kurze Druck den gerade gespielten Akkord; "
+                                           "wieder 4 s halten: zur\xc3\xbc" "ck."),
+                      state ("freezeHarmony"), nullptr, [&e] { return e.enabled && e.triad; } });
     list.push_back ({ "Double-String (Beta)", U ("Erkennt zwei gleichzeitig gestrichene Saiten (Doppelgriffe). Der Sprungschutz ist dann aus, "
                                                 "als Harmonien gehen nur Oktaven."),
                       state ("doubleString"), toggle ("doubleString"), nullptr });
@@ -4081,6 +4160,8 @@ void MainComponent::setupPerformance()
                       nullptr });
     list.push_back ({ "Alle Noten aus", panicButton.getTooltip(), nullptr, toggle ("panic"), nullptr });
     performance.setSwitches (std::move (list));
+    performance.setHold ("Harmonie halten", { [this] { chordFreezePress(); }, [this] { chordFreezeRelease(); },
+                                              [this] { return freezeStateText(); } });   // 2.3
     performance.onClose = [this] { showPerformance (false); };
     addChildComponent (performance);
 
@@ -4155,4 +4236,311 @@ void MainComponent::updatePerformance (const AudioHost::Meters& m, const LiveFra
         driver.xruns = device->getXRunCount();
     }
     performance.measure (host.takeLoad(), driver, cameraSettings.enabled, camera.cpuSeconds());   // 2.2: the camera's own CPU
+}
+
+//==============================================================================
+// 2.3: Chord Freeze with two modes on "Harmonie halten" (core/ChordFreeze.h). Every source -
+// the button, MIDI, the performance view, the camera's nod - comes through these.
+
+void MainComponent::chordFreezePress()
+{
+    auto& e = settings.engine;
+    if (! e.enabled || ! e.triad || chordFreeze.held())   // as the button's enabled state; a repeated 127 counts once
+        return;
+    chordFreeze.press (nowSeconds(), e);
+    applySettingsToControls();   // the button and the engine
+    performance.refreshSwitches();
+}
+
+void MainComponent::chordFreezeRelease()
+{
+    if (! chordFreeze.held())
+        return;
+    chordFreeze.release (nowSeconds(), settings.engine);
+    refreshFreezeButton();
+    performance.refreshSwitches();
+}
+
+void MainComponent::chordFreezeTap()
+{
+    chordFreezePress();
+    chordFreezeRelease();
+}
+
+void MainComponent::chordFreezeStepMode (bool on)
+{
+    if (chordFreeze.setStepMode (on, settings.engine))
+        applySettingsToControls();
+    refreshFreezeButton();
+    performance.refreshSwitches();
+    showNotice (on ? U ("Harmonie halten: Step-Modus") : U ("Harmonie halten: Ein/Aus-Modus"), 3);
+}
+
+void MainComponent::chordFreezeTick()
+{
+    if (! chordFreeze.held())
+        return;
+    if (chordFreeze.tick (nowSeconds(), settings.engine))
+    {
+        applySettingsToControls();
+        showNotice (chordFreeze.stepMode() ? U ("Harmonie halten: Step-Modus \xe2\x80\x93 jeder kurze Druck nimmt den gespielten Akkord")
+                                           : U ("Harmonie halten: Ein/Aus-Modus"), 3);
+    }
+    refreshFreezeButton();         // the countdown
+    performance.refreshSwitches();
+}
+
+void MainComponent::refreshFreezeButton()
+{
+    // "Harmonie halten" (Ein/Aus), "Harmonie Step" (step mode), while held the time left to the mode change
+    const float progress = chordFreeze.holdProgress (nowSeconds());
+    juce::String text = chordFreeze.stepMode() ? U ("Harmonie Step") : U ("Harmonie halten");
+    if (progress > 0.1f)
+        text = (chordFreeze.stepMode() ? U ("Ein/Aus in ") : U ("Step in "))
+             + juce::String ((int) std::ceil ((1.0f - progress) * (float) vm::ChordFreeze::kHoldSec)) + " s";
+    if (freezeHarmonyButton.getButtonText() != text)
+        freezeHarmonyButton.setButtonText (text);
+}
+
+juce::String MainComponent::freezeStateText() const
+{
+    const float progress = chordFreeze.holdProgress (nowSeconds());
+    if (progress > 0.1f)
+        return (chordFreeze.stepMode() ? U ("Ein/Aus in ") : U ("Step in "))
+             + juce::String ((int) std::ceil ((1.0f - progress) * (float) vm::ChordFreeze::kHoldSec)) + " s";
+    const bool on = settings.engine.freezeHarmony;
+    if (chordFreeze.stepMode())
+        return on ? U ("Step \xc2\xb7 an") : U ("Step \xc2\xb7 aus");
+    return on ? "an" : "aus";
+}
+
+//==============================================================================
+// 2.3: "MIDI an/aus" - both MIDI outputs at once
+
+bool MainComponent::midiOutputsOn() const
+{
+    return settings.engine.midiMain || settings.engine.midiHarmony;
+}
+
+void MainComponent::setMidiOutputs (bool on)
+{
+    auto& e = settings.engine;
+    if (on == midiOutputsOn())
+        return;
+
+    if (! on)
+    {
+        midiMainBefore = e.midiMain;
+        midiHarmonyBefore = e.midiHarmony;
+        e.midiMain = e.midiHarmony = false;
+    }
+    else
+    {
+        const bool none = ! midiMainBefore && ! midiHarmonyBefore;
+        e.midiMain = midiMainBefore || none;
+        e.midiHarmony = midiHarmonyBefore || none;
+    }
+    applySettingsToControls();   // the channel boxes ("Aus") and the engine
+    performance.refreshSwitches();
+}
+
+//==============================================================================
+// 2.3: own voicings ("Eigene Voicings" in the voicing menu), app-wide in the settings file
+
+void MainComponent::rebuildVoicingMenu()
+{
+    voicingBox.clear (juce::dontSendNotification);
+    for (const auto& entry : kVoicingMenu)
+        addDescribedItem (voicingBox, entry.index + 1, U (entry.name), U (entry.description));
+
+    voicingBox.addSeparator();
+    voicingBox.addSectionHeading (U ("Eigene Voicings"));
+    for (size_t i = 0; i < ownVoicings.size(); ++i)
+        addDescribedItem (voicingBox, kOwnVoicingFirst + (int) i, ownVoicings[i].name, ownvoicings::describe (ownVoicings[i].voices));
+    addDescribedItem (voicingBox, kVoicingSaveItem, U ("Aktuelles Voicing speichern \xe2\x80\xa6"),
+                      U ("Speichert die Stimmen, die gerade klingen, unter einem eigenen Namen \xe2\x80\x93 dauerhaft f\xc3\xbcr die ganze App, "
+                         "nicht im Preset."));
+    addDescribedItem (voicingBox, kVoicingRenameItem, U ("Eigenes Voicing umbenennen \xe2\x80\xa6"),
+                      U ("Gibt dem gew\xc3\xa4hlten eigenen Voicing einen neuen Namen."));
+    addDescribedItem (voicingBox, kVoicingDeleteItem, U ("Eigenes Voicing l\xc3\xb6schen \xe2\x80\xa6"),
+                      U ("Nimmt das gew\xc3\xa4hlte eigene Voicing aus der Liste; was gerade klingt, bleibt."));
+}
+
+int MainComponent::currentOwnVoicing() const
+{
+    const auto& e = settings.engine;
+    if (vm::scale::clampVoicing (e.voicing) != vm::scale::kFreeVoicing)
+        return -1;
+    const auto voices = vm::scale::cleanFreeMask (e.freeVoicing);
+    for (size_t i = 0; i < ownVoicings.size(); ++i)
+        if (ownVoicings[i].voices == voices)
+            return (int) i;
+    return -1;
+}
+
+bool MainComponent::voicingMenuCommand()
+{
+    const int id = voicingBox.getSelectedId();
+    if (id <= vm::scale::kVoicingCount)
+        return false;
+
+    if (id >= kOwnVoicingFirst)
+    {
+        selectOwnVoicing (id - kOwnVoicingFirst, true);
+        return true;
+    }
+
+    refreshVoicingLabel();   // the box shows what plays again
+    if (id == kVoicingSaveItem)
+        askSaveOwnVoicing();
+    else if (id == kVoicingRenameItem)
+        askRenameOwnVoicing();
+    else if (id == kVoicingDeleteItem)
+        askDeleteOwnVoicing();
+    return true;
+}
+
+void MainComponent::selectOwnVoicing (int index, bool openPanel)
+{
+    if (! juce::isPositiveAndBelow (index, (int) ownVoicings.size()))
+        return;
+
+    // Its voices are copied into the Total Free Voicing (a Sound-Preset stores them from there).
+    auto& e = settings.engine;
+    if (e.voicing != vm::scale::kFreeVoicing)
+    {
+        e.voicingEdited = false;
+        e.voicingVoices = vm::scale::presetMask (vm::scale::kFreeVoicing);
+    }
+    e.voicing = vm::scale::kFreeVoicing;
+    e.freeVoicing = ownVoicings[(size_t) index].voices;
+    applySettingsToControls();
+    if (openPanel)
+        showVoicingPanel();   // as every type (2.0)
+}
+
+void MainComponent::storeOwnVoicings()
+{
+    settings.ownVoicingsJson = ownvoicings::toJson (ownVoicings);
+    rebuildVoicingMenu();
+    refreshVoicingLabel();   // the selection first: pushSettings reads the voicing from the box
+    pushSettings();          // the double-string locks of the menu, and the settings file
+}
+
+namespace
+{
+    /** Shows the window; `onConfirm` runs only for the confirming button (result 1). */
+    void showVoicingDialog (juce::AlertWindow* window, juce::Component::SafePointer<MainComponent> owner,
+                            std::function<void (juce::AlertWindow&)> onConfirm)
+    {
+        juce::Component::SafePointer<juce::AlertWindow> alert (window);
+        window->enterModalState (true, juce::ModalCallbackFunction::create ([owner, alert, onConfirm] (int result)
+        {
+            if (result == 1 && owner != nullptr && alert != nullptr)
+                onConfirm (*alert.getComponent());
+        }), true);
+        if (auto* editor = window->getTextEditor ("name"))
+        {
+            editor->setInputRestrictions (ownvoicings::kMaxNameLength);
+            editor->selectAll();
+            editor->grabKeyboardFocus();
+        }
+    }
+
+    juce::String quotedName (const juce::String& name) { return U ("\xe2\x80\x9e") + name + U ("\xe2\x80\x9c"); }
+}
+
+void MainComponent::askSaveOwnVoicing()
+{
+    const auto voices = vm::scale::cleanFreeMask (vm::voicingMask (settings.engine));
+    const int own = currentOwnVoicing();
+    juce::String suggestion = own >= 0 ? ownVoicings[(size_t) own].name : juce::String();
+    for (int n = (int) ownVoicings.size() + 1; suggestion.isEmpty(); ++n)
+        if (ownvoicings::indexOf (ownVoicings, U ("Mein Voicing ") + juce::String (n)) < 0)
+            suggestion = U ("Mein Voicing ") + juce::String (n);
+
+    auto* window = new juce::AlertWindow (U ("Voicing speichern"),
+                                          ownvoicings::describe (voices) + U (". Ein vorhandener Name wird \xc3\xbc" "berschrieben."),
+                                          juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("name", suggestion, "Name");
+    window->addButton (U ("Speichern"), 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton (U ("Abbrechen"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    showVoicingDialog (window, this, [this, voices] (juce::AlertWindow& w)
+    {
+        const auto name = ownvoicings::cleanName (w.getTextEditorContents ("name"));
+        if (name.isEmpty())
+            return;
+        int at = ownvoicings::indexOf (ownVoicings, name);
+        if (at >= 0)
+        {
+            ownVoicings[(size_t) at].voices = voices;
+        }
+        else
+        {
+            if ((int) ownVoicings.size() >= ownvoicings::kMaxCount)
+            {
+                showNotice (U ("Die Liste der eigenen Voicings ist voll (") + juce::String (ownvoicings::kMaxCount) + ").", 4);
+                return;
+            }
+            ownVoicings.push_back ({ name, voices });
+            at = (int) ownVoicings.size() - 1;
+        }
+        storeOwnVoicings();
+        selectOwnVoicing (at, false);   // the same voices, now under their name
+        showNotice (U ("Voicing ") + quotedName (name) + U (" gespeichert"), 3);
+    });
+}
+
+void MainComponent::askRenameOwnVoicing()
+{
+    const int own = currentOwnVoicing();
+    if (own < 0)
+        return;
+    const auto oldName = ownVoicings[(size_t) own].name;   // by name: the list may change while the window is open
+
+    auto* window = new juce::AlertWindow (U ("Eigenes Voicing umbenennen"), {}, juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("name", oldName, "Name");
+    window->addButton (U ("Umbenennen"), 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton (U ("Abbrechen"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    showVoicingDialog (window, this, [this, oldName] (juce::AlertWindow& w)
+    {
+        const auto name = ownvoicings::cleanName (w.getTextEditorContents ("name"));
+        const int at = ownvoicings::indexOf (ownVoicings, oldName);
+        const int taken = ownvoicings::indexOf (ownVoicings, name);
+        if (name.isEmpty() || at < 0)
+            return;
+        if (taken >= 0 && taken != at)
+        {
+            showNotice (U ("Den Namen ") + quotedName (name) + U (" gibt es schon."), 4);
+            return;
+        }
+        ownVoicings[(size_t) at].name = name;
+        storeOwnVoicings();
+    });
+}
+
+void MainComponent::askDeleteOwnVoicing()
+{
+    const int own = currentOwnVoicing();
+    if (own < 0)
+        return;
+    const auto name = ownVoicings[(size_t) own].name;
+
+    auto* window = new juce::AlertWindow (U ("L\xc3\xb6schen"),
+                                          U ("Eigenes Voicing ") + quotedName (name) + U (" l\xc3\xb6schen? Was gerade klingt, bleibt "
+                                                                                       "als Total Free Voicing."),
+                                          juce::MessageBoxIconType::QuestionIcon, this);
+    window->addButton (U ("L\xc3\xb6schen"), 1);
+    window->addButton (U ("Abbrechen"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    showVoicingDialog (window, this, [this, name] (juce::AlertWindow&)
+    {
+        const int at = ownvoicings::indexOf (ownVoicings, name);
+        if (at < 0)
+            return;
+        ownVoicings.erase (ownVoicings.begin() + at);
+        storeOwnVoicings();
+    });
 }

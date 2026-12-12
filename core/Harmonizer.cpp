@@ -321,6 +321,8 @@ struct Harmonizer::Impl
     float prevSemis[kMaxVoices] = {};
     int live = -1;
     unsigned lastAttack = 0;      // Frame::attack of the previous frame
+    unsigned lastRefreeze = 0;    // 2.3: Frame::refreeze of the previous frame
+    double keyPeriod = 0.0;       // 2.3: the period the level curve is read at (framePeriod, the frozen tone's while frozen)
     bool prevRoot = false;        // 2.2: Frame::root of the previous frame
     bool rootLive = false;        // 2.2: the violin is the root right now (sounding, live): the root at full
     float rootFall = 0.001f;      // 2.2: the root's largest step down per sample
@@ -427,9 +429,10 @@ struct Harmonizer::Impl
         periodUsed = 100.0;
         nextRefine = 0.0;
         histCount = 0;
-        framePeriod = pendingPeriod = 0.0;
+        framePeriod = pendingPeriod = keyPeriod = 0.0;
         pendingHops = 0;
         sounding = frozen = false;
+        lastRefreeze = 0;   // 2.3
         prevCount = 0;
         live = -1;
         lastAttack = 0;
@@ -928,6 +931,13 @@ struct Harmonizer::Impl
         // --- validate
         double period = (double) in.periodSamples;
         bool nowSounding = in.sounding && std::isfinite (period) && period >= pMin && period <= pMax;
+        // 2.3: while frozen the analysis follows the tone played now (Frame::trackPeriod), so a new
+        // take can loop it; the level curve stays at the frozen tone.
+        const double heldPeriod = period;
+        const bool followLive = nowSounding && in.frozen && std::isfinite (in.trackPeriod)
+                                && in.trackPeriod >= pMin && in.trackPeriod <= pMax;
+        if (followLive)
+            period = (double) in.trackPeriod;
         const int count = std::min (std::max (in.voiceCount, 0), kMaxVoices);
         float semis[kMaxVoices] = {};
         for (int i = 0; i < count; ++i)
@@ -965,6 +975,7 @@ struct Harmonizer::Impl
             startTracking();
         else if (! nowSounding)
             tracking = false;
+        keyPeriod = nowSounding && in.frozen ? heldPeriod : framePeriod;   // 2.3
 
         bool change = count != prevCount;
         for (int i = 0; i < count && ! change; ++i)
@@ -986,6 +997,10 @@ struct Harmonizer::Impl
         const bool wasFrozen = frozen;
         frozen = in.frozen;
         sounding = nowSounding;
+        // 2.3: a new take while frozen (step freezing): the tone as it is now, the old frozen chord
+        // fading out on its own loop while the new one fades in (60 ms).
+        const bool retake = frozen && wasFrozen && in.refreeze != lastRefreeze;
+        lastRefreeze = in.refreeze;
 
         bool unfroze = false;
         if (frozen && ! wasFrozen && live >= 0)
@@ -1015,6 +1030,23 @@ struct Harmonizer::Impl
             {
                 fadeOut (layers[live], kFreezeFadeMs);
                 live = -1;
+            }
+        }
+        else if (retake && nowSounding)
+        {
+            const int slot = capture (true);
+            if (slot >= 0)
+            {
+                const int old = live;
+                const int next = newLayer (count, semis, kFreezeFadeMs, root);
+                if (next >= 0)
+                {
+                    useCapture (layers[next], slot);
+                    if (old >= 0)
+                        fadeOut (layers[old], kFreezeFadeMs);
+                    live = next;
+                    change = false;   // the frozen chord is the one just started
+                }
             }
         }
         else if (! frozen && wasFrozen && live >= 0)
@@ -1293,7 +1325,7 @@ struct Harmonizer::Impl
 
         // The level: harmonyGainDb plus the level curve at the played tone. Before
         // the first tone the curve is read at its low end.
-        const float keyNote = framePeriod > 0.0 ? noteOfPeriod (framePeriod) : curve::kLowNote;
+        const float keyNote = keyPeriod > 0.0 ? noteOfPeriod (keyPeriod) : curve::kLowNote;   // 2.3: keyPeriod
         const float gainDb = clampf (s.harmonyGainDb, -200.0f, 6.0f);
         const float gainTarget = gainDb <= -60.0f ? 0.0f
                                : (float) std::pow (10.0, (double) (gainDb + curve::levelDbAt (levelC, keyNote)) / 20.0);

@@ -643,3 +643,73 @@ void VoicingPanel::paintLegend (juce::Graphics& g) const
     g.drawText (U ("Stimmen der reinen Harmonieart (Ring: abgew\xc3\xa4hlt)"), bottom.withTrimmedLeft (11),
                 juce::Justification::centredLeft, true);
 }
+
+//==============================================================================
+// 2.3: own voicings
+namespace ownvoicings
+{
+
+std::vector<OwnVoicing> fromJson (const juce::String& json)
+{
+    std::vector<OwnVoicing> list;
+    const auto parsed = juce::JSON::parse (json);
+    if (const auto* items = parsed.getArray())
+    {
+        for (const auto& item : *items)
+        {
+            const auto name = cleanName (item.getProperty ("name", {}).toString());
+            const auto voices = item.getProperty ("voices", {});
+            if (name.isEmpty() || ! (voices.isInt() || voices.isInt64() || voices.isDouble()) || indexOf (list, name) >= 0)
+                continue;
+            const auto raw = (juce::int64) voices;
+            if (raw < 0)
+                continue;
+            list.push_back ({ name, vm::scale::cleanFreeMask ((uint64_t) raw) });
+            if ((int) list.size() >= kMaxCount)
+                break;
+        }
+    }
+    return list;
+}
+
+juce::String toJson (const std::vector<OwnVoicing>& list)
+{
+    juce::Array<juce::var> items;
+    for (const auto& v : list)
+    {
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("name", v.name);
+        o->setProperty ("voices", (juce::int64) v.voices);   // bits 0..48: exact in JSON
+        items.add (juce::var (o));
+    }
+    return juce::JSON::toString (juce::var (items), true);
+}
+
+juce::String cleanName (const juce::String& name)
+{
+    return name.trim().substring (0, kMaxNameLength).trim();
+}
+
+juce::String describe (uint64_t voices)
+{
+    juce::String text;
+    for (int semis = -VoicingPanel::kRange; semis <= VoicingPanel::kRange; ++semis)
+    {
+        if ((voices & vm::scale::maskBit (semis)) == 0)
+            continue;
+        if (text.isNotEmpty())
+            text << U (" \xc2\xb7 ");
+        text << (semis < 0 ? U ("\xe2\x88\x92") + juce::String (-semis) : (semis > 0 ? "+" + juce::String (semis) : juce::String ("0")));
+    }
+    return text.isEmpty() ? U ("keine Stimme") : U ("Halbt\xc3\xb6ne: ") + text;
+}
+
+int indexOf (const std::vector<OwnVoicing>& list, const juce::String& name)
+{
+    for (size_t i = 0; i < list.size(); ++i)
+        if (list[i].name.equalsIgnoreCase (name))
+            return (int) i;
+    return -1;
+}
+
+} // namespace ownvoicings

@@ -88,6 +88,7 @@ void OctaveShifter::reset() noexcept
     holdPos = heard = 0;
     loopLen = loopPos = 0.0;
     freezeWanted = frozen = false;
+    freezeTake = 0;   // 2.3
     freezeMix = frozenLevelDb = loopGain = 0.0f;
 }
 

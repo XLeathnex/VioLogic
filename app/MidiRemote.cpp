@@ -299,8 +299,9 @@ void MidiRemote::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMe
 {
     // MIDI thread: no locks, no allocation, no device calls.
     const bool isProgram = message.isProgramChange();
+    const bool isNoteOff = message.isNoteOff();   // 2.3: also a note-on with velocity 0; only for buttons (Param::momentary)
 
-    if (! (message.isController() || message.isNoteOn() || isProgram))   // isNoteOn() is false for velocity 0
+    if (! (message.isController() || message.isNoteOn() || isNoteOff || isProgram))   // isNoteOn() is false for velocity 0
         return;
 
     // A program change has one data byte, the others two.
@@ -316,9 +317,9 @@ void MidiRemote::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMe
         return;   // queue full: dropping beats blocking the MIDI thread
 
     auto& slot = queue[(size_t) start1];
-    slot.status = data[0];
+    slot.status = isNoteOff ? (uint8_t) (0x80 | (data[0] & 0x0f)) : data[0];   // 2.3: one form for both kinds of note-off
     slot.number = (uint8_t) (data[1] & 0x7f);
-    slot.value  = isProgram ? (uint8_t) 0 : (uint8_t) (data[2] & 0x7f);
+    slot.value  = isProgram || isNoteOff ? (uint8_t) 0 : (uint8_t) (data[2] & 0x7f);
     fifo.finishedWrite (1);
 
     triggerAsyncUpdate();
@@ -339,6 +340,7 @@ void MidiRemote::handleAsyncUpdate()
 
         const bool isProgram = (m.status & 0xf0) == 0xc0;
         const bool isNote = (m.status & 0xf0) == 0x90;
+        const bool isNoteOff = (m.status & 0xf0) == 0x80;   // 2.3
         const int channel = (m.status & 0x0f) + 1;
 
         // 2.2: our own feedback coming straight back (one port for both ways, a host's MIDI
@@ -364,6 +366,21 @@ void MidiRemote::handleAsyncUpdate()
                 onProgramChange ((int) m.number);
             }
 
+            continue;
+        }
+
+        // 2.3: a note-off is the release of a button (Harmonie halten); never learned, nothing for the others
+        if (isNoteOff)
+        {
+            lastText = "Note " + juce::String ((int) m.number) + " aus, Kanal " + juce::String (channel);
+            const auto& all = params::all();
+            for (size_t i = 0; i < bindings.size() && i < all.size(); ++i)
+            {
+                const auto& b = bindings[i];
+                if (all[i].momentary && b.type == Binding::Type::Note && b.number == m.number
+                    && (b.channel == 0 || b.channel == channel) && onParam)
+                    onParam ((int) i, true, 0);
+            }
             continue;
         }
 

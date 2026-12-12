@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <vector>
 
 class VoicingPanel final : public juce::Component,
                            public juce::TooltipClient
@@ -83,3 +84,32 @@ private:
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VoicingPanel)
 };
+
+//==============================================================================
+// 2.3: own voicings ("Eigene Voicings" in the voicing menu): a name and the voices (a voicing
+// mask as above). Stored app-wide in the settings file (AppSettings::ownVoicingsJson), not in a
+// preset; choosing one copies its voices into the Total Free Voicing.
+struct OwnVoicing
+{
+    juce::String name;
+    uint64_t voices = 0;
+};
+
+namespace ownvoicings
+{
+    constexpr int kMaxCount = 64;
+    constexpr int kMaxNameLength = 40;
+
+    /** The list from the settings file; whatever cannot be read is left out. */
+    std::vector<OwnVoicing> fromJson (const juce::String&);
+    juce::String toJson (const std::vector<OwnVoicing>&);
+
+    /** The name as stored: trimmed, at most kMaxNameLength characters. */
+    juce::String cleanName (const juce::String&);
+
+    /** The voices as the menu describes them ("Halbtoene: -12 . 0 . +4 . +7" with a real minus and dots). */
+    juce::String describe (uint64_t voices);
+
+    /** Index of the voicing with this name (case-insensitive) or -1. */
+    int indexOf (const std::vector<OwnVoicing>&, const juce::String& name);
+}

@@ -130,7 +130,13 @@ namespace
         list.push_back (range ("ensemble", "Ensemble-Entkopplung", &E::ensemble, 0.0, 1.0, 0.01));
         list.push_back (toggle ("dryKill", "Nur Harmoniestimmen (Wet)", &E::dryKill));   // id of 1.5 ("Dry-Kill")
         list.push_back (toggle ("freezeSolo", "Freeze Solo", &E::freezeSolo));
-        list.push_back (toggle ("freezeHarmony", "Freeze Harmonie", &E::freezeHarmony));
+        {
+            // 2.3: a button (short press, 4 s hold for the step mode): a note from note-on to note-off,
+            // a controller from >= 64 to < 64; MainComponent::remoteControl handles it.
+            Param p = toggle ("freezeHarmony", "Freeze Harmonie", &E::freezeHarmony);
+            p.momentary = true;
+            list.push_back (p);
+        }
         list.push_back (action ("presetNext", "N\xc3\xa4" "chstes Preset"));
         list.push_back (action ("presetPrevious", "Vorheriges Preset"));
 
@@ -236,6 +242,10 @@ namespace
         list.push_back (action ("gestureNod", "Kamera: Kopfnicken an/aus"));
         list.push_back (action ("gestureShake", "Kamera: Kopfsch\xc3\xbctteln an/aus"));
         list.push_back (action ("performanceView", "Performance-Ansicht an/aus"));
+
+        // --- 2.3 (handled in MainComponent like the other actions; they report their state)
+        list.push_back (action ("freezeStep", "Freeze Harmonie: Step-Modus an/aus"));
+        list.push_back (action ("midiOutputs", "MIDI an/aus"));
 
         return list;
     }

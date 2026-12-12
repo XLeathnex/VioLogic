@@ -55,6 +55,9 @@ struct AppSettings
     // --- 2.2: MIDI status feedback (MidiRemote)
     juce::String midiFeedbackOutput;  ///< where the switch states go: empty = off, "VioLogic Status" = own virtual port, else an output by name
     bool midiFeedbackProgram = false; ///< a preset change also goes out as a program change
+
+    // --- 2.3: own voicings ("Eigene Voicings"), app-wide, not in presets: see ownvoicings (VoicingPanel.h)
+    juce::String ownVoicingsJson;     ///< JSON array of { name, voices }; empty = none
 };
 
 class SettingsStore

@@ -155,6 +155,14 @@
 //        controllers on a channel that holds a frozen solo note (they are
 //        made up when the freeze ends). With R4f the channel's bend and
 //        controllers are the solo track's and reach frozen harmony notes too.
+//     f) 2.3, step freezing: Settings::freezeHarmonyStep changes while
+//        freezeHarmony stays on and the harmony is frozen. At the end of that
+//        hop the frozen harmony is released as in (c) - its note-offs, then the
+//        note-ons of the harmony played now - and that harmony is frozen
+//        instead (same notes on the same channel: nothing is sent). With no
+//        harmony played now the frozen one sounds on and the next harmony
+//        that starts replaces it. While the harmony is only armed (a) a step
+//        changes nothing.
 //
 // R8  Ringing on (overlapMs, releaseMs; both 0: nothing here applies).
 //     a) Overlap. At a change of note - the tracker's legato change, or an
@@ -294,6 +302,9 @@ public:
     int  frozenHarmonyRoot() const noexcept { return harmonyFrozen() ? harmDroneRoot : -1; }
     /** The frozen solo note or -1. */
     int  frozenNote() const noexcept  { return soloFreeze == Freeze::On ? soloDrone.note : -1; }
+    /** 2.3: counts the harmony freeze's captures (R7a, R7f), for the audio voices: a new one while
+        frozen means "the frozen chord is another one now". */
+    unsigned freezeTakes() const noexcept { return harmTakes; }
 
     /** R9 (2.1): the chord context for the next process() call. Same thread as process(). */
     void setChord (const chord::Context& c) noexcept   { pendingChord = c; }
@@ -467,6 +478,8 @@ private:
     int    harmDroneCount = 0;
     int    harmDroneChan = 0;
     int    harmDroneRoot = -1;
+    bool   harmRefreeze = false;   // 2.3 R7f: a step is waiting for a harmony to take
+    unsigned harmTakes = 0;        // 2.3: freezeTakes()
 
     // what really went out, per channel
     int   chanBend[16];

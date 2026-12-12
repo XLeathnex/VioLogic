@@ -103,13 +103,32 @@ public:
         setTooltip (s.tooltip);
         setWantsKeyboardFocus (false);
         setMouseClickGrabsKeyboardFocus (false);
-        onClick = [this] { if (info.click) info.click(); };
+        onClick = [this] { if (info.click && ! hold.press) info.click(); };
     }
 
     void refresh()
     {
         setToggleState (info.isOn != nullptr && info.isOn(), juce::dontSendNotification);
         setEnabled (info.isEnabled == nullptr || info.isEnabled());
+        if (hold.stateText)   // 2.3: the text may change without the state
+            repaint();
+    }
+
+    // 2.3: press and release for a switch with a hold (the click is not used then)
+    Hold hold;
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        juce::Button::mouseDown (e);
+        if (hold.press && isEnabled())
+            hold.press();
+    }
+
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        juce::Button::mouseUp (e);
+        if (hold.release)
+            hold.release();
     }
 
     void paintButton (juce::Graphics& g, bool highlighted, bool down) override
@@ -141,7 +160,7 @@ public:
         g.drawText (name, r.reduced (10.0f, 0.0f).withTrimmedBottom (r.getHeight() * 0.44f), juce::Justification::centredBottom, true);
         g.setFont (font (13.0f));
         g.setColour (colour::text.withMultipliedAlpha (0.75f * alpha));
-        g.drawText (on ? "an" : "aus", r.reduced (10.0f, 0.0f).withTrimmedTop (r.getHeight() * 0.6f).withTrimmedBottom (4.0f),
+        g.drawText (hold.stateText ? hold.stateText() : juce::String (on ? "an" : "aus"), r.reduced (10.0f, 0.0f).withTrimmedTop (r.getHeight() * 0.6f).withTrimmedBottom (4.0f),
                     juce::Justification::centredTop, false);
     }
 
@@ -286,6 +305,13 @@ void PerformanceView::setSwitches (std::vector<Switch> list)
     }
     refreshSwitches();
     resized();
+}
+
+void PerformanceView::setHold (const juce::String& name, Hold hold)
+{
+    for (auto& s : switches)
+        if (s->getName() == name)
+            s->hold = hold;
 }
 
 void PerformanceView::refreshSwitches()
