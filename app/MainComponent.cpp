@@ -1453,6 +1453,12 @@ void MainComponent::remoteControl (int paramIndex, bool isNote, int value)
     // does nothing there (a pedal held down takes once), nor does an "on" sent again.
     if (param.id == "freezeHarmony")
     {
+        // (the last state counts only for the control it came from: after a new binding, learned or
+        // typed, the first "on" of the new switch takes)
+        const auto from = remote.binding (paramIndex);
+        if (from != freezeSwitchFrom)
+            freezeSwitchLast = -1;
+        freezeSwitchFrom = from;
         const bool on = isNote || (value >= 64 && freezeSwitchLast != 1);
         if (! isNote)
             freezeSwitchLast = value >= 64 ? 1 : 0;

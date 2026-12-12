@@ -99,6 +99,7 @@ void Engine::prepare (double sampleRate)
     toneHops = 0;   // 2.3
     takePending = false;
     stageWasFrozen = false;
+    heldMute = false;
     toneNote = -1;
     // 2.2 beta: allocated here, run only in double-string mode
     doubles.prepare (fs);
@@ -423,7 +424,10 @@ void Engine::audioAnchorReset() noexcept
 // harmonizer's (Frame::mute, OctaveShifter::setMuted); a frozen loop plays on.
 bool Engine::certainMutes (const Settings& s) const noexcept
 {
-    return s.response == Response::Certain && tracker.isActive() && ! certain.open && ! stage.harmonyFrozen();
+    if (s.response != Response::Certain || stage.harmonyFrozen())
+        return false;
+    // a note the stage holds on after the tracker let it go ("Ton halten") keeps the mute it ended in
+    return tracker.isActive() ? ! certain.open : heldMute && stage.isSounding();
 }
 
 // 2.3: "Ganz sicher" (Response::Certain), the audio gate (CertainGate in AudioGuards.h) and the
@@ -435,10 +439,12 @@ void Engine::updateCertainGate (const Settings& s) noexcept
     {
         certain.reset();
         certainGating = on && hopInput.voiced;
+        heldMute = heldMute && on && stage.isSounding();   // see certainMutes
         return;
     }
     certainGating = ! certain.update (tracker.trackedPitch(), tracker.wantsHint() && ! tracker.jumpHeld(), tracker.note(),
                                       tracker.attacks(), hopInput.voiced, hopInput.pitch, hopInput.clarity, hopInput.octaveDoubt);
+    heldMute = ! certain.open;
 }
 
 // 2.2: where the pitch rests while the glissando lock holds (the coupled vibrato's centre). Whether

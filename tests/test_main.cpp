@@ -1366,6 +1366,7 @@ const TestCase kTests[] = {
     { "audio 2.3: pitch smoothing", audio23Smoothing },
     { "audio 2.3: Ganz sicher", audio23Certain },
     { "audio 2.3: Ganz sicher, the review's cases", audio23CertainReview },
+    { "audio 2.3: Ganz sicher through a held note", audio23CertainHold },
     { "timeline 2.3: the key filter as reason", timelineKeyFilterReason },
 };
 

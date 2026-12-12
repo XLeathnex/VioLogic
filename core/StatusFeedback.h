@@ -92,13 +92,14 @@ namespace vm::feedback
     {
     public:
         static constexpr double kWindowMs = 150.0;
-        static constexpr double kButtonWindowMs = 30.0;   ///< 2.3: for a button (Param::momentary), see isEcho
+        static constexpr double kButtonWindowMs = 60.0;   ///< 2.3: for a button (Param::momentary), see isEcho
 
         void sent (const Message&, double nowMs) noexcept;
 
         /** True if `m` equals a message sent within the window (that one is used up). 2.3: a
             shorter `windowMs` for a button's messages: a loop through a host comes back within
-            a few ms, a player's next press or release on it can come within the long window. */
+            one of its buffers (a few to some 40 ms), a player's next press or release on it can come
+            within the long window. Both times as the message was sent and as it arrived. */
         bool isEcho (const Message& m, double nowMs, double windowMs = kWindowMs) noexcept;
 
         void clear() noexcept;

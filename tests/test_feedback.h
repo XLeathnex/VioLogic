@@ -259,10 +259,12 @@ inline void feedbackEchoGuard()
         fb::EchoGuard g;
         const auto off = fb::messageFor (fbSlot (fb::Type::Controller, 1, 64, 0));
         g.sent (off, 2000.0);
-        check (! g.isEcho (off, 2060.0, fb::EchoGuard::kButtonWindowMs), "a button's release 60 ms after our status is the player's");
-        check (g.isEcho (off, 2070.0), "the same entry still excuses an echo in the long window");
+        check (! g.isEcho (off, 2080.0, fb::EchoGuard::kButtonWindowMs), "a button's release 80 ms after our status is the player's");
+        check (g.isEcho (off, 2090.0), "the same entry still excuses an echo in the long window");
         g.sent (off, 3000.0);
         check (g.isEcho (off, 3004.0, fb::EchoGuard::kButtonWindowMs), "what comes straight back on a button is an echo");
+        g.sent (off, 4000.0);
+        check (g.isEcho (off, 4045.0, fb::EchoGuard::kButtonWindowMs), "an echo through a host's buffer (45 ms) is still one");
     }
 
     // a full dump of many states, all coming back

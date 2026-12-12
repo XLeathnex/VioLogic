@@ -343,6 +343,7 @@ void MidiRemote::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMe
     slot.status = isNoteOff ? (uint8_t) (0x80 | (data[0] & 0x0f)) : data[0];   // 2.3: one form for both kinds of note-off
     slot.number = (uint8_t) (data[1] & 0x7f);
     slot.value  = isProgram || isNoteOff ? (uint8_t) 0 : (uint8_t) (data[2] & 0x7f);
+    slot.arrivedMs = nowMs();   // 2.3: a clock read, safe here; the echo's age without the message thread's delay
     fifo.finishedWrite (1);
 
     triggerAsyncUpdate();
@@ -375,11 +376,12 @@ void MidiRemote::handleAsyncUpdate()
             incoming.data[1] = m.number;
             incoming.data[2] = isProgram ? (uint8_t) 0 : m.value;
             // 2.3: on a button (Harmonie halten) the player's next press or release may come soon after
-            // our status for it, byte for byte the same: there only what comes back at once is an echo
+            // our status for it, byte for byte the same: there only what comes back at once is an echo.
+            // Its age is taken when it arrived, not when the message thread got to it.
             const bool button = ! isProgram && hitsButton (isNote || isNoteOff ? Binding::Type::Note : Binding::Type::Controller,
                                                            channel, m.number);
-            if (echo.isEcho (incoming, nowMs(), button ? vm::feedback::EchoGuard::kButtonWindowMs
-                                                       : vm::feedback::EchoGuard::kWindowMs))
+            if (echo.isEcho (incoming, m.arrivedMs, button ? vm::feedback::EchoGuard::kButtonWindowMs
+                                                           : vm::feedback::EchoGuard::kWindowMs))
                 continue;
         }
 

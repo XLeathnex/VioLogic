@@ -363,6 +363,63 @@ inline void audio23CertainReview()
     }
 }
 
+// review 2.3: Double-String under "Ganz sicher", a note that ends in doubt (noise at the same level).
+// With "Nur Töne der Tonart" and "Ton halten" the stage holds the note on after the tracker let it go:
+// the octave voices stay muted through that hold, as they do without it.
+inline void audio23CertainHold()
+{
+    const double fs = 48000.0;
+    Synth synth (fs, 37);
+    Signal sig = synth.render ({ rest (0.2), tone (62.0, 1.6, -20, 0.03), rest (0.6) }, Timbre());
+    {
+        std::mt19937 rng (5);
+        std::normal_distribution<float> gauss (0.0f, 0.10f);
+        for (size_t i = (size_t) (1.0 * fs); i < (size_t) (1.8 * fs); ++i)
+            sig.samples[i] = 0.05f * sig.samples[i] + gauss (rng);
+    }
+    double tail[2] = { 0.0, 0.0 }, before[2] = { 0.0, 0.0 };
+    int held[2] = { 0, 0 }, listed[2] = { 0, 0 };
+    for (int hold = 0; hold < 2; ++hold)
+    {
+        vm::Settings s = int22Settings();
+        s.doubleString = true;
+        s.voicing = vm::scale::kFreeVoicing;
+        s.freeVoicing = vm::scale::maskBit (12);
+        s.response = vm::Response::Certain;
+        s.keyFilter = hold != 0;
+        s.pentaSustain = hold != 0;
+        vm::Engine e;
+        e.prepare (fs);
+        std::vector<float> left (sig.samples.size()), right (sig.samples.size());
+        vm::MidiEventList ev;
+        ev.reserve (1 << 14);
+        const int block = e.hopSize();
+        for (size_t pos = 0; pos + (size_t) block <= sig.samples.size(); pos += (size_t) block)
+        {
+            ev.clear();
+            e.process (sig.samples.data() + pos, block, s, ev, left.data() + pos, right.data() + pos);
+            const double t = (double) pos / fs;
+            if (t > 1.1 && t < 1.8)
+            {
+                held[hold] += e.meter().held ? 1 : 0;
+                listed[hold] += e.meter().audioVoiceCount > 0 ? 1 : 0;
+            }
+        }
+        before[hold] = hzRms (left, (long long) (0.6 * fs), (long long) (0.95 * fs));
+        tail[hold] = hzRms (left, (long long) (1.1 * fs), (long long) (1.8 * fs));
+        info ("hold %d: %d hops held, %d list voices; out before %.4f, in the noise %.4f", hold, held[hold], listed[hold],
+              before[hold], tail[hold]);
+    }
+    check (held[1] > 100, "the stage does not hold the note in this scenario (%d hops)", held[1]);
+    check (before[0] > 0.02 && before[1] > 0.02, "the octave voice does not sound before the noise (%.4f, %.4f)", before[0], before[1]);
+    for (int hold = 0; hold < 2; ++hold)
+    {
+        check (tail[hold] < 0.1 * before[hold], "hold %d: the octave voices play the doubtful tail (%.4f against %.4f)", hold,
+               tail[hold], before[hold]);
+        check (listed[hold] < 40, "hold %d: %d hops list audio voices in the noise", hold, listed[hold]);
+    }
+}
+
 // 2.3 (integration): the timeline's red band names the key filter. A note outside C major with
 // "Nur Töne der Tonart" on and "Ton halten" off sounds nowhere: Silent::keyFilter while it is bowed;
 // the same note with the filter off is sent (no reason), and an in-key note is sent too.

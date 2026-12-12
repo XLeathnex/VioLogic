@@ -111,7 +111,11 @@ public:
     std::function<int()> activePreset;
 
 private:
-    struct Message { uint8_t status = 0, number = 0, value = 0; };   // status with channel; value is 0 for a program change
+    struct Message
+    {
+        uint8_t status = 0, number = 0, value = 0;   // status with channel; value is 0 for a program change
+        double  arrivedMs = 0.0;                     // 2.3: when it came in (MIDI thread), for the echo guard
+    };
 
     void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage&) override;
     void handleAsyncUpdate() override;
