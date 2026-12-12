@@ -189,6 +189,10 @@ private:
 
     // 2.3: the frozen graph
     void setFrozen (bool);
+public:
+    /** 2.3: frames were not pushed for a while (the window minimised): the next one follows a jump in time. */
+    void markGap();
+private:
     void scrollTo (int age, float pitchCentre);       // limits, scroll bars, repaint
     int maxViewAge() const;
     void updateScrollBars();

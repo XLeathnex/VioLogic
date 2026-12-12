@@ -238,11 +238,15 @@ void DiagnosisRecorder::startExport (const juce::File& parent)
         bool ok = false;
         {
             const vm::diag::Snapshot snapshot = recorder->snapshot();
+            // 2.3: the settings history as it is now, the export's own: switching the recording off and
+            // on (or a device restart) while it writes starts the shared one anew (SettingsLog::restart)
+            vm::diag::SettingsLog settingsCopy;
+            settingsCopy.assign (log);
             seconds = snapshot.seconds();
             if (snapshot.length() > 0)
             {
                 folder = vm::calib::detail::uniqueFolder (parentPath, name);
-                ok = vm::diag::writeFolder (folder, snapshot, log, info, error, &progress);
+                ok = vm::diag::writeFolder (folder, snapshot, settingsCopy, info, error, &progress);
             }
             else
             {

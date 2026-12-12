@@ -46,6 +46,8 @@ namespace key
     // added in 2.3
     constexpr const char* ownVoicings = "ownVoicings";
     constexpr const char* diagnosisRecording = "diagnosisRecording";
+    constexpr const char* midiMainBefore = "midiMainBeforeOff";
+    constexpr const char* midiHarmonyBefore = "midiHarmonyBeforeOff";
 }
 
 SettingsStore::SettingsStore (juce::PropertiesFile& file) : props (file)
@@ -129,6 +131,8 @@ AppSettings SettingsStore::load()
     s.midiFeedbackProgram = props.getBoolValue (key::midiFeedbackProgram, false);
     s.ownVoicingsJson = props.getValue (key::ownVoicings);   // 2.3: missing = none
     s.diagnosisRecording = props.getBoolValue (key::diagnosisRecording, true);   // 2.3: on unless switched off
+    s.midiMainBefore = props.getBoolValue (key::midiMainBefore, true);           // 2.3: "MIDI an" after a restart
+    s.midiHarmonyBefore = props.getBoolValue (key::midiHarmonyBefore, true);
     return s;
 }
 
@@ -178,6 +182,8 @@ void SettingsStore::save (const AppSettings& s)
     if (s.ownVoicingsJson.isNotEmpty() || props.containsKey (key::ownVoicings))   // 2.3
         props.setValue (key::ownVoicings, s.ownVoicingsJson);
     props.setValue (key::diagnosisRecording, s.diagnosisRecording);   // 2.3
+    props.setValue (key::midiMainBefore, s.midiMainBefore);
+    props.setValue (key::midiHarmonyBefore, s.midiHarmonyBefore);
 }
 
 std::unique_ptr<juce::XmlElement> SettingsStore::audioState() const

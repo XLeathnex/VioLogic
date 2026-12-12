@@ -196,6 +196,17 @@ void doubleString23OwnChannel()
     check (moved.unbalanced == 0, "channel change: %d unbalanced note-on/off", moved.unbalanced);
     check (dsSounding (moved, sig.sampleRate, 2, 1.3).empty() && dsSounding (moved, sig.sampleRate, 4, 1.3).size() == 1,
            "channel change: the second note did not move from channel 3 to 5");
+
+    // The harmony channel chosen for the second note: it belongs to MIDI-Hauptstimme there too, so it
+    // sounds with MIDI-Harmonien off (review 2.3).
+    s.doubleChannel = s.triadChannel;
+    s.midiHarmony = false;
+    const DsRun onHarmony = dsRun (sig, s);
+    const std::set<int> second16 = dsSounding (onHarmony, sig.sampleRate, s.triadChannel - 1, 1.1);
+    info ("second note on the harmony channel, MIDI-Harmonien aus: %s", toString (std::vector<int> (second16.begin(), second16.end())).c_str());
+    check (second16.size() == 1 && (*second16.begin() == 55 || *second16.begin() == 62),
+           "second note on the harmony channel with MIDI-Harmonien off: %d notes", (int) second16.size());
+    check (onHarmony.unbalanced == 0, "second note on the harmony channel: %d unbalanced note-on/off", onHarmony.unbalanced);
 }
 
 } // namespace

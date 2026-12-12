@@ -458,11 +458,13 @@ private:
     juce::TextButton freezeSoloButton, freezeHarmonyButton;
     // 2.3
     juce::TextButton midiButton;     // "MIDI an/aus" beside the master switch
-    bool midiMainBefore = true, midiHarmonyBefore = true;   // what "MIDI aus" switched off
+    double freezeStateAtPress = 0.0; // the MIDI status of the button while it is down (feedbackState)
     vm::ChordFreeze chordFreeze;     // the two modes of "Harmonie halten"
     struct PressListener;            // the freeze button's press and release
     std::unique_ptr<PressListener> freezePressListener;
     std::vector<OwnVoicing> ownVoicings;   // "Eigene Voicings", app-wide (settings file)
+    int selectedOwn = -1;                  // the own voicing chosen last (currentOwnVoicing)
+    bool displaySkipped = false;           // frames not pushed to the display (window minimised)
 
     // input
     ProfileStore profiles;           // the instrument profiles (2.1), stored in the settings file

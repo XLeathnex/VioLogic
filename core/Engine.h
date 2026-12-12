@@ -208,6 +208,7 @@ private:
     int   toneNote = -1;             // the tracker's note of that tone
     unsigned toneAttack = 0;         // the tracker's attack count of that tone
     unsigned frozenTakes = 0;        // OutputStage::freezeTakes() at the last frame
+    bool takePending = false;        // 2.3: a take of the stage not yet looped (waits while the tracker holds a leap)
     unsigned refreezes = 0;          // Harmonizer::Frame::refreeze
     MidiEventList hopEvents;      // what the tracker produced in one hop
     Settings lastSettings;
@@ -256,6 +257,7 @@ private:
     // 2.3: the input pitch the audio voices are measured from (AudioPitchGuard), the pitch smoothing
     // of their correction (Settings::harmonyPitchSmoothing) and "Ganz sicher" (CertainGate)
     void  updateCertainGate (const Settings& s) noexcept;
+    bool  certainMutes (const Settings& s) const noexcept;   // 2.3: Double-String octave voices under "Ganz sicher"
     NoteTracker::Input hopInput;             // the detector's estimate at the last hop
     AudioPitchGuard heardGuard;
     float corrSmooth = 0.0f;

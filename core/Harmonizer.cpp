@@ -1054,6 +1054,23 @@ struct Harmonizer::Impl
                 live = -1;
             }
         }
+        else if (frozen && ! wasFrozen && live < 0 && muted && nowSounding)
+        {
+            // 2.3: frozen while "Ganz sicher" holds the voices back: the tone of this moment, as a
+            // retake (otherwise the frozen chord would stay silent for the whole hold)
+            const int slot = capture (true);
+            if (slot >= 0)
+            {
+                const int next = newLayer (count, semis, kFreezeFadeMs, root);
+                if (next >= 0)
+                {
+                    useCapture (layers[next], slot);
+                    live = next;
+                    muted = false;
+                    change = false;   // the frozen chord is the one just started
+                }
+            }
+        }
         else if (retake && nowSounding)
         {
             const int slot = capture (true);
@@ -1093,6 +1110,9 @@ struct Harmonizer::Impl
             else
                 revoiceFade = true;
         }
+
+        if (! nowSounding)
+            muted = false;   // 2.3: the next note starts as any note (5 ms), not as a voice coming back
 
         if (frozen)
         {

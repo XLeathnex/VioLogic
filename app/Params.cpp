@@ -121,7 +121,7 @@ namespace
         list.push_back (toggle ("rootInHarmony", "Grundton in Harmonien", &E::rootInHarmony));   // 2.2
         list.push_back (toggle ("glissLock", "Glissando-Sperre", &E::glissLock));                   // 2.2
         list.push_back (toggle ("doubleString", "Double-String-Erkennung (Beta)", &E::doubleString)); // 2.2
-        list.push_back (choice ("doubleChannel", "Double-String: Kanal 2. Ton (0 = Hauptkanal)", &E::doubleChannel, 0, 16)); // 2.3
+        list.push_back (choice ("doubleChannel", "Double-String: Kanal 2. Ton (0 = Hauptkanal)", &E::doubleChannel, 0, 17)); // 2.3: 0 = main channel, 1..16
         list.push_back (toggle ("midiMain", "MIDI-Hauptstimme", &E::midiMain));                     // 2.2
         list.push_back (toggle ("midiHarmony", "MIDI-Harmonien", &E::midiHarmony));                  // 2.2
         list.push_back (toggle ("audioHarmony", "Audio-Harmonizer", &E::audioHarmony));
@@ -132,13 +132,7 @@ namespace
         list.push_back (range ("harmonyPitchSmoothing", "Tonh\xc3\xb6hen-Gl\xc3\xa4ttung (Audio)", &E::harmonyPitchSmoothing, 0.0, 1.0, 0.01));   // 2.3
         list.push_back (toggle ("dryKill", "Nur Harmoniestimmen (Wet)", &E::dryKill));   // id of 1.5 ("Dry-Kill")
         list.push_back (toggle ("freezeSolo", "Freeze Solo", &E::freezeSolo));
-        {
-            // 2.3: a button (short press, 4 s hold for the step mode): a note from note-on to note-off,
-            // a controller from >= 64 to < 64; MainComponent::remoteControl handles it.
-            Param p = toggle ("freezeHarmony", "Freeze Harmonie", &E::freezeHarmony);
-            p.momentary = true;
-            list.push_back (p);
-        }
+        list.push_back (toggle ("freezeHarmony", "Freeze Harmonie", &E::freezeHarmony));   // an/aus as up to 2.2 (latching switches)
         list.push_back (action ("presetNext", "N\xc3\xa4" "chstes Preset"));
         list.push_back (action ("presetPrevious", "Vorheriges Preset"));
 
@@ -170,7 +164,25 @@ namespace
             list.push_back (p);
         }
 
-        list.push_back (enumChoice ("response", "Ansprache", &E::response, 4));   // 2.3: "Ganz sicher"
+        {
+            // Schnell, Normal, Sicher as up to 2.2 (a controller's three ranges, the feedback 0..2).
+            // 2.3: "Ganz sicher" counts as Sicher here and stays on while Sicher comes in again (a
+            // host resending its value); it has its own switch, "responseCertain".
+            Param p;
+            p.id = "response";
+            p.name = "Ansprache";
+            p.kind = Param::Kind::Choice;
+            p.high = 2;
+            p.get = [] (const AppSettings& s) { return (double) juce::jmin (2, (int) s.engine.response); };
+            p.set = [] (AppSettings& s, double v)
+            {
+                const int index = juce::jlimit (0, 2, juce::roundToInt (v));
+                if (index == 2 && s.engine.response == vm::Response::Certain)
+                    return;
+                s.engine.response = (vm::Response) index;
+            };
+            list.push_back (p);
+        }
         list.push_back (toggle ("octaveAttackGuard", "Anstreich-Schutz", &E::octaveAttackGuard));
         list.push_back (toggle ("octaveSustainGuard", "Oktavsprung-Sperre", &E::octaveSustainGuard));
         list.push_back (enumChoice ("articulation", "Artikulation", &E::articulation, 3));
@@ -249,6 +261,30 @@ namespace
         // --- 2.3 (handled in MainComponent like the other actions; they report their state)
         list.push_back (action ("freezeStep", "Freeze Harmonie: Step-Modus an/aus"));
         list.push_back (action ("midiOutputs", "MIDI an/aus"));
+        {
+            // The button of "Harmonie halten" (short press, 4 s hold for the step mode): a note from
+            // note-on to note-off, a controller from >= 64 to < 64; MainComponent::remoteControl
+            // handles it. Its own id, so a "freezeHarmony" binding of 2.2 keeps its an/aus meaning.
+            Param p = toggle ("freezeHarmonyButton", "Harmonie halten (Taster, 4 s = Step)", &E::freezeHarmony);
+            p.momentary = true;
+            list.push_back (p);
+        }
+        {
+            // "Ganz sicher" on its own switch: the "response" id keeps the three-way split of 2.2.
+            Param p;
+            p.id = "responseCertain";
+            p.name = text ("Ansprache: Ganz sicher an/aus");
+            p.kind = Param::Kind::Toggle;
+            p.get = [] (const AppSettings& s) { return s.engine.response == vm::Response::Certain ? 1.0 : 0.0; };
+            p.set = [] (AppSettings& s, double v)
+            {
+                if (v >= 0.5)
+                    s.engine.response = vm::Response::Certain;
+                else if (s.engine.response == vm::Response::Certain)
+                    s.engine.response = vm::Response::Safe;   // off: back to "Sicher"
+            };
+            list.push_back (p);
+        }
 
         return list;
     }

@@ -109,7 +109,7 @@ namespace
         "Tonh\xc3\xb6he mit ihrem Vibrato, immer im Vordergrund. Der Hintergrund zeigt, was hinausgeht: orange, "
         "solange MIDI gesendet wird, gr\xc3\xbcn, solange der Audio-Harmonizer spielt (beides zugleich: oben orange, "
         "unten gr\xc3\xbcn), rot, wo der Pegel \xc3\xbc" "ber der In-Schwelle liegt, aber nichts erklingt; dort steht, "
-        "wenn Platz ist, der Grund (kein Ton, Sprung, Oktave, Tonart, unsicher, Leersaite). In Pausen unter der "
+        "wenn Platz ist, der Grund (kein Ton, Sprung, Tonart, unsicher). In Pausen unter der "
         "In-Schwelle bleibt er neutral. Orange Balken: die MIDI-Noten, kr\xc3\xa4" "ftig die Hauptnote mit ihrem Namen "
         "(mit Double-String zwei Balken), heller die Harmonien auf dem Harmonie-Kanal. Gr\xc3\xbcne Balken: die "
         "Stimmen des Audio-Harmonizers. Ein grauer Balken ist die erkannte Note, solange die MIDI-Hauptstimme nicht "
@@ -567,6 +567,12 @@ void LiveDisplay::applyZoom (int timeStep, int heightStep)
 //==============================================================================
 // 2.3: the frozen graph
 
+void LiveDisplay::markGap()
+{
+    if (pushed > 0 && (breaks.empty() || breaks.back() != pushed))
+        breaks.push_back (pushed);
+}
+
 void LiveDisplay::setFrozen (bool on)
 {
     if (on == frozen)
@@ -581,8 +587,7 @@ void LiveDisplay::setFrozen (bool on)
     else
     {
         centre = liveCentre;
-        if (pushed > 0 && (breaks.empty() || breaks.back() != pushed))
-            breaks.push_back (pushed);   // the next frame follows a stop
+        markGap();   // the next frame follows a stop
     }
     viewAge = 0;
     timeScroll.setVisible (on);

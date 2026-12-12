@@ -523,6 +523,18 @@ public:
             entries.front().position = 0;
     }
 
+    /** Takes `other`'s entries (an export's own copy: a new recording may restart() the shared log
+        while the export still writes). */
+    void assign (const SettingsLog& other)
+    {
+        if (&other == this)
+            return;
+        const std::scoped_lock lock (mutex, other.mutex);
+        entries = other.entries;
+        lastText = other.lastText;
+        last = other.last;
+    }
+
     bool find (uint32_t version, Settings* settings, std::string* text) const
     {
         const std::lock_guard<std::mutex> lock (mutex);

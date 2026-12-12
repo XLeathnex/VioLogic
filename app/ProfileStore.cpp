@@ -4,6 +4,7 @@
 #include "PresetStore.h"
 #include "SettingsFields.h"
 #include "SettingsStore.h"
+#include "UpdatePolicy.h"
 
 #include <climits>
 #include <cmath>
@@ -115,10 +116,15 @@ ProfileStore::Opened ProfileStore::open (const juce::String& json, vm::Settings&
     {
         // The plain keys and the profile are written in one save, so a difference means that
         // another version changed them. The profile wins; after a hand edit (same version) silently.
-        const auto changed = vm::outsideChanges (plain, active->values);
+        auto seen = plain;
+        // 2.3: a version before 2.3 knows no Leersaiten-Daempfung: its plain key is an old one of 2.3,
+        // never a change made there
+        if (lastVersion.isNotEmpty() && updpolicy::compareVersions (lastVersion.toStdString(), "2.3.0") < 0)
+            seen.bleedSuppression = active->values.bleedSuppression;
+        const auto changed = vm::outsideChanges (seen, active->values);
         if (! changed.empty() && lastVersion.isNotEmpty() && lastVersion != runningVersion)
         {
-            result.outside = plain;
+            result.outside = seen;
             result.outsideVersion = lastVersion;
             for (const int index : changed)
                 result.outsideLabels.add (juce::String::fromUTF8 (vm::kProfileFields[index].label));

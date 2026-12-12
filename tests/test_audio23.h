@@ -230,6 +230,91 @@ inline void audio23Certain()
     check (vm::settingsfile::fromText ("response=3\n", t) && t.response == vm::Response::Certain, "response=3 is Ganz sicher");
 }
 
+// 5. Review 2.3: "Ganz sicher" with only the audio harmonizer wanted. While it mutes the voices the
+// meter lists none, so the timeline shows red "unsicher" (not green). (Double-String mode silences its
+// octave voices the same way, Engine::certainMutes; there the scratch below is no doubt: its input
+// holds the double stop's note.) A freeze that begins while the voices are muted loops the tone
+// of that moment (it was silent for the whole hold), and the next note starts as any note.
+inline void audio23CertainReview()
+{
+    const double fs = 48000.0;
+    Synth synth (fs, 37);
+    Timbre timbre;
+    Signal sig = synth.render ({ rest (0.2), tone (62.0, 1.1, -20, 0.03) }, timbre);
+    {
+        std::mt19937 rng (5);
+        std::normal_distribution<float> gauss (0.0f, 0.12f);
+        for (size_t i = (size_t) (0.8 * fs); i < (size_t) (0.83 * fs); ++i)
+            sig.samples[i] = 0.2f * sig.samples[i] + gauss (rng);
+    }
+    vm::Settings s = int22Settings();
+    s.voicing = vm::scale::kFreeVoicing;
+    s.freeVoicing = vm::scale::maskBit (4);
+    s.harmonyMode = vm::HarmonyMode::Chromatic;
+    s.ensemble = 0.0f;
+    s.response = vm::Response::Certain;
+    s.midiMain = s.midiHarmony = false;   // only the audio voices are wanted
+
+    {
+        const int octaveMode = 0;
+        vm::Engine e;
+        e.prepare (fs);
+        std::vector<float> left (sig.samples.size()), right (sig.samples.size());
+        vm::MidiEventList ev;
+        ev.reserve (1 << 14);
+        const int block = e.hopSize();
+        int mutedVoices = 0, scratchUncertain = 0, scratchGreen = 0, sounding = 0;
+        for (size_t pos = 0; pos + (size_t) block <= sig.samples.size(); pos += (size_t) block)
+        {
+            ev.clear();
+            e.process (sig.samples.data() + pos, block, s, ev, left.data() + pos, right.data() + pos);
+            const double t = (double) pos / fs;
+            if (! octaveMode && e.harmonizerFrame().mute && e.meter().audioVoiceCount > 0)
+                ++mutedVoices;
+            if (t > 0.81 && t < 0.83)
+            {
+                scratchUncertain += e.meter().silentWhy == vm::Silent::uncertain ? 1 : 0;
+                scratchGreen += e.meter().audioOut ? 1 : 0;
+            }
+            if (t > 0.5 && t < 0.78)
+                sounding += e.meter().audioOut ? 1 : 0;
+        }
+        info ("%s: hops muted with voices listed %d; in the scratch %d hops unsicher, %d green; before it %d green",
+              octaveMode ? "Double-String" : "harmonizer", mutedVoices, scratchUncertain, scratchGreen, sounding);
+        check (mutedVoices == 0, "%s: %d muted hops list audio voices", octaveMode ? "Double-String" : "harmonizer", mutedVoices);
+        check (scratchUncertain >= 5, "%s: only %d hops \"unsicher\" in the scratch", octaveMode ? "Double-String" : "harmonizer", scratchUncertain);
+        check (sounding > 50, "%s: the voices sound before the scratch (%d hops)", octaveMode ? "Double-String" : "harmonizer", sounding);
+    }
+
+    // The harmonizer: muted, then frozen while still muted (a frozen frame is never muted).
+    {
+        vm::Harmonizer h;
+        h.prepare (fs);
+        vm::Settings hs;
+        hs.dryKill = true;
+        hs.ensemble = 0.0f;
+        const auto y = hz22Tone (fs, 293.66, 1.0, [] (double) { return 1.0; });
+        std::vector<float> l (y.size()), r (y.size());
+        for (size_t pos = 0; pos + 64 <= y.size(); pos += 64)
+        {
+            vm::Harmonizer::Frame f;
+            f.sounding = true;
+            f.periodSamples = (float) (fs / 293.66);
+            f.voiceCount = 1;
+            f.semitones[0] = 4.0f;
+            f.frozen = pos >= (size_t) (0.5 * fs);
+            f.mute = pos >= (size_t) (0.4 * fs) && ! f.frozen;
+            h.setFrame (f);
+            h.process (y.data() + pos, l.data() + pos, r.data() + pos, 64, hs);
+        }
+        const auto db = [] (double a, double b) { return 20.0 * std::log10 ((a + 1.0e-12) / (b + 1.0e-12)); };
+        const double before = hzRms (l, (long long) (0.3 * fs), (long long) (0.39 * fs));
+        const double frozen = hzRms (l, (long long) (0.6 * fs), (long long) (0.9 * fs));
+        info ("frozen after a mute: %.1f dB against before", db (frozen, before));
+        check (db (frozen, before) > -12.0, "a freeze begun while muted is silent (%.1f dB)", db (frozen, before));
+    }
+}
+
 // 2.3 (integration): the timeline's red band names the key filter. A note outside C major with
 // "Nur Töne der Tonart" on and "Ton halten" off sounds nowhere: Silent::keyFilter while it is bowed;
 // the same note with the filter off is sent (no reason), and an in-key note is sent too.

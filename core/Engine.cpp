@@ -97,6 +97,7 @@ void Engine::prepare (double sampleRate)
     lastRoot = -1;
     liveHops = 0;
     toneHops = 0;   // 2.3
+    takePending = false;
     toneNote = -1;
     // 2.2 beta: allocated here, run only in double-string mode
     doubles.prepare (fs);
@@ -214,6 +215,8 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
     {
         harmonizer.reset();
         frame = Harmonizer::Frame();
+        frameFrozen = false;   // 2.3: a freeze goes through the lead-in again (tone to loop)
+        liveHops = 0;
         harmonizerOn = audio;
         audioAnchorReset();   // 2.2
     }
@@ -229,6 +232,8 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
         else
         {
             harmonizer.reset();
+            frameFrozen = false;   // 2.3
+            liveHops = 0;
             audioAnchorReset();
         }
         frame = Harmonizer::Frame();
@@ -271,7 +276,8 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
                 octaves.process (input + spanStart, left + spanStart, right + spanStart, i + 1 - spanStart, settings);
                 spanStart = i + 1;
                 octaves.setState (DoubleString::octaveShifts (settings), DoubleString::rootVoice (settings),
-                                  stage.isSounding() && (tracker.isActive() || currentMeter.levelDb >= settings.gateOffDb),
+                                  stage.isSounding() && (tracker.isActive() || currentMeter.levelDb >= settings.gateOffDb)
+                                      && ! certainMutes (settings),   // 2.3: "Ganz sicher" here too
                                   tracker.isActive() ? tracker.trackedPitch() : (float) std::max (stage.note(), 0),
                                   doubles.pitch2());
                 octaves.setFrozen (stage.harmonyFrozen(), stage.freezeTakes());   // 2.2: the stage's freeze (R7); 2.3: its takes
@@ -385,7 +391,7 @@ void Engine::fillAudioMeter (bool audio) noexcept
 {
     currentMeter.harmonyClip = audio && harmonizer.clipping();
     currentMeter.audioVoiceCount = 0;
-    if (! audio || ! frame.sounding || ! (frame.periodSamples > 0.0f))
+    if (! audio || ! frame.sounding || frame.mute || ! (frame.periodSamples > 0.0f))   // 2.3: muted by "Ganz sicher"
         return;
     const float played = hzToNote (fsIn / (double) frame.periodSamples, cfgA4);
     int n = 0;
@@ -406,6 +412,13 @@ void Engine::audioAnchorReset() noexcept
     vibWeight = 0.0f;
     heardGuard.reset();   // 2.3
     corrValid = false;
+}
+
+// 2.3: the octave voices of Double-String mode are silent while "Ganz sicher" is in doubt, as the
+// harmonizer's (Frame::mute); a frozen loop plays on.
+bool Engine::certainMutes (const Settings& s) const noexcept
+{
+    return s.response == Response::Certain && tracker.isActive() && ! certain.open && ! stage.harmonyFrozen();
 }
 
 // 2.3: "Ganz sicher" (Response::Certain), the audio gate (CertainGate in AudioGuards.h) and the
@@ -487,7 +500,8 @@ void Engine::updateHarmonizerFrame (const Settings& s) noexcept
     toneNote = noteNow;
     toneAttack = frame.attack;
     const unsigned takes = stage.freezeTakes();
-    const bool newTake = takes != frozenTakes;
+    if (takes != frozenTakes)
+        takePending = true;   // 2.3: taken once the tracker is past a leap (below)
     frozenTakes = takes;
     frame.refreeze = refreezes;
 
@@ -505,17 +519,23 @@ void Engine::updateHarmonizerFrame (const Settings& s) noexcept
     // 2.3: step freezing. The stage froze another chord while the voices were frozen: they loop the
     // tone as it is now (its history follows the violin: Frame::trackPeriod). A tone that has only
     // just started gets its new voices live first and is frozen after the lead-in, as below.
-    if (frozenNow && frameFrozen && newTake && tracker.isActive())
+    // While the tracker holds a leap (jump guard, a change still settling) its pitch is the old one,
+    // not what the harmonizer hears: the take waits for the new pitch.
+    if (! frozenNow || ! tracker.isActive())
+        takePending = false;
+    if (frozenNow && frameFrozen && takePending)
     {
-        if (toneHops >= minLiveHops)
-        {
-            frozenPitch = tracker.trackedPitch();
-            frame.refreeze = ++refreezes;
-        }
-        else
+        if (toneHops < minLiveHops)
         {
             frameFrozen = false;
             liveHops = toneHops;
+            takePending = false;
+        }
+        else if (tracker.wantsHint())
+        {
+            frozenPitch = tracker.trackedPitch();
+            frame.refreeze = ++refreezes;
+            takePending = false;
         }
     }
 
@@ -845,8 +865,8 @@ void Engine::doubleHop (const Settings& s)
             currentMeter.triad[currentMeter.triadCount++] = v;
     }
 
-    // The audio voices: octaves of both notes.
-    if (s.audioHarmony)
+    // The audio voices: octaves of both notes (2.3: none while "Ganz sicher" holds them back).
+    if (s.audioHarmony && ! certainMutes (s))
     {
         const unsigned shifts = DoubleString::octaveShifts (s);
         const bool root = DoubleString::rootVoice (s) && s.dryKill;
@@ -1010,6 +1030,10 @@ int Engine::midiOutputOf (const Settings& s, int channel, int note) const noexce
         return 1;
     }
     if (channel == mainChannel)
+        return 1;
+    // 2.3: the second note of a double stop on its own channel (Settings::doubleChannel) belongs to
+    // MIDI-Hauptstimme, also where that channel is the harmony channel
+    if (s.doubleString && channel == s.doubleChannel - 1 && note >= 0 && note == stage.secondNote())
         return 1;
     return channel == harmonyChannel ? 2 : 0;
 }

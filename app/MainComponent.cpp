@@ -368,9 +368,10 @@ MainComponent::MainComponent (const Options& o) : options (o)
                                        "noch einmal kurz: gibt ihn frei. 4 s halten: friert sofort ein und schaltet in den Step-Modus "
                                        "(\xe2\x80\x9eHarmonie Step\xe2\x80\x9c): jeder kurze Druck nimmt dann den gerade gespielten Akkord und h\xc3\xa4lt ihn "
                                        "bis zum n\xc3\xa4" "chsten Druck. Wieder 4 s halten: zur\xc3\xbc" "ck zum Ein/Aus-Modus, der Akkord endet. "
-                                       "Per MIDI dr\xc3\xbc" "ckt eine Note von Note-on bis Note-off, ein Controller von Wert 64 bis unter 64. "
-                                       "Ein rastender Fu\xc3\x9fschalter (latching) kann nicht kurz und lang unterscheiden: als Taster "
-                                       "(momentary) einstellen oder \xe2\x80\x9e" "Freeze Harmonie: Step-Modus an/aus\xe2\x80\x9c auf einen zweiten Schalter legen."));
+                                       "Per MIDI: \xe2\x80\x9eHarmonie halten (Taster, 4 s = Step)\xe2\x80\x9c lernen, dann dr\xc3\xbc" "ckt eine Note von Note-on "
+                                       "bis Note-off, ein Controller von Wert 64 bis unter 64. Ein rastender Fu\xc3\x9fschalter (latching) kann nicht "
+                                       "kurz und lang unterscheiden: ihn auf \xe2\x80\x9e" "Freeze Harmonie\xe2\x80\x9c legen (an/aus wie bis 2.2) und "
+                                       "\xe2\x80\x9e" "Freeze Harmonie: Step-Modus an/aus\xe2\x80\x9c auf einen zweiten Schalter."));
     freezePressListener = std::make_unique<PressListener> (*this);
     freezeHarmonyButton.addMouseListener (freezePressListener.get(), false);
     setupLatch (midiButton, "MIDI an", U ("Schaltet beide MIDI-Ausg\xc3\xa4nge zusammen: MIDI-Hauptstimme und MIDI-Harmonien. Aus merkt sich, "
@@ -1516,6 +1517,14 @@ std::optional<double> MainComponent::feedbackState (int paramIndex) const
         return std::nullopt;
 
     const auto& param = list[(size_t) paramIndex];
+
+    // 2.3: while the button of "Harmonie halten" is down, its state before the press. The new
+    // state goes out after the release, so the echo guard never holds a message that looks like
+    // the coming release (which it would swallow: the button would stay down and the hold would
+    // switch to the step mode).
+    if (param.momentary && chordFreeze.held())
+        return freezeStateAtPress;
+
     if (param.kind != Param::Kind::Trigger)
         return param.get (settings);
 
@@ -3648,8 +3657,15 @@ void MainComponent::timerCallback()
     ++uiTicks;
     if (mainShown)
     {
+        if (displaySkipped)
+            display.markGap();   // 2.3: minimised meanwhile; the 10-minute history shows the jump in time
+        displaySkipped = false;
         display.push (f, e.a4Hz, e.gateDb, e.gateOffDb);
         updatePerformance (m, f);   // 2.2
+    }
+    else
+    {
+        displaySkipped = true;
     }
 
     // 2.1: Chord Freeze, whatever switched it, and the bow tab's counters
@@ -4318,6 +4334,7 @@ void MainComponent::chordFreezePress()
     auto& e = settings.engine;
     if (! e.enabled || ! e.triad || chordFreeze.held())   // as the button's enabled state; a repeated 127 counts once
         return;
+    freezeStateAtPress = e.freezeHarmony ? 1.0 : 0.0;   // the MIDI status while the button is down (feedbackState)
     chordFreeze.press (nowSeconds(), e);
     applySettingsToControls();   // the button and the engine
     performance.refreshSwitches();
@@ -4401,15 +4418,15 @@ void MainComponent::setMidiOutputs (bool on)
 
     if (! on)
     {
-        midiMainBefore = e.midiMain;
-        midiHarmonyBefore = e.midiHarmony;
+        settings.midiMainBefore = e.midiMain;   // in the settings file: "MIDI an" after a restart too
+        settings.midiHarmonyBefore = e.midiHarmony;
         e.midiMain = e.midiHarmony = false;
     }
     else
     {
-        const bool none = ! midiMainBefore && ! midiHarmonyBefore;
-        e.midiMain = midiMainBefore || none;
-        e.midiHarmony = midiHarmonyBefore || none;
+        const bool none = ! settings.midiMainBefore && ! settings.midiHarmonyBefore;
+        e.midiMain = settings.midiMainBefore || none;
+        e.midiHarmony = settings.midiHarmonyBefore || none;
     }
     applySettingsToControls();   // the channel boxes ("Aus") and the engine
     performance.refreshSwitches();
@@ -4443,6 +4460,9 @@ int MainComponent::currentOwnVoicing() const
     if (vm::scale::clampVoicing (e.voicing) != vm::scale::kFreeVoicing)
         return -1;
     const auto voices = vm::scale::cleanFreeMask (e.freeVoicing);
+    // the one chosen last, while it still plays (two names may hold the same voices)
+    if (juce::isPositiveAndBelow (selectedOwn, (int) ownVoicings.size()) && ownVoicings[(size_t) selectedOwn].voices == voices)
+        return selectedOwn;
     for (size_t i = 0; i < ownVoicings.size(); ++i)
         if (ownVoicings[i].voices == voices)
             return (int) i;
@@ -4485,6 +4505,7 @@ void MainComponent::selectOwnVoicing (int index, bool openPanel)
     }
     e.voicing = vm::scale::kFreeVoicing;
     e.freeVoicing = ownVoicings[(size_t) index].voices;
+    selectedOwn = index;
     applySettingsToControls();
     if (openPanel)
         showVoicingPanel();   // as every type (2.0)
@@ -4557,6 +4578,7 @@ void MainComponent::askSaveOwnVoicing()
             ownVoicings.push_back ({ name, voices });
             at = (int) ownVoicings.size() - 1;
         }
+        selectedOwn = at;
         storeOwnVoicings();
         selectOwnVoicing (at, false);   // the same voices, now under their name
         showNotice (U ("Voicing ") + quotedName (name) + U (" gespeichert"), 3);
@@ -4612,6 +4634,7 @@ void MainComponent::askDeleteOwnVoicing()
         if (at < 0)
             return;
         ownVoicings.erase (ownVoicings.begin() + at);
+        selectedOwn = selectedOwn == at ? -1 : (selectedOwn > at ? selectedOwn - 1 : selectedOwn);
         storeOwnVoicings();
     });
 }
