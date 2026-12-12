@@ -92,6 +92,8 @@ void Engine::prepare (double sampleRate)
     frameFrozen = false;
     lastRoot = -1;
     liveHops = 0;
+    toneHops = 0;   // 2.3
+    toneNote = -1;
     // 2.2 beta: allocated here, run only in double-string mode
     doubles.prepare (fs);
     doubleSettleHops = (long long) std::ceil (0.2 * fs / hop);   // the analysis window and a little
@@ -266,7 +268,7 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
                                   stage.isSounding() && (tracker.isActive() || currentMeter.levelDb >= settings.gateOffDb),
                                   tracker.isActive() ? tracker.trackedPitch() : (float) std::max (stage.note(), 0),
                                   doubles.pitch2());
-                octaves.setFrozen (stage.harmonyFrozen());   // 2.2: the stage's freeze (R7), as the MIDI harmony
+                octaves.setFrozen (stage.harmonyFrozen(), stage.freezeTakes());   // 2.2: the stage's freeze (R7); 2.3: its takes
                 harmonizerSec += std::chrono::duration<double> (std::chrono::steady_clock::now() - started).count();
             }
             else if (audio)
@@ -437,6 +439,17 @@ void Engine::updateHarmonizerFrame (const Settings& s) noexcept
     const uint32_t revoices = stage.revoiceCount();
     frame.revoice = revoices != lastRevoices;
     lastRevoices = revoices;
+
+    // 2.3: how long the tone played now has sounded, and the stage's freeze takes (step freezing)
+    const int noteNow = tracker.isActive() ? tracker.note() : -1;
+    toneHops = noteNow >= 0 && noteNow == toneNote && frame.attack == toneAttack ? toneHops + 1 : (noteNow >= 0 ? 1 : 0);
+    toneNote = noteNow;
+    toneAttack = frame.attack;
+    const unsigned takes = stage.freezeTakes();
+    const bool newTake = takes != frozenTakes;
+    frozenTakes = takes;
+    frame.refreeze = refreezes;
+
     if (! s.enabled)
         return;
 
@@ -446,12 +459,30 @@ void Engine::updateHarmonizerFrame (const Settings& s) noexcept
     if (root >= 0)
         lastRoot = root;
 
+    const int minLiveHops = (int) std::ceil (kFreezeLeadInSec * fsIn / (double) hop);
+
+    // 2.3: step freezing. The stage froze another chord while the voices were frozen: they loop the
+    // tone as it is now (its history follows the violin: Frame::trackPeriod). A tone that has only
+    // just started gets its new voices live first and is frozen after the lead-in, as below.
+    if (frozenNow && frameFrozen && newTake && tracker.isActive())
+    {
+        if (toneHops >= minLiveHops)
+        {
+            frozenPitch = tracker.trackedPitch();
+            frame.refreeze = ++refreezes;
+        }
+        else
+        {
+            frameFrozen = false;
+            liveHops = toneHops;
+        }
+    }
+
     // The harmonizer loops the frozen voices from tone it has already played
     // live. A freeze armed before the note (R7a) is captured in the very hop
     // the harmony starts, before the harmonizer has heard any of it: so the
     // first moments of such a note still go to it as live voices, and the
     // freeze follows once there is tone to loop, or as soon as the note ends.
-    const int minLiveHops = (int) std::ceil (kFreezeLeadInSec * fsIn / (double) hop);
     const bool leadIn = frozenNow && ! frameFrozen && liveHops < minLiveHops
                         && lastRoot >= 0 && tracker.isActive();
 
@@ -467,6 +498,7 @@ void Engine::updateHarmonizerFrame (const Settings& s) noexcept
         frame.frozen = true;
         frame.sounding = true;
         frame.periodSamples = period (frozenPitch);
+        frame.trackPeriod = tracker.isActive() ? period (tracker.trackedPitch()) : 0.0f;   // 2.3
         bool frozenUnison = false;
         for (int i = 0; i < stage.triadCount() && frame.voiceCount < Harmonizer::kMaxVoices; ++i)
             if (stage.triadNote (i) != lastRoot)

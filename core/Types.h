@@ -195,6 +195,9 @@ struct Settings
     // --- freeze: what sounds on that track stays, nothing new is sent there (OutputStage). Not stored.
     bool         freezeSolo     = false;
     bool         freezeHarmony  = false;
+    // 2.3 (Chord Freeze, step freezing): a change of this count while freezeHarmony stays on
+    // replaces the frozen chord with the one played now (OutputStage R7f). Not stored.
+    unsigned     freezeHarmonyStep = 0;
 };
 
 /** The voices of the harmony as a template (see scale::voices): the Total Free

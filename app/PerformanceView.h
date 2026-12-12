@@ -28,6 +28,14 @@ public:
         std::function<bool()> isEnabled; ///< null: always
     };
 
+    /** 2.3: a switch that acts on its press and release instead of the click (Harmonie halten: short
+        press, 4 s hold), with its own line under the name ("an" / "aus" if null). */
+    struct Hold
+    {
+        std::function<void()> press, release;
+        std::function<juce::String()> stateText;
+    };
+
     /** The chord keyboard's chord ("Externe Chords"). */
     struct ExternalChord
     {
@@ -62,6 +70,8 @@ public:
     ~PerformanceView() override;
 
     void setSwitches (std::vector<Switch>);
+    /** 2.3: after setSwitches, for the switch with this name. */
+    void setHold (const juce::String& name, Hold);
     /** Reads the switches' states again (after a change from anywhere). */
     void refreshSwitches();
 

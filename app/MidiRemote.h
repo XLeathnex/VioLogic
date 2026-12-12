@@ -70,7 +70,8 @@ public:
     /** The last message received, for the table ("CC 64, Kanal 1, Wert 127"); empty before the first. */
     juce::String lastMessageText() const { return lastText; }
 
-    /** Message thread: a bound controller (value 0..127) or note-on (velocity) arrived. */
+    /** Message thread: a bound controller (value 0..127) or note-on (velocity) arrived; 2.3: for a
+        button (Param::momentary) also its note-off, as a note with value 0. */
     std::function<void (int paramIndex, bool isNote, int value)> onParam;
 
     /** Message thread: a program change arrived on the chosen channel, program 0..127. */

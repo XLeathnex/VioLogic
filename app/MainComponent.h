@@ -35,6 +35,8 @@
 #include "Widgets.h"
 #include "WindowLayout.h"
 
+#include "ChordFreeze.h"   // 2.3
+
 #include <functional>
 #include <memory>
 #include <optional>
@@ -314,6 +316,25 @@ private:
     void cameraZero (bool centre);           // 2.1: "Nullpunkt setzen" / "Totzone mittig setzen" (button, MIDI, keys N / M)
     bool cameraShortcut (const juce::KeyPress&);   // N, M; true if used
     void cameraFlick (cam::PadTracker::Flick);    // the scroll flick: Chord Freeze on (up) or off (down)
+    // --- 2.3: Chord Freeze with two modes on "Harmonie halten" (short press, 4 s hold), from every source
+    void chordFreezePress();
+    void chordFreezeRelease();
+    void chordFreezeTap();                     // a nod of the head: press and release
+    void chordFreezeStepMode (bool on);        // the MIDI switch for the mode: what the hold does
+    void chordFreezeTick();                    // from the timer: the hold, the button's text
+    void refreshFreezeButton();
+    juce::String freezeStateText() const;      // the performance view's line under "Harmonie halten"
+    // --- 2.3: MIDI an/aus (both MIDI outputs) and own voicings
+    bool midiOutputsOn() const;
+    void setMidiOutputs (bool on);
+    void rebuildVoicingMenu();
+    bool voicingMenuCommand();                 // an own voicing or a command chosen in the menu: true if handled
+    int  currentOwnVoicing() const;            // the own voicing the settings play now, or -1
+    void selectOwnVoicing (int index, bool openPanel);
+    void askSaveOwnVoicing();
+    void askRenameOwnVoicing();
+    void askDeleteOwnVoicing();
+    void storeOwnVoicings();
     CameraTracker::Tracking trackingFor (const CameraSettings&) const;
     void sendPadValue (int slot, int target, int value);
     static juce::String padTargetName (int target);
@@ -435,6 +456,13 @@ private:
     FreezeBadge freezeBadge;         // over the display while the harmony is frozen (2.1)
     juce::TextButton masterButton;   // these three sit on the display, under the note
     juce::TextButton freezeSoloButton, freezeHarmonyButton;
+    // 2.3
+    juce::TextButton midiButton;     // "MIDI an/aus" beside the master switch
+    bool midiMainBefore = true, midiHarmonyBefore = true;   // what "MIDI aus" switched off
+    vm::ChordFreeze chordFreeze;     // the two modes of "Harmonie halten"
+    struct PressListener;            // the freeze button's press and release
+    std::unique_ptr<PressListener> freezePressListener;
+    std::vector<OwnVoicing> ownVoicings;   // "Eigene Voicings", app-wide (settings file)
 
     // input
     ProfileStore profiles;           // the instrument profiles (2.1), stored in the settings file

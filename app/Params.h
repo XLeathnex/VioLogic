@@ -28,6 +28,8 @@ struct Param
     double low = 0.0, high = 1.0;   ///< Choice: 0 and count - 1
     std::function<double (const AppSettings&)> get;
     std::function<void (AppSettings&, double)> set;
+    bool momentary = false;   ///< 2.3: a button with press and release (Harmonie halten): a bound note's
+                              ///< note-off reaches it too (value 0), and the window handles it, not applyMidi
 };
 
 namespace params

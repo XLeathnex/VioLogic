@@ -73,6 +73,7 @@ void OutputStage::reset() noexcept
     harmDroneCount = 0;
     harmDroneChan = 0;
     harmDroneRoot = -1;
+    harmRefreeze = false;   // 2.3
     mpeNext = 1;
     chordNow = chord::Context();
     harmTargets = false;
@@ -436,8 +437,25 @@ void OutputStage::process (const MidiEvent* in, int numIn, float levelDb, const 
         beginHarmony (offset, out);
     }
 
+    // 2.3 R7f: step freezing. The frozen harmony is let go before this hop's harmony changes
+    // go out (and the second note's voices follow it), and the harmony as it is then is taken.
+    const bool refreeze = harmRefreeze && harmFreeze == Freeze::On && triadCount_ > 0;
+    if (refreeze)
+    {
+        harmRefreeze = false;
+        releaseHarmony (offset, out);
+    }
+
     updateHarmony (offset, out);
     updateSecond (offset, out);                         // R10
+
+    if (refreeze)
+    {
+        if (triadCount_ > 0)
+            captureHarmony (offset, out);
+        else
+            harmFreeze = Freeze::Armed;
+    }
 }
 
 void OutputStage::releaseAll (int offset, MidiEventList& out)
@@ -467,6 +485,7 @@ void OutputStage::releaseAll (int offset, MidiEventList& out)
             if (! (soloWasFrozen && droneChannel == drone.channel && harmDrone[i] == drone.note))
                 emitAlways (offset, 0x80, droneChannel, harmDrone[i], 0, out);
     harmDroneCount = 0;
+    harmRefreeze = false;   // 2.3
 
     soloFreeze = haveCfg && cfg.freezeSolo ? Freeze::Armed : Freeze::Off;
     harmFreeze = haveCfg && cfg.freezeHarmony ? Freeze::Armed : Freeze::Off;
@@ -690,9 +709,14 @@ void OutputStage::applyFreeze (const Settings& n, int offset, MidiEventList& out
         else
             harmFreeze = Freeze::Armed;
     }
+    else if (n.freezeHarmony && n.freezeHarmonyStep != cfg.freezeHarmonyStep && harmFreeze == Freeze::On)
+    {
+        harmRefreeze = true;                          // 2.3 R7f: at the end of this hop
+    }
 
     cfg.freezeSolo = n.freezeSolo;
     cfg.freezeHarmony = n.freezeHarmony;
+    cfg.freezeHarmonyStep = n.freezeHarmonyStep;
 }
 
 //==============================================================================
@@ -1260,12 +1284,14 @@ void OutputStage::captureHarmony (int offset, MidiEventList& out)
         harmDrone[i] = triadNotes[i];
 
     harmFreeze = Freeze::On;
+    ++harmTakes;   // 2.3
 }
 
 void OutputStage::releaseHarmony (int offset, MidiEventList& out)
 {
     const bool wasOn = harmFreeze == Freeze::On;
     harmFreeze = Freeze::Off;
+    harmRefreeze = false;   // 2.3
     if (! wasOn)
         return;
 

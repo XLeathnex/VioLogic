@@ -188,6 +188,12 @@ private:
     float frozenPitch = 60.0f;       // the played pitch when the harmony was frozen
     int   lastRoot = -1;             // the last root the harmony was built on
     int   liveHops = 0;              // hops the harmonizer has been sent live voices in a row
+    // 2.3: step freezing (Chord Freeze)
+    int   toneHops = 0;              // hops the tone played now has sounded (a new note or attack starts anew)
+    int   toneNote = -1;             // the tracker's note of that tone
+    unsigned toneAttack = 0;         // the tracker's attack count of that tone
+    unsigned frozenTakes = 0;        // OutputStage::freezeTakes() at the last frame
+    unsigned refreezes = 0;          // Harmonizer::Frame::refreeze
     MidiEventList hopEvents;      // what the tracker produced in one hop
     Settings lastSettings;
     bool wasEnabled = true;

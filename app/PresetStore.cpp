@@ -154,6 +154,7 @@ bool PresetStore::load (int slot, vm::Settings& into, juce::var* camera) const
     loaded.enabled = into.enabled;
     loaded.freezeSolo = into.freezeSolo;
     loaded.freezeHarmony = into.freezeHarmony;
+    loaded.freezeHarmonyStep = into.freezeHarmonyStep;   // 2.3: a preset is no step of the Chord Freeze
 
     fields::fromVar (settings, loaded);
     into = loaded;
