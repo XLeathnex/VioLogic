@@ -86,6 +86,12 @@ namespace
     constexpr float kSubharmonicHintClarity = 0.5f;
     // 2.3.1: ringing(): the level has to come back this far above In to end it
     constexpr float kRingReleaseDb    = 2.0f;
+    // ...and it begins only this far below the note's peak (which falls 3 dB/s): a ringing string
+    // falls faster than that, a soft stroke held under In does not, and ends when the peak catches up
+    constexpr float kRingFallDb       = 3.0f;
+    constexpr float kRingSteadyDb     = 1.0f;
+    // ...and holds only while the note's own fundamental is within this of the estimate above it
+    constexpr float kRingFundamentalDb = 30.0f;
     // Quantized mode: a start further than this from the centre of a semitone
     // is unclear. Bowed notes start flat, so the decision waits a moment and
     // then leans upwards.
@@ -289,7 +295,7 @@ void NoteTracker::reset() noexcept
     quantWaitHops = 0;
     riseArmed = false;
     jumpHolding = false;
-    ringingNow = false;
+    ringingNow = ringingOwn = false;
     gliding = false;
     resetSmoother (60.0f);
     fillHistory (60.0f);
@@ -689,7 +695,7 @@ void NoteTracker::startNote (float pitch, float levelDb, int offset, MidiEventLi
 
     active = true;
     inTransition = false;
-    ringingNow = false;   // 2.3.1: a new attack
+    ringingNow = ringingOwn = false;   // 2.3.1: a new attack
     anchorHops = 1000000;
     candCount = 0;
     noteAgeHops = 0;
@@ -817,14 +823,21 @@ void NoteTracker::processActive (const Input& in, int offset, MidiEventList& out
         quietHops = 0;
     }
 
-    // 2.3.1: ringing()
-    if (in.levelDb < cfg.gateDb)
+    // 2.3.1: ringing(): under In and falling faster than the peak, the note rings out. A soft
+    // stroke held there is still played. For the ringing hold its own period, and for an estimate
+    // above it its own fundamental, still has to be there: anything else is not this note ringing.
+    const float fall = notePeakDb - in.levelDb;
+    if (in.levelDb < cfg.gateDb && fall >= kRingFallDb)
         ringingNow = true;
-    else if (in.levelDb >= cfg.gateDb + kRingReleaseDb)
+    else if (in.levelDb >= cfg.gateDb + kRingReleaseDb || fall < kRingSteadyDb)
         ringingNow = false;
 
     // Far below its own level the note is only ringing out.
     const bool dying = in.levelDb < notePeakDb - kCollapseDb;
+    // (There a different pitch ended the note before 2.3.1, a fundamental fading far under its
+    // overtones is no sign of a new note: only its own period counts.)
+    ringingOwn = ringingNow && in.hintClarity >= kSubharmonicHintClarity
+              && (dying || in.hintFundamentalDb >= -kRingFundamentalDb);
 
     // 2.2 (D3): a new bow stroke out of a slow fall. The dip below is measured
     // against a maximum that falls 60 dB/s; a string ringing out, or a stroke
@@ -1044,10 +1057,13 @@ void NoteTracker::processActive (const Input& in, int offset, MidiEventList& out
 
     // 2.3.1: under In the note only rings out, and as the overtones outlast the fundamental the
     // estimate flips to one of them (or to a multiple of the period).
-    // Such a flip neither changes nor ends the note: it keeps its pitch (ringing hold) until the
-    // level is back above In (ringing()). Nor is it evidence for the new pitch: once the hold is
-    // lifted, the flip has to hold still or last like any new pitch.
-    if (ringingNow && ringingFlip (in.pitch - frozenPitch))
+    // Such a flip neither changes nor ends the note: it keeps its pitch (ringing hold) while the
+    // note's own period, and its own fundamental, are still there (a new note an octave up has no
+    // such fundamental, one a fifth up or an octave down no such period, a foreign sound neither),
+    // and until the level is back above In or levels off (ringing()). Nor is it evidence for the
+    // new pitch: once the hold is lifted, the flip has to hold still or last like any new pitch.
+    // A young note's octave correction (onsetFix) goes ahead.
+    if (ringingOwn && ! onsetFix && ringingFlip (in.pitch - frozenPitch))
     {
         transitionHops = 0;
         stableCount = 0;
@@ -1056,8 +1072,8 @@ void NoteTracker::processActive (const Input& in, int offset, MidiEventList& out
 
     // 2.3 (C3): "Ganz sicher" never takes a doubtful pitch at the forced timeout: the lock is lost,
     // the note ends, and what follows has to earn its own start. 2.3.1: not while the note rings
-    // under In (no doubt ends it there, Out does)
-    if (certain && ! ringingNow && ! (stableCount >= needed || timedOut) && transitionHops >= kForcedTimeouts * timeout)
+    // under In with its own period still there (no doubt ends it there, Out does)
+    if (certain && ! ringingOwn && ! (stableCount >= needed || timedOut) && transitionHops >= kForcedTimeouts * timeout)
     {
         endNote (offset, out);
         return;

@@ -79,6 +79,7 @@ public:
         float pitch   = 0.0f;     ///< fractional MIDI note, valid when voiced
         float clarity = 0.0f;
         float hintClarity = 0.0f; ///< periodicity still present at the sounding note's period
+        float hintFundamentalDb = 0.0f; ///< 2.3.1: PitchDetector::Result::hintFundamentalDb
         bool  octaveDoubt = false; ///< the detector suspects an overtone
         float levelDb = -120.0f;  ///< RMS level of the filtered input
         bool  bowCue = false;     ///< 2.1: the camera announces a change of bow now (Settings::bowAssist)
@@ -120,10 +121,12 @@ public:
         within a quarter semitone of that point. Same in all bend modes. */
     bool sliding() const noexcept        { return active && gliding; }
 
-    /** 2.3.1: true while the note only rings out: its level fell under In (Settings::gateDb) and
-        has not come back 2 dB above it since; a new attack ends it. No new note starts there, and
-        the tracker keeps the note against the estimate flipping to its overtones (ringing hold);
-        "Ganz sicher" keeps the harmonizer open (CertainGate). Out still ends the note. */
+    /** 2.3.1: true while the note only rings out: its level fell under In (Settings::gateDb),
+        falling faster than its peak (3 dB below it), and has neither come back 2 dB above In nor
+        levelled off since; a new attack ends it. "Ganz sicher" keeps the harmonizer open then
+        (CertainGate). While the note's own period (and, under an estimate above it, its own
+        fundamental) is still there, the tracker also keeps the note against the estimate flipping
+        to its overtones (ringing hold); anything else still changes or ends it. Out ends the note. */
     bool ringing() const noexcept        { return active && ringingNow; }
 
 private:
@@ -257,7 +260,8 @@ private:
     int   riseMinAge = 0;
     int   riseWindowHops = 30;       // 40 ms
     bool  jumpHolding = false;
-    bool  ringingNow = false;    // 2.3.1: ringing()
+    bool  ringingNow = false;    // 2.3.1: under In and falling
+    bool  ringingOwn = false;    // 2.3.1: ...with the note's own period still there
     bool  gliding = false;
     float glideAnchor = 60.0f;       // where the last attack or clean step put the pitch
     float glideCentre = 60.0f;       // vibrato-free pitch

@@ -1374,6 +1374,8 @@ const TestCase kTests[] = {
     { "audio 2.3.1: ringing hold against overtone flips", audio231RingingHold },
     { "audio 2.3.1: open string plucked with its fifth ringing", audio231OpenFifth },
     { "audio 2.3.1: fixed harmonies (FV) in the audio harmonizer", audio231FreeVoicing },
+    { "audio 2.3.1: pairs that share an open pair's common period", audio231OpenPairs },
+    { "audio 2.3.1: a soft legato change or a foreign sound under In", audio231RingingRelease },
 };
 
 } // namespace

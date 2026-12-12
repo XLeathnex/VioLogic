@@ -763,6 +763,7 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
     in.pitch = r.valid ? hzToNote (fs / (double) r.period, cfgA4) : 0.0f;
     in.clarity = r.clarity;
     in.hintClarity = r.hintClarity;
+    in.hintFundamentalDb = r.hintFundamentalDb;
     in.octaveDoubt = r.octaveDoubt;
     in.levelDb = levelDb;
     in.bowCue = bowCue;

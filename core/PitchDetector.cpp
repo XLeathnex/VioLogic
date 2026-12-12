@@ -54,6 +54,11 @@ namespace
     // least this clarity, where the other string pulls the correlation at its period
     // down: enough to hold a note, not to start one.
     constexpr float  kCommonClarity = 0.6f;
+    // 2.3.1: of the two strings under a common period the sounding note stays the one
+    // reported until the other one is this much stronger (3 dB; a new pluck is more)
+    constexpr double kCommonTiePower = 2.0;
+    // 2.3.1: an estimate a tritone or more above the hinted period (hintFundamentalDb)
+    constexpr float  kAboveHint = 1.4f;
 
     /** Power of x at the given frequency (cycles per sample), Goertzel. */
     inline double partialPower (const float* x, int n, double cyclesPerSample) noexcept
@@ -285,7 +290,7 @@ void PitchDetector::follow (const PitchDetector& other) noexcept
     updateNeed();
 }
 
-const PitchDetector::Candidate* PitchDetector::openStringCheck (const Candidate* chosen, const float* y, int n) noexcept
+const PitchDetector::Candidate* PitchDetector::openStringCheck (const Candidate* chosen, const float* y, int n, float hintPeriod) noexcept
 {
     const float tau = chosen->tau;
     const auto near = [tau] (float period) { return tau <= period * kOpenMatch && tau * kOpenMatch >= period; };
@@ -299,14 +304,12 @@ const PitchDetector::Candidate* PitchDetector::openStringCheck (const Candidate*
             if (openCommon[i])
                 common = tau;
         }
-        else if (openCommon[i] && near (2.0f * openPeriod[i]))
+        else if (openCommon[i] && near (2.0f * openPeriod[i]) && common <= 0.0f)
         {
-            atOpen = true;
-            if (common <= 0.0f)
-                common = 0.5f * tau;
+            common = 0.5f * tau;
         }
     }
-    if (! atOpen)
+    if (! atOpen && ! (common > 0.0f))
         return chosen;
 
     // two periods (or as many whole ones as there are) of the newest samples
@@ -319,6 +322,7 @@ const PitchDetector::Candidate* PitchDetector::openStringCheck (const Candidate*
 
     const Candidate* shorter = nullptr;
     double shorterPower = 0.0;
+    int shorterK = 0;
     for (const auto& c : candidates)
     {
         if (&c == chosen || c.value < kOpenMinValue)
@@ -329,12 +333,21 @@ const PitchDetector::Candidate* PitchDetector::openStringCheck (const Candidate*
                 && (shorter == nullptr || c.value > shorter->value))
             {
                 shorter = &c;
+                shorterK = k;
                 shorterPower = partialPower (x, length, (double) k / (double) tau);
             }
     }
     const double fundamental = partialPower (x, length, 1.0 / (double) tau);
     if (shorter != nullptr && fundamental * kOpenWeakPower < shorterPower)
-        return shorter;
+    {
+        if (atOpen)
+            return shorter;
+        // 2.3.1: at twice a common period (A2 under open A4 and E5) a third of it is a note a
+        // fourth below the lower string (E4 while A4 rings). Its own peak is pulled aside by the
+        // ringing string; the period they repeat at gives it exactly.
+        commonPart = { tau / (float) shorterK, shorter->value };
+        return &commonPart;
+    }
 
     // 2.3.1: two neighbouring strings a fifth apart ringing together (G3 plucked while D4 still
     // rings): the correlation repeats perfectly only at their common period, and its peak near a
@@ -346,19 +359,30 @@ const PitchDetector::Candidate* PitchDetector::openStringCheck (const Candidate*
     // it nor the common period itself has a fundamental.
     if (! (common > 0.0f))
         return chosen;
-    int bestK = 0;
-    double bestPower = 0.0;
-    for (int k = 2; k <= 3; ++k)
-    {
-        const double power = partialPower (x, length, (double) k / (double) common);
-        if (power > bestPower)
-        {
-            bestPower = power;
-            bestK = k;
-        }
-    }
+    const double power[2] = { partialPower (x, length, 2.0 / (double) common),
+                              partialPower (x, length, 3.0 / (double) common) };
+    const double bestPower = std::max (power[0], power[1]);
+    int bestK = power[1] > power[0] ? 3 : 2;
+    // The note already sounding stays the one reported while the other string is not clearly
+    // stronger, in a transition too: a double stop on two open strings does not swap with the
+    // balance of the bow.
+    if (hintPeriod > 0.0f)
+        for (int k = 2; k <= 3; ++k)
+            if (k != bestK && std::abs (common / (float) k - hintPeriod) <= hintPeriod * (kOpenMatch - 1.0f)
+                && power[k - 2] * kCommonTiePower >= bestPower)
+                bestK = k;
+    // A note a fourth above the upper string (G4 while D4 rings) repeats at the same common
+    // period. Then the lower string's fundamental is missing while its octave is there.
+    if (bestK == 3 && power[0] * kOpenWeakPower < bestPower
+        && partialPower (x, length, 4.0 / (double) common) * kOpenWeakPower >= bestPower)
+        return chosen;
     const double commonFundamental = common < tau ? partialPower (x, length, 1.0 / (double) common) : fundamental;
-    if (bestK == 0 || ! (std::max (fundamental, commonFundamental) * kOpenWeakPower < bestPower))
+    if (! (std::max (fundamental, commonFundamental) * kOpenWeakPower < bestPower))
+        return chosen;
+    // At twice the common period the pair has partials only at its even multiples. An odd one
+    // is a note a fourth below the lower string (E4 while A4 rings repeats at A2 as well).
+    if (common < tau
+        && ! (std::max (partialPower (x, length, 3.0 / (double) tau), partialPower (x, length, 5.0 / (double) tau)) * kOpenWeakPower < bestPower))
         return chosen;
     // Two strings a fifth apart have partials only at multiples of two and three of the common
     // frequency. A fifth or seventh partial means a real low note, or another pair sharing that
@@ -693,7 +717,7 @@ PitchDetector::Result PitchDetector::analyse (float hintPeriod, bool preferHint)
     // neighbouring strings. Is the chosen one such a period with almost no
     // fundamental of its own? Then a half or a third of it is the played note.
     if (openCount > 0)
-        chosen = openStringCheck (chosen, y, n);
+        chosen = openStringCheck (chosen, y, n, hintPeriod);
 
     // Does a period two or three times as long fit clearly better? Then the
     // chosen one may be an overtone (a bowed string can start with a squeak).
@@ -709,8 +733,26 @@ PitchDetector::Result PitchDetector::analyse (float hintPeriod, bool preferHint)
             result.octaveDoubt = true;
     }
 
+    // 2.3.1: is the sounding note's own fundamental still there under an estimate above it?
+    // An overtone taking over as a string rings out leaves it, a new note does not.
+    if (hintPeriod > 0.0f && chosen->tau * kAboveHint < hintPeriod)
+    {
+        int length = (int) std::lround (2.0f * hintPeriod);
+        if (length > n)
+            length = (int) std::lround (std::floor ((float) n / hintPeriod) * hintPeriod);
+        if (length >= 16)
+        {
+            const float* x = y + (n - length);
+            const double own = partialPower (x, length, 1.0 / (double) hintPeriod);
+            const double estimate = partialPower (x, length, 1.0 / (double) chosen->tau);
+            result.hintFundamentalDb = (float) (10.0 * std::log10 ((own + 1.0e-20) / (estimate + 1.0e-20)));
+        }
+    }
+
     result.valid = true;
-    result.period = refine (chosen->tau, chosen->value);
+    // 2.3.1: the note under a common period is exact already: sharpening it against its own
+    // multiples would let the other string pull it aside
+    result.period = chosen == &commonPart ? chosen->tau : refine (chosen->tau, chosen->value);
     result.clarity = std::min (1.0f, std::max (0.0f, chosen->value));
     return result;
 }

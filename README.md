@@ -22,7 +22,7 @@ Tonabnehmer ausgelegt (B♭1 bis A7).
 
 - **„Ganz sicher“ beim Ausklingen:** Klingt ein Ton unter der In-Schwelle aus, bleibt die Harmonie
   stehen, bis Out erreicht ist, statt zu flattern; Sprünge der Erkennung auf Obertöne beenden oder
-  verändern den Ton dort nicht mehr.
+  verändern den Ton dort nicht mehr, solange er selbst noch klingt.
 - **Gezupfte leere Saiten:** Klingt die Nachbarsaite im Quintabstand noch, springt die Erkennung
   nicht mehr ein oder zwei Oktaven zu tief (G3 mit klingender D4 wurde G2, D4 mit A4 wurde D2).
 
@@ -491,10 +491,13 @@ Solange das Fenster offen ist, sind Presets und Profile gesperrt; die Statuszeil
 - **Einschwingen**: Ein gestrichener Ton beginnt oft zu tief. Solange der Bogenansatz noch
   anschwillt, wird die Note nachgezogen statt neu angeschlagen.
 - **Ausklingen**: Obertöne oder leere Saiten, die nach dem Ton weiterklingen, lösen keine
-  neue Note aus. Unter der In-Schwelle behält der Ton seine Tonhöhe, auch wenn die Erkennung auf
-  einen Oberton (Quinte, Oktave) oder die Oktave darunter springt; erst die Out-Schwelle beendet ihn.
+  neue Note aus. Klingt der Ton unter der In-Schwelle aus, behält er seine Tonhöhe, auch wenn die
+  Erkennung auf einen Oberton (Quinte, Oktave) oder die Oktave darunter springt, solange er selbst
+  noch zu hören ist; erst die Out-Schwelle beendet ihn. Ein leise gebundener Tonwechsel dort und
+  ein fremder Klang werden behandelt wie bisher.
 - **Zwei leere Saiten im Quintabstand** (eine gezupft, die andere klingt noch nach): Erkannt wird
-  der Ton, der wirklich klingt, nicht die Oktave unter der tieferen Saite.
+  der Ton, der wirklich klingt, nicht die Oktave unter der tieferen Saite. Sind beide etwa gleich
+  laut, bleibt der Ton, der schon klingt.
 
 ## Updates und frühere Versionen
 

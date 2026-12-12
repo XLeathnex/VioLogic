@@ -28,6 +28,9 @@ public:
         float period  = 0.0f; ///< samples, fractional
         float clarity = 0.0f; ///< normalised correlation at the chosen period, 0..1
         float hintClarity = 0.0f; ///< how periodic the signal still is at the hinted period
+        /** 2.3.1: for an estimate a tritone or more above the hinted period: power at the hinted
+            period's own fundamental against that at the estimate's, dB (0 when not measured) */
+        float hintFundamentalDb = 0.0f;
         bool  octaveDoubt = false; ///< a period two or three times as long fits clearly better
     };
 
@@ -78,7 +81,7 @@ private:
     const float* blockRow (long long index, int from, const float* y, int n) noexcept;
 
     int  windowFor (int tau) const noexcept;
-    const Candidate* openStringCheck (const Candidate* chosen, const float* y, int n) noexcept;
+    const Candidate* openStringCheck (const Candidate* chosen, const float* y, int n, float hintPeriod) noexcept;
     float refine (float tau, float value) const noexcept;
     void updateNeed() noexcept;
 
