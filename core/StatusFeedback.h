@@ -93,6 +93,7 @@ namespace vm::feedback
     public:
         static constexpr double kWindowMs = 150.0;
         static constexpr double kButtonWindowMs = 60.0;   ///< 2.3: for a button (Param::momentary), see isEcho
+        static constexpr double kPressLoopMs = 20.0;      ///< 2.3: an echo older than its button's press, see isEcho
 
         void sent (const Message&, double nowMs) noexcept;
 
@@ -100,8 +101,10 @@ namespace vm::feedback
             shorter `windowMs` for a button's messages: a loop through a host comes back within
             one of its buffers (a few to some 40 ms), a player's next press or release on it can come
             within the long window. Both times as the message was sent and as it arrived.
-            2.3: entries sent before `sentAfterMs` are not considered (kept for other messages): the
-            release of a button held down is never the echo of a status sent before its press. */
+            2.3: entries sent before `sentAfterMs` (the press of a button held down, for its release)
+            count only within kPressLoopMs: a loop may bring a status sent just before the press back
+            just after it, but no player presses and releases that quickly; an older one is a status
+            a controller without echo never used up, and the release is the player's. */
         bool isEcho (const Message& m, double nowMs, double windowMs = kWindowMs, double sentAfterMs = -1.0e300) noexcept;
 
         void clear() noexcept;

@@ -279,6 +279,9 @@ inline void feedbackEchoGuard()
         check (! g.isEcho (off, 6050.0, fb::EchoGuard::kButtonWindowMs, 6030.0), "a quick tap's release is the player's");
         g.sent (off, 7000.0);
         check (g.isEcho (off, 7004.0, fb::EchoGuard::kButtonWindowMs, 6990.0), "a status sent while it is held still echoes");
+        g.sent (off, 8000.0);
+        check (g.isEcho (off, 8005.0, fb::EchoGuard::kButtonWindowMs, 8002.0),
+               "a loop's echo of a status sent just before the press is still one");
     }
 
     // a full dump of many states, all coming back

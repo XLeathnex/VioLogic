@@ -150,7 +150,7 @@ bool EchoGuard::isEcho (const Message& m, double nowMs, double windowMs, double 
         // handled after it) is not its echo, and the entry stays for the echo still on its way
         if (age < 0.0)
             continue;
-        if (age > windowMs || e.time < sentAfterMs)
+        if (age > windowMs || (e.time < sentAfterMs && age > kPressLoopMs))
             continue;   // 2.3: too old for this message, still in time for another
 
         if (e.m == m)
