@@ -39,7 +39,8 @@ namespace
     }
 }
 
-SettingsPanel::SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateManager& updateManager, MidiRemote& remote, int firstPage)
+SettingsPanel::SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateManager& updateManager, MidiRemote& remote, int firstPage,
+                              DiagnosisRecorder* diagnosis)
     : updates (updateManager),
       // No outputs here (2.1): the harmony output is chosen in the harmonizer window. With
       // separate input and output devices, JUCE then shows no output box and keeps the output
@@ -47,14 +48,14 @@ SettingsPanel::SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateMan
       selector (deviceManager, 1, 1, 0, 0, false, false, false, false),
       mapping (remote)
 {
-    static const char* names[] = { "Audio", "MIDI-Steuerung", "Version" };
-    for (int i = 0; i < 3; ++i)
+    static const char* names[] = { "Audio", "MIDI-Steuerung", "Version", "Diagnose" };
+    for (int i = 0; i < kPages; ++i)
     {
         auto& b = pageButtons[i];
         b.setButtonText (names[i]);
         b.setClickingTogglesState (true);
         b.setRadioGroupId (1);
-        b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0) | (i < 2 ? juce::Button::ConnectedOnRight : 0));
+        b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0) | (i < kPages - 1 ? juce::Button::ConnectedOnRight : 0));
         b.onClick = [this, i] { if (pageButtons[i].getToggleState()) showPage (i); };
         pageRow.add (b);
     }
@@ -62,6 +63,16 @@ SettingsPanel::SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateMan
                                      "Harmoniestimmen w\xc3\xa4hlst du im Fenster \xe2\x80\x9e" "Audio-Harmonizer\xe2\x80\x9c."));
     pageButtons[1].setTooltip (text ("MIDI-Eingang f\xc3\xbcr Fu\xc3\x9f" "pedal oder Controller: Regler zuweisen, Presets per Program Change."));
     pageButtons[2].setTooltip (text ("Updates und fr\xc3\xbchere Versionen."));
+    pageButtons[3].setTooltip (text ("Diagnose-Aufnahme: die letzten 10 Minuten (Audio und Erkennung) zum Weitergeben speichern."));   // 2.3
+    if (diagnosis != nullptr)   // 2.3
+    {
+        diagnosisPage = std::make_unique<DiagnosisPage> (*diagnosis);
+        addChildComponent (*diagnosisPage);
+    }
+    else
+    {
+        pageButtons[3].setVisible (false);
+    }
     addAndMakeVisible (pageRow);
 
     addChildComponent (selector);
@@ -124,8 +135,9 @@ SettingsPanel::SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateMan
     updates.addChangeListener (this);
     rebuildList();
     setSize (kWidth, kHeight);
-    pageButtons[juce::jlimit (0, 2, firstPage)].setToggleState (true, juce::dontSendNotification);
-    showPage (juce::jlimit (0, 2, firstPage));
+    const int lastPage = diagnosisPage != nullptr ? kPages - 1 : 2;   // 2.3
+    pageButtons[juce::jlimit (0, lastPage, firstPage)].setToggleState (true, juce::dontSendNotification);
+    showPage (juce::jlimit (0, lastPage, firstPage));
     startTimerHz (5); // download progress
 
     if (! updates.hasChecked() && ! updates.isBusy())
@@ -149,6 +161,8 @@ void SettingsPanel::showPage (int index)
     selector.setVisible (page == 0);
     outputHint.setVisible (page == 0);
     mapping.setVisible (page == 1);
+    if (diagnosisPage != nullptr)   // 2.3
+        diagnosisPage->setVisible (page == 3);
     for (juce::Component* c : { (juce::Component*) &runningLabel, (juce::Component*) &versionBox, (juce::Component*) &useButton,
                                 (juce::Component*) &notes, (juce::Component*) &checkButton, (juce::Component*) &statusLabel })
         c->setVisible (page == 2);
@@ -295,8 +309,11 @@ void SettingsPanel::paint (juce::Graphics& g)
 void SettingsPanel::resized()
 {
     auto area = getLocalBounds();
-    pageRow.setBounds (area.removeFromTop (kMargin + kPageBarHeight).withTrimmedTop (kMargin).withSizeKeepingCentre (330, kPageBarHeight));
+    pageRow.setBounds (area.removeFromTop (kMargin + kPageBarHeight).withTrimmedTop (kMargin)
+                           .withSizeKeepingCentre (diagnosisPage != nullptr ? 420 : 330, kPageBarHeight));   // 2.3: four pages
     area.removeFromTop (kMargin);
+    if (diagnosisPage != nullptr)   // 2.3
+        diagnosisPage->setBounds (area);
 
     selector.setBounds (area.withTrimmedTop (8));   // it takes the height of its rows itself
     placeOutputHint();

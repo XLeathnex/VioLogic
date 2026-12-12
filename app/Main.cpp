@@ -303,8 +303,9 @@ public:
         MainComponent::Options options;
         options.openAudio = ! arguments.contains ("--no-audio");
         options.demo = arguments.contains ("--demo");
-        options.showSettingsAtStart = arguments.contains ("--show-settings") || arguments.contains ("--show-mapping");
-        options.settingsPage = arguments.contains ("--show-mapping") ? 1 : 0;
+        options.showSettingsAtStart = arguments.contains ("--show-settings") || arguments.contains ("--show-mapping")
+                                      || arguments.contains ("--show-diagnosis");   // 2.3
+        options.settingsPage = arguments.contains ("--show-mapping") ? 1 : (arguments.contains ("--show-diagnosis") ? 3 : 0);
         options.showVoicingAtStart = arguments.contains ("--show-voicing");
         // (2.1) "--show-calibration", "-step", "-result": the wizard's intro, a step, a canned result
         options.showPanelAtStart = arguments.contains ("--show-tracking") ? 1

@@ -1,8 +1,9 @@
-// The settings window, three pages: audio input, remote control by MIDI, versions.
+// The settings window, four pages: audio input, remote control by MIDI, versions, (2.3) diagnosis.
 #pragma once
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
+#include "DiagnosisPage.h"   // 2.3
 #include "MappingPanel.h"
 #include "MidiRemote.h"
 #include "UpdateManager.h"
@@ -13,7 +14,8 @@ class SettingsPanel final : public juce::Component,
                             private juce::Timer
 {
 public:
-    SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateManager& updateManager, MidiRemote& remote, int page = 0);
+    SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateManager& updateManager, MidiRemote& remote, int page = 0,
+                   DiagnosisRecorder* diagnosis = nullptr);   // 2.3: the "Diagnose" page (null: none)
     ~SettingsPanel() override;
 
     void paint (juce::Graphics&) override;
@@ -32,13 +34,15 @@ private:
     void childBoundsChanged (juce::Component*) override;
 
     UpdateManager& updates;
-    juce::TextButton pageButtons[3];
+    static constexpr int kPages = 4;   // 2.3: + Diagnose
+    juce::TextButton pageButtons[kPages];
     ButtonRow pageRow;
     int page = 0;
 
     juce::AudioDeviceSelectorComponent selector;
     juce::Label outputHint;   ///< the harmony output is chosen in the harmonizer window (2.1)
     MappingPanel mapping;
+    std::unique_ptr<DiagnosisPage> diagnosisPage;   // 2.3
 
     juce::Label runningLabel, statusLabel;
     juce::ComboBox versionBox;

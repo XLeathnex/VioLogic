@@ -26,6 +26,13 @@ AudioHost::AudioHost()
         note.store (-1);
     for (auto& voice : mAudioVoice)   // 2.2
         voice.store (0.0f);
+
+    // 2.3: switching the diagnosis recording on gives the settings in force a version
+    diag.onVersion = [this] (uint32_t version)
+    {
+        const juce::SpinLock::ScopedLockType lock (settingsLock);
+        sharedVersion = version;
+    };
 }
 
 AudioHost::~AudioHost() = default;
@@ -40,13 +47,17 @@ bool AudioHost::openMidiPort (const juce::String& name)
     if (midiOut != nullptr)
         midiOut->sendMessageNow (juce::MidiMessage::pitchWheel (1, 8192));
 
+    if (midiOut != nullptr)
+        diag.setMidiPortName (name);   // 2.3
     return midiOut != nullptr;
 }
 
 void AudioHost::setSettings (const vm::Settings& s) noexcept
 {
+    const uint32_t version = diag.noteSettings (s);   // 2.3: outside the lock (it compares text)
     const juce::SpinLock::ScopedLockType lock (settingsLock);
     sharedSettings = s;
+    sharedVersion = version;   // 2.3
 }
 
 AudioHost::Meters AudioHost::takeMeters() noexcept
@@ -164,6 +175,9 @@ void AudioHost::send (const vm::MidiEventList& list) noexcept
     if (list.empty())
         return;
 
+    if (diagWriter != nullptr)   // 2.3: the diagnosis recording, at the samples the engine gave them
+        diagWriter->sent (list.data(), list.size());
+
     if (midiOut != nullptr)
         for (const vm::MidiEvent& e : list)
             midiOut->sendMessageNow (e.size == 2 ? juce::MidiMessage ((int) e.bytes[0], (int) e.bytes[1])
@@ -204,9 +218,24 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
     {
         const juce::SpinLock::ScopedTryLockType lock (settingsLock);
         if (lock.isLocked())
+        {
             audioSettings = sharedSettings;
+            audioVersion = sharedVersion;   // 2.3
+        }
     }
     const vm::Settings& settings = audioSettings;
+
+    // 2.3: the diagnosis recording (null while it is off): every chunk's input and output, every
+    // hop's meter (the engine's tap) and every MIDI message sent (send()), on one sample count
+    diagWriter = diag.enter();
+    engine.setHopTap (diagWriter);
+    const int64_t diagStart = diagWriter != nullptr ? diagWriter->recorded() : 0;
+    if (diagWriter != nullptr)
+    {
+        diagWriter->setSettingsVersion (audioVersion);
+        if (const int started = diag.takeStart(); started >= 0)
+            diagWriter->mark (vm::diag::Event::deviceStart, (uint32_t) started);
+    }
 
     // 2.1, the chord keyboard: flags first, then what came in since the last block, applied now.
     // A dropped message (the queue was full: no blocks came for a long time) releases every key,
@@ -277,6 +306,9 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
             peak = std::max (peak, std::max (std::abs (range.getStart()), std::abs (range.getEnd())));
         }
 
+        if (diagWriter != nullptr)   // 2.3
+            diagWriter->beginChunk (block, n);
+
         events.clear();
         const double engineStart = juce::Time::getMillisecondCounterHiRes();   // 2.2
         if (sound)
@@ -301,6 +333,8 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
         }
         engineSec += (juce::Time::getMillisecondCounterHiRes() - engineStart) * 0.001;   // 2.2
         send (events);
+        if (diagWriter != nullptr)   // 2.3: what the harmonizer played (silence while it is off)
+            diagWriter->endChunk (sound ? outLeft.data() : nullptr, sound ? outRight.data() : nullptr);
         levelRange.note (engine.meter().levelDb);
     }
 
@@ -389,7 +423,11 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
         const double spent = juce::Time::getMillisecondCounterHiRes() * 0.001 - callbackSec;
         const bool late = lastCallbackStart >= 0.0 && callbackSec - lastCallbackStart > 1.9 * budget + 0.0015;
         if ((spent > budget || late) && audioTotal > 0.5)
+        {
             mDropouts.fetch_add (1);
+            if (diagWriter != nullptr)   // 2.3: on the timecode, at this callback's first sample
+                diagWriter->mark (vm::diag::Event::dropout, late ? 1u : 2u, diagStart);
+        }
         lastCallbackStart = callbackSec;
 
         callbackTotal += spent;
@@ -403,6 +441,11 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
         if (load > mLoadPeak.load())
             mLoadPeak.store (load);
     }
+
+    // 2.3: the recorder may be freed once the callback has left it
+    engine.setHopTap (nullptr);
+    diagWriter = nullptr;
+    diag.leave();
 }
 
 //==============================================================================
@@ -469,6 +512,23 @@ void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* device)
 
     mSampleRate.store (sampleRate);
     mBlockSize.store (device != nullptr ? device->getCurrentBufferSizeSamples() : 0);
+
+    // 2.3: the diagnosis recording goes on at the same rate (the start is marked), else starts anew
+    {
+        juce::String inputName;
+        if (device != nullptr)
+        {
+            const auto names = device->getInputChannelNames();
+            const auto active = device->getActiveInputChannels();
+            for (int ch = 0; ch < names.size() && inputName.isEmpty(); ++ch)
+                if (active[ch])
+                    inputName = names[ch];
+        }
+        diag.deviceStarting (sampleRate, engine.hopSize() * engine.decimation(),
+                             device != nullptr ? device->getCurrentBufferSizeSamples() : 0,
+                             device != nullptr ? device->getName() + (inputName.isNotEmpty() ? " / " + inputName : juce::String()) : juce::String(),
+                             device != nullptr ? device->getName() : juce::String());
+    }
 
     // 2.2: the load counts from here (engine.prepare() started the harmonizer's time at 0)
     lastCallbackStart = -1.0;
