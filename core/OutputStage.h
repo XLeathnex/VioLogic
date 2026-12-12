@@ -299,6 +299,8 @@ public:
     int  harmonyRoot() const noexcept { return harmActive && harmFreeze != Freeze::On ? harmRoot : -1; }
     /** The harmony track is frozen and has notes. */
     bool harmonyFrozen() const noexcept { return harmFreeze == Freeze::On && harmDroneCount > 0; }
+    /** 2.3: the tracker plays a note the key filter does not let through (R1b): the timeline's "Tonart". */
+    bool noteFiltered() const noexcept  { return blocked && srcActive; }
     /** The semitone the frozen harmony was built on, or -1 if the harmony is not frozen. */
     int  frozenHarmonyRoot() const noexcept { return harmonyFrozen() ? harmDroneRoot : -1; }
     /** The frozen solo note or -1. */

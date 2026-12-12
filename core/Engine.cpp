@@ -345,6 +345,8 @@ void Engine::fillOutputMeter (const Settings& s) noexcept
         return;
     if (currentMeter.jumpBlocked)
         currentMeter.silentWhy = Silent::jumpGuard;
+    else if (stage.noteFiltered())   // 2.3: "Nur Töne der Tonart" / pentatonic filter holds the note back
+        currentMeter.silentWhy = Silent::keyFilter;
     else if (certainGating)   // 2.3
         currentMeter.silentWhy = Silent::uncertain;
     else if (! currentMeter.voiced)

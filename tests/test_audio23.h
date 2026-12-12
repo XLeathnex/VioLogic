@@ -230,4 +230,46 @@ inline void audio23Certain()
     check (vm::settingsfile::fromText ("response=3\n", t) && t.response == vm::Response::Certain, "response=3 is Ganz sicher");
 }
 
+// 2.3 (integration): the timeline's red band names the key filter. A note outside C major with
+// "Nur Töne der Tonart" on and "Ton halten" off sounds nowhere: Silent::keyFilter while it is bowed;
+// the same note with the filter off is sent (no reason), and an in-key note is sent too.
+inline void timelineKeyFilterReason()
+{
+    const double fs = 48000.0;
+    Synth synth (fs, 41);
+    Timbre timbre;
+    int filtered[3] = {}, notesOn[3] = {};
+    for (int run = 0; run < 3; ++run)
+    {
+        const double note = run == 2 ? 67.0 : 66.0;   // F#4 (not in C major) / G4
+        Signal sig = synth.render ({ rest (0.2), tone (note, 0.8, -20, 0.03), rest (0.2) }, timbre);
+        vm::Settings s = int22Settings();
+        s.audioHarmony = false;
+        s.keyFilter = run != 1;
+        s.keyRoot = 0;
+        s.scaleMode = 0;
+        s.pentaSustain = false;
+        vm::Engine e;
+        e.prepare (fs);
+        std::vector<float> left (sig.samples.size()), right (sig.samples.size());
+        vm::MidiEventList ev;
+        ev.reserve (1 << 14);
+        const int block = e.hopSize();
+        for (size_t pos = 0; pos + (size_t) block <= sig.samples.size(); pos += (size_t) block)
+        {
+            ev.clear();
+            e.process (sig.samples.data() + pos, block, s, ev, left.data() + pos, right.data() + pos);
+            for (const vm::MidiEvent& m : ev)
+                if ((m.bytes[0] & 0xF0) == 0x90 && m.bytes[2] > 0 && (m.bytes[0] & 0x0F) == s.midiChannel - 1)
+                    ++notesOn[run];
+            filtered[run] += e.meter().silentWhy == vm::Silent::keyFilter ? 1 : 0;
+        }
+    }
+    info ("F#4 filtered: %d note-ons, %d hops \"Tonart\"; unfiltered: %d / %d; G4: %d / %d",
+          notesOn[0], filtered[0], notesOn[1], filtered[1], notesOn[2], filtered[2]);
+    check (notesOn[0] == 0 && filtered[0] > 100, "a filtered note: nothing sent, the reason is the key filter (%d hops)", filtered[0]);
+    check (notesOn[1] >= 1 && filtered[1] == 0, "filter off: sent, no reason");
+    check (notesOn[2] >= 1 && filtered[2] == 0, "a note of the key: sent, no reason");
+}
+
 } // namespace
