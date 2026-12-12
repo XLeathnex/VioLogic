@@ -229,6 +229,51 @@ inline void harmonizerStepFreeze()
     }
 }
 
+// review 2.3: a second step during the lead-in of the first, on a new tone: the lead-in starts again
+// on that tone, so the loop is never taken from a tone the harmonizer has barely heard.
+inline void harmonizerStepInLeadIn()
+{
+    const double fs = 48000.0;
+    Synth synth (fs, 29);
+    // C4 0.3 .. 1.8 s, E4 1.8 .. 1.95 s, G4 1.95 .. 3.4 s legato (the tracker holds a note throughout), then silence
+    const Signal sig = synth.render ({ rest (0.3), tone (60.0, 1.5), tone (64.0, 0.15, -20.0, 0.0), tone (67.0, 1.45, -20.0, 0.0),
+                                       rest (1.2) },
+                                     Timbre());
+    vm::Settings s = int22Settings();
+    s.voicing = 10;
+    s.voicingVoices = vm::scale::presetMask (10);
+    struct Look { double t; bool frozen; int midi; };
+    std::vector<Look> looks;
+    const double kStep1 = 1.86, kStep2 = 1.99;
+    std::vector<float> out;
+    vm::Engine engine;
+    int22Run (sig, s, [&] (vm::Engine& e, double t, vm::Settings& cur) {
+        cur.freezeHarmony = t >= 0.9;
+        cur.freezeHarmonyStep = (t >= kStep1 ? 1u : 0u) + (t >= kStep2 ? 1u : 0u);
+        if (t > 0.0)
+            looks.push_back ({ t, e.harmonizerFrame().frozen, e.meter().triadCount > 0 ? e.meter().triad[0] : -1 });
+    }, &out, &engine);
+
+    double firstFrozen = -1.0;
+    int midiAfter = -1;
+    for (const Look& l : looks)
+    {
+        if (l.t >= kStep2 + 0.01 && l.frozen && firstFrozen < 0.0)
+            firstFrozen = l.t;
+        if (l.t >= kStep2 + 0.02 && midiAfter < 0)
+            midiAfter = l.midi;
+    }
+    const double g5 = noteToHz (79.0), e5 = noteToHz (76.0);
+    const long long tailA = (long long) (3.7 * fs), tailB = (long long) (4.4 * fs);
+    const double tailG = hzAmplitude (out, tailA, tailB, fs, g5), tailE = hzAmplitude (out, tailA, tailB, fs, e5);
+    info ("second step in the lead-in: MIDI %d, frozen again at %.3f s, tail G5 %.4f, E5 %.4f", midiAfter, firstFrozen,
+          tailG, tailE);
+    check (midiAfter == 79, "MIDI takes G's chord at the second step (%d)", midiAfter);
+    check (firstFrozen >= 1.95 + 0.9 * vm::Engine::kFreezeLeadInSec,
+           "the loop is taken before G4 has sounded a lead-in (frozen at %.3f s)", firstFrozen);
+    check (tailG > 4.0 * tailE, "the loop is G5 (G5 %.4f, E5 %.4f)", tailG, tailE);
+}
+
 // Double-string mode: the octave shifter takes its loop anew at a step.
 inline void octaveStepFreeze()
 {

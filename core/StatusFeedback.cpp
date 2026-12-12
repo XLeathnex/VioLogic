@@ -133,7 +133,7 @@ void EchoGuard::sent (const Message& m, double nowMs) noexcept
     head = (head + 1) % kSize;
 }
 
-bool EchoGuard::isEcho (const Message& m, double nowMs) noexcept
+bool EchoGuard::isEcho (const Message& m, double nowMs, double windowMs) noexcept
 {
     for (auto& e : ring)
     {
@@ -146,6 +146,8 @@ bool EchoGuard::isEcho (const Message& m, double nowMs) noexcept
             e.live = false;
             continue;
         }
+        if (age > windowMs)
+            continue;   // 2.3: too old for this message, still in time for another
 
         if (e.m == m)
         {

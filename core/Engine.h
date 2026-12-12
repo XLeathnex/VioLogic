@@ -209,6 +209,7 @@ private:
     unsigned toneAttack = 0;         // the tracker's attack count of that tone
     unsigned frozenTakes = 0;        // OutputStage::freezeTakes() at the last frame
     bool takePending = false;        // 2.3: a take of the stage not yet looped (waits while the tracker holds a leap)
+    bool stageWasFrozen = false;     // 2.3: OutputStage::harmonyFrozen() at the last frame
     unsigned refreezes = 0;          // Harmonizer::Frame::refreeze
     MidiEventList hopEvents;      // what the tracker produced in one hop
     Settings lastSettings;

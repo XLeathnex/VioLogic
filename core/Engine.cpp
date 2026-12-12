@@ -98,6 +98,7 @@ void Engine::prepare (double sampleRate)
     liveHops = 0;
     toneHops = 0;   // 2.3
     takePending = false;
+    stageWasFrozen = false;
     toneNote = -1;
     // 2.2 beta: allocated here, run only in double-string mode
     doubles.prepare (fs);
@@ -218,6 +219,7 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
         frameFrozen = false;   // 2.3: a freeze goes through the lead-in again (tone to loop)
         liveHops = 0;
         takePending = false;
+        stageWasFrozen = false;
         harmonizerOn = audio;
         audioAnchorReset();   // 2.2
     }
@@ -236,6 +238,7 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
             frameFrozen = false;   // 2.3
             liveHops = 0;
             takePending = false;
+            stageWasFrozen = false;
             audioAnchorReset();
         }
         frame = Harmonizer::Frame();
@@ -502,9 +505,15 @@ void Engine::updateHarmonizerFrame (const Settings& s) noexcept
     toneNote = noteNow;
     toneAttack = frame.attack;
     const unsigned takes = stage.freezeTakes();
-    if (takes != frozenTakes && frameFrozen)
-        takePending = true;   // 2.3: a step take while frozen, taken once the tracker is past a leap (below)
+    // 2.3: a step take (not the take that starts a freeze): while the loop plays, taken once the
+    // tracker is past a leap (below); during a lead-in, the lead-in starts again on the tone now
+    const bool stepTake = takes != frozenTakes && stageWasFrozen;
+    if (stepTake && frameFrozen)
+        takePending = true;
+    else if (stepTake && stage.harmonyFrozen() && liveHops > 0)
+        liveHops = std::min (liveHops, toneHops);
     frozenTakes = takes;
+    stageWasFrozen = stage.harmonyFrozen();
     frame.refreeze = refreezes;
 
     if (! s.enabled)

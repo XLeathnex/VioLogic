@@ -316,6 +316,22 @@ inline void audio23CertainReview()
                 check (db (muted, before) < -40.0, "the octave voice is not muted within 8 ms (%.1f dB)", db (muted, before));
             check (std::abs (db (back, before)) < 1.0, "%s: not back after the mute (%.1f dB)", root ? "root" : "octave", db (back, before));
         }
+
+        // A muted note that ends: the gate closes, the mute lifts with it - the release must not bring
+        // the octave voice back for its tail.
+        vm::OctaveShifter o;
+        o.prepare (fs);
+        std::fill (left.begin(), left.end(), 0.0f);
+        for (size_t pos = 0; pos + 64 <= in.size(); pos += 64)
+        {
+            o.setState (4u, false, pos < (size_t) (0.55 * fs), 57.0f);
+            o.setMuted (pos >= (size_t) (0.5 * fs) && pos < (size_t) (0.56 * fs));
+            o.process (in.data() + pos, left.data() + pos, right.data() + pos, 64, os);
+        }
+        const double before = hzRms (left, (long long) (0.4 * fs), (long long) (0.49 * fs));
+        const double tail = hzRms (left, (long long) (0.56 * fs), (long long) (0.9 * fs));
+        info ("OctaveShifter: release after a muted end %.1f dB", db (tail, before));
+        check (db (tail, before) < -40.0, "the octave voice comes back in the release of a muted note (%.1f dB)", db (tail, before));
     }
 
     // The harmonizer: muted, then frozen while still muted (a frozen frame is never muted).

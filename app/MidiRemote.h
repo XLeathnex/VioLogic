@@ -117,6 +117,7 @@ private:
     void handleAsyncUpdate() override;
     void tryOpen();
     void releaseButtons (Binding::Type, int channel, int number, int value);   // 2.3
+    bool hitsButton (Binding::Type, int channel, int number) const;            // 2.3
     void clearFreezeTwin (size_t index);                                       // 2.3
 
     // 2.2: feedback

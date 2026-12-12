@@ -371,7 +371,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
                                        "Per MIDI: \xe2\x80\x9eHarmonie halten (Taster, 4 s = Step)\xe2\x80\x9c lernen, dann dr\xc3\xbc" "ckt eine Note von Note-on "
                                        "bis Note-off, ein Controller von Wert 64 bis unter 64. Ein rastender Fu\xc3\x9fschalter (latching) kann nicht "
                                        "kurz und lang unterscheiden: ihn auf \xe2\x80\x9e" "Freeze Harmonie\xe2\x80\x9c legen (an/aus wie bis 2.2, im Step-Modus nimmt jedes "
-                                       "Umlegen den gespielten Akkord) und "
+                                       "Einschalten den gespielten Akkord) und "
                                        "\xe2\x80\x9e" "Freeze Harmonie: Step-Modus an/aus\xe2\x80\x9c auf einen zweiten Schalter."));
     freezePressListener = std::make_unique<PressListener> (*this);
     freezeHarmonyButton.addMouseListener (freezePressListener.get(), false);
@@ -1448,18 +1448,27 @@ void MainComponent::remoteControl (int paramIndex, bool isNote, int value)
                 return;
     }
 
-    // 2.3: "Freeze Harmonie" (on/off, typically a latching switch): in the step mode every flip takes
-    // the chord played now, as a press of the button would; a value sent again changes nothing.
+    // 2.3: "Freeze Harmonie" (on/off as in 2.2): in the step mode switching it on (a note, a controller
+    // from below 64 to 64 or more) takes the chord played now, as a press of the button would; off
+    // does nothing there (a pedal held down takes once), nor does an "on" sent again.
     if (param.id == "freezeHarmony")
     {
-        const int state = value >= 64 ? 1 : 0;
-        const bool flipped = isNote || state != freezeSwitchLast;
+        const bool on = isNote || (value >= 64 && freezeSwitchLast != 1);
         if (! isNote)
-            freezeSwitchLast = state;
+            freezeSwitchLast = value >= 64 ? 1 : 0;
         if (chordFreeze.stepMode())
         {
-            if (flipped)
-                chordFreezeTap();
+            auto& e = settings.engine;
+            if (on && e.enabled && e.triad)
+            {
+                // as ChordFreeze::press in the step mode, without touching the button (it may be held)
+                if (e.freezeHarmony)
+                    ++e.freezeHarmonyStep;
+                else
+                    e.freezeHarmony = true;
+                applySettingsToControls();
+                performance.refreshSwitches();
+            }
             return;
         }
     }

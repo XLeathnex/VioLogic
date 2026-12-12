@@ -1345,6 +1345,7 @@ const TestCase kTests[] = {
     { "chord freeze 2.3: step in the output stage (R7f)", stageStepFreeze },
     { "chord freeze 2.3: step in the audio voices", harmonizerStepFreeze },
     { "chord freeze 2.3: step in the octave shifter", octaveStepFreeze },
+    { "chord freeze 2.3: a second step in the lead-in", harmonizerStepInLeadIn },
     { "chord freeze 2.3: the button", chordFreezeButton },
     // 2.3: open-string bleed suppression
     { "bleed 2.3: ringing open string, new note", bleedOpenStringRinging },

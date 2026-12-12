@@ -254,6 +254,17 @@ inline void feedbackEchoGuard()
     check (guard.isEcho (pc, 1100.0), "program change echo");
     check (! guard.isEcho (cc, 1000.0 + fb::EchoGuard::kWindowMs + 1.0), "after the window it is a command again");
 
+    // 2.3: a button's messages use the short window; an entry too old for it stays for the long one
+    {
+        fb::EchoGuard g;
+        const auto off = fb::messageFor (fbSlot (fb::Type::Controller, 1, 64, 0));
+        g.sent (off, 2000.0);
+        check (! g.isEcho (off, 2060.0, fb::EchoGuard::kButtonWindowMs), "a button's release 60 ms after our status is the player's");
+        check (g.isEcho (off, 2070.0), "the same entry still excuses an echo in the long window");
+        g.sent (off, 3000.0);
+        check (g.isEcho (off, 3004.0, fb::EchoGuard::kButtonWindowMs), "what comes straight back on a button is an echo");
+    }
+
     // a full dump of many states, all coming back
     for (int i = 0; i < 100; ++i)
         guard.sent (fb::messageFor (fbSlot (fb::Type::Controller, 1, i, 127)), 2000.0);

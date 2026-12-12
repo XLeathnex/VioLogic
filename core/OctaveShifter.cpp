@@ -300,7 +300,12 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
         gate = sounding ? std::min (1.0f, gate + attack) : std::max (0.0f, gate - release);
         // 2.3: a freeze loops only voices that sounded unmuted for the lead-in (not the dip of a mute)
         heard = sounding && ! muted ? std::min (heardMax, heard + 1) : 0;
-        muteGain = muted ? std::max (0.0f, muteGain - muteDown) : std::min (1.0f, muteGain + muteUp);
+        // the voices come back only with a sounding note (or once they are silent anyway): the release
+        // of a note that ended in doubt stays muted
+        if (muted)
+            muteGain = std::max (0.0f, muteGain - muteDown);
+        else if (sounding || gate <= 0.0f)
+            muteGain = std::min (1.0f, muteGain + muteUp);
         gain += (gainTarget - gain) * smooth;
         loopGain += (loopTarget - loopGain) * smooth;
         trimGain += (trim - trimGain) * smooth;

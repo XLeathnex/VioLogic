@@ -1624,6 +1624,15 @@ void OutputStage::updateSecond (int offset, MidiEventList& out)
     if (note >= 0 && second.note < 0)
     {
         secondVel = clampi (secondWantedVel > 0 ? secondWantedVel : velocity, 1, 127);
+        // 2.3: a key its (frozen) harmony holds on this channel goes to the second note: the harmony's
+        // ends first, never the same key twice (its note-off would later end the second note)
+        for (int i = 0; i < secondHarmCount && secondHarmChan == channel; ++i)
+            if (secondHarm[i] == note)
+            {
+                emitAlways (offset, 0x80, channel, note, 0, out);
+                secondHarm[i] = secondHarm[--secondHarmCount];
+                break;
+            }
         emitAlways (offset, 0x90, channel, note, secondVel, out);
         second.note = note;
         second.channel = channel;

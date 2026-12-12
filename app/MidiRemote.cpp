@@ -193,13 +193,13 @@ void MidiRemote::setBinding (int paramIndex, const Binding& newBinding)
         return;
 
     bindings[(size_t) paramIndex] = b;
-    clearFreezeTwin ((size_t) paramIndex);
     sendChangeMessage();
 }
 
 // 2.3: "Freeze Harmonie" (on/off, the id of 2.2) and "Harmonie halten (Taster)" write the same switch
-// in opposite ways: on one pedal together they cancel out (the button looks dead). Assigning one of
-// them to a control takes that control from the other.
+// in opposite ways: on one pedal together they cancel out (the button looks dead). Learning one of
+// them on a control takes that control from the other (a hand edit in the table does not: it
+// commits every field on its way).
 void MidiRemote::clearFreezeTwin (size_t index)
 {
     const auto& all = params::all();
@@ -374,15 +374,13 @@ void MidiRemote::handleAsyncUpdate()
             incoming.data[0] = m.status;
             incoming.data[1] = m.number;
             incoming.data[2] = isProgram ? (uint8_t) 0 : m.value;
-            if (echo.isEcho (incoming, nowMs()))
-            {
-                // 2.3: a release still reaches a button that is down (Harmonie halten): after a quick
-                // tap our "off" for it may be in the window, byte for byte the next release. Releasing
-                // a button that is up does nothing, so a real echo stays harmless.
-                if (isNoteOff || (! isProgram && ! isNote && m.value < 64))
-                    releaseButtons (isNoteOff ? Binding::Type::Note : Binding::Type::Controller, channel, m.number, m.value);
+            // 2.3: on a button (Harmonie halten) the player's next press or release may come soon after
+            // our status for it, byte for byte the same: there only what comes back at once is an echo
+            const bool button = ! isProgram && hitsButton (isNote || isNoteOff ? Binding::Type::Note : Binding::Type::Controller,
+                                                           channel, m.number);
+            if (echo.isEcho (incoming, nowMs(), button ? vm::feedback::EchoGuard::kButtonWindowMs
+                                                       : vm::feedback::EchoGuard::kWindowMs))
                 continue;
-            }
         }
 
         if (isProgram)
@@ -437,6 +435,19 @@ void MidiRemote::handleAsyncUpdate()
             }
         }
     }
+}
+
+// 2.3: a binding of a button (Param::momentary) listens to this control
+bool MidiRemote::hitsButton (Binding::Type type, int channel, int number) const
+{
+    const auto& all = params::all();
+    for (size_t i = 0; i < bindings.size() && i < all.size(); ++i)
+    {
+        const auto& b = bindings[i];
+        if (all[i].momentary && b.type == type && b.number == number && (b.channel == 0 || b.channel == channel))
+            return true;
+    }
+    return false;
 }
 
 // 2.3: a release (note-off, controller below 64) for the buttons (Param::momentary) bound to it
