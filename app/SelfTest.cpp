@@ -1,6 +1,8 @@
 #include "SelfTest.h"
 
 #include "Brand.h"
+#include "CalibrationReport.h"   // 2.3
+#include "DiagExport.h"          // 2.3
 #include "Engine.h"
 #include "LayoutCheck.h"
 #include "MainComponent.h"
@@ -398,6 +400,70 @@ namespace
     }
 }
 
+namespace
+{
+    /** 2.3: the diagnosis recording in the app binary: a tone through the engine as the audio
+        thread records it, exported to a temporary folder; every file is there and the MIDI in
+        midi.csv is what was sent. */
+    bool diagnosisCheck()
+    {
+        const double fs = 48000.0;
+        vm::Engine engine;
+        engine.prepare (fs);
+        vm::diag::Recorder::Layout layout;
+        layout.sampleRate = fs;
+        layout.hopSamples = engine.hopSize() * engine.decimation();
+        layout.windowSec = 2.0;
+        vm::diag::Recorder recorder;
+        recorder.allocate (layout);
+        vm::diag::SettingsLog log;
+        vm::Settings settings;
+        recorder.setSettingsVersion (log.note (settings, 0));
+        engine.setHopTap (&recorder);
+
+        vm::MidiEventList events;
+        events.reserve (4096);
+        std::vector<float> block (256);
+        double phase = 0.0;
+        int sent = 0, fed = 0;
+        for (int n = 0; n < 72000; n += 256, fed += 256)
+        {
+            for (size_t i = 0; i < block.size(); ++i)
+            {
+                phase += 220.0 / fs;
+                phase -= std::floor (phase);
+                block[i] = n + (int) i > 4800 && n + (int) i < 54000 ? (float) (0.2 * (2.0 * phase - 1.0)) : 0.0f;
+            }
+            recorder.beginChunk (block.data(), 256);
+            events.clear();
+            engine.process (block.data(), 256, settings, events);
+            recorder.sent (events.data(), events.size());
+            recorder.endChunk (nullptr, nullptr);
+            for (const auto& e : events)
+                sent += (e.bytes[0] & 0xF0) == 0x90 || (e.bytes[0] & 0xF0) == 0x80 ? 1 : 0;
+        }
+        engine.setHopTap (nullptr);
+
+        const vm::diag::Snapshot snapshot = recorder.snapshot();
+        const std::string folder = vm::calib::detail::temporaryFolder ("ViolinMIDI-selftest-diagnosis");
+        vm::diag::ExportInfo info;
+        info.appVersion = JUCE_APPLICATION_VERSION_STRING;
+        std::string error;
+        bool ok = vm::diag::writeFolder (folder, snapshot, log, info, error);
+        for (const char* name : { "input.wav", "harmony.wav", "tracking.csv", "midi.csv", "midi.mid", "settings.txt", "settings-changes.csv", "info.json" })
+            ok = ok && vm::calib::detail::exists (folder + "/" + name);
+        const juce::StringArray midi = juce::StringArray::fromLines (juce::File (juce::String::fromUTF8 ((folder + "/midi.csv").c_str())).loadFileAsString());
+        int notes = 0;
+        for (const auto& line : midi)
+            notes += line.contains (",note_on,") || line.contains (",note_off,") ? 1 : 0;
+        ok = ok && snapshot.start == 0 && snapshot.length() == fed && notes == sent && sent == 2 && ! snapshot.hops.empty();
+        vm::calib::detail::removeFolder (folder);
+        say ("diagnosis: " + juce::String (snapshot.seconds(), 1) + " s window, " + juce::String ((int) snapshot.hops.size()) + " hops, "
+             + juce::String (notes) + " of " + juce::String (sent) + " note events exported" + (ok ? "" : " - FAILED " + juce::String (error)));
+        return ok;
+    }
+}
+
 /** Listens to the port from the outside, the way MainStage would. */
 struct SelfTest::Collector final : public juce::MidiInputCallback
 {
@@ -433,6 +499,7 @@ void SelfTest::start()
     engineOk = layoutCheck();
     engineOk = engineCheck() && engineOk;
     engineOk = storageCheck() && engineOk;
+    engineOk = diagnosisCheck() && engineOk;   // 2.3
 
     // The virtual port, created exactly as the app creates it.
     output = juce::MidiOutput::createNewDevice (kTestPortName);

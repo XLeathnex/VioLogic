@@ -151,6 +151,16 @@ public:
         Settings::bowAssist); it stays until changed. */
     void setBowCue (bool announced) noexcept                 { bowCue = announced; }
 
+    // 2.3: the diagnosis recording (diag::Recorder). Called on the thread of process() after every
+    // analysis hop, with the meter of that hop complete (audio voices and the timeline's layers too)
+    // and the input sample of this process() call the hop ended on. Null (the default): nothing.
+    struct HopTap
+    {
+        virtual ~HopTap() = default;
+        virtual void hop (int offset, const Meter& meter) noexcept = 0;
+    };
+    void setHopTap (HopTap* tap) noexcept                    { hopTap = tap; }
+
     // 2.2: seconds spent in the audio harmonizer since prepare() (the performance view's CPU
     // figures); two clock reads per hop while it runs
     double harmonizerSeconds() const noexcept                { return harmonizerSec; }
@@ -217,6 +227,8 @@ private:
     void  trackSlide (float pitch, bool restart) noexcept;
     void  fillAudioMeter (bool audio) noexcept;
     void  fillOutputMeter (const Settings& s) noexcept;   // 2.3: midiOut, audioOut, silentWhy
+    void  tapHop (const Settings& s, int offset, bool audio, bool octaveAudio) noexcept;   // 2.3: the diagnosis recording
+    HopTap* hopTap = nullptr;                             // 2.3
     void  crossfadeModes (const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept;
     int   audioRoot = -1;
     int   audioCount = 0;

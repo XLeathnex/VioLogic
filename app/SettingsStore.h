@@ -55,6 +55,9 @@ struct AppSettings
     // --- 2.2: MIDI status feedback (MidiRemote)
     juce::String midiFeedbackOutput;  ///< where the switch states go: empty = off, "VioLogic Status" = own virtual port, else an output by name
     bool midiFeedbackProgram = false; ///< a preset change also goes out as a program change
+
+    // --- 2.3: the diagnosis recording ("Diagnose-Aufnahme (10 min)"), app-wide, not in presets
+    bool diagnosisRecording = true;   ///< the last 10 minutes are kept in memory (about 185 MB at 48 kHz)
 };
 
 class SettingsStore

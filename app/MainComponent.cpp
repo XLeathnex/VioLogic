@@ -748,6 +748,15 @@ MainComponent::MainComponent (const Options& o) : options (o)
     panicButton.onClick = [this] { allNotesOff(); };
     addAndMakeVisible (panicButton);
 
+    // 2.3: the diagnosis recording, saved from the main view (also while the detection is off)
+    diagnosisButton.setButtonText (U ("Diagnose speichern \xe2\x80\xa6"));
+    diagnosisButton.setTooltip (U ("Speichert die letzten (bis zu) 10 Minuten \xe2\x80\x93 Audio, Erkennung, MIDI und Einstellungen "
+                                   "auf einer Zeitachse \xe2\x80\x93 in einen Ordner zum Weitergeben. Ein- und ausschalten: "
+                                   "Einstellungen \xe2\x86\x92 Diagnose."));
+    diagnosisButton.setWantsKeyboardFocus (false);
+    diagnosisButton.onClick = [this] { host.diagnosis().save (this); };
+    addAndMakeVisible (diagnosisButton);
+
     // --- 2.1: the page switch of the paged columns (fullscreen with the camera docked on a narrow screen)
     const juce::String pageNames[2] = { U ("Eingang \xc2\xb7 Erkennung \xc2\xb7 Tonh\xc3\xb6he"), U ("Tonart \xc2\xb7 Harmonie \xc2\xb7 MIDI") };
     for (int i = 0; i < 2; ++i)
@@ -857,6 +866,14 @@ MainComponent::MainComponent (const Options& o) : options (o)
 
 void MainComponent::initialiseAudio()
 {
+    // 2.3: the diagnosis recording (app-wide, on by default); its rings follow the device's rate
+    host.diagnosis().setEnabled (settings.diagnosisRecording);
+    host.diagnosis().onSwitched = [this] (bool on)
+    {
+        settings.diagnosisRecording = on;
+        saveSettings();
+    };
+
     // --- MIDI out, MIDI in and audio in
     midiPortOk = host.openMidiPort (settings.midiPortName);
     remote.setInput (settings.midiInputName);
@@ -1500,7 +1517,7 @@ void MainComponent::showSettings()
     }
 
     juce::DialogWindow::LaunchOptions launch;
-    launch.content.setOwned (new SettingsPanel (deviceManager, updates, remote, options.settingsPage));
+    launch.content.setOwned (new SettingsPanel (deviceManager, updates, remote, options.settingsPage, &host.diagnosis()));   // 2.3
     options.settingsPage = 0;
     launch.dialogTitle = "Einstellungen";
     launch.dialogBackgroundColour = colour::window;
@@ -3722,7 +3739,7 @@ void MainComponent::paintStatus (juce::Graphics& g)
     g.fillRect (0, sy, getWidth(), 1);
     g.setColour (statusIsProblem ? colour::problem : colour::secondary);
     g.setFont (font (12.5f));
-    const int textRight = (updateButton.isVisible() ? updateButton.getX() : settingsButton.getX()) - 16;
+    const int textRight = (updateButton.isVisible() ? updateButton.getX() : diagnosisButton.getX()) - 16;   // 2.3
     g.drawText (statusText, kMargin, sy, textRight - kMargin, kStatusHeight, juce::Justification::centredLeft, true);
 }
 
@@ -3774,6 +3791,8 @@ void MainComponent::layoutStatus (juce::Rectangle<int> line)
     panicButton.setBounds (status.removeFromRight (116));
     status.removeFromRight (8);
     settingsButton.setBounds (status.removeFromRight (116));
+    status.removeFromRight (8);
+    diagnosisButton.setBounds (status.removeFromRight (150));   // 2.3
     status.removeFromRight (8);
     if (updateButton.isVisible())
         updateButton.setBounds (status.removeFromRight (124));

@@ -500,6 +500,7 @@ private:
 
     // status line
     juce::TextButton settingsButton, updateButton, panicButton;
+    juce::TextButton diagnosisButton;   // 2.3: "Diagnose speichern ..." (the last 10 minutes)
     juce::String statusText;
     bool statusIsProblem = false;
     juce::String noticeText;         // showNotice(): shown until noticeUntil (ms counter), 0 = not yet started

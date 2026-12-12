@@ -4,6 +4,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include "AudioHostParts.h"
+#include "Diagnosis.h"   // 2.3
 #include "Engine.h"
 #include "SpscRing.h"
 
@@ -166,6 +167,10 @@ public:
     juce::String lastError() const;
 
     //==========================================================================
+    // 2.3: the diagnosis recording (switch, status, "Diagnose speichern ..."): message thread
+    DiagnosisRecorder& diagnosis() noexcept   { return diag; }
+
+    //==========================================================================
     void audioDeviceIOCallbackWithContext (const float* const* inputChannelData, int numInputChannels,
                                            float* const* outputChannelData, int numOutputChannels,
                                            int numSamples, const juce::AudioIODeviceCallbackContext& context) override;
@@ -187,6 +192,8 @@ private:
     juce::SpinLock settingsLock;
     vm::Settings sharedSettings;     // guarded by settingsLock
     vm::Settings audioSettings;      // the audio thread's own copy
+    uint32_t sharedVersion = 0;      // 2.3: the diagnosis recording's version of sharedSettings (guarded by settingsLock)
+    uint32_t audioVersion = 0;       // 2.3: ... of audioSettings
     std::atomic<bool>  panic { false };
     std::atomic<int>   pendingController[kControllerSlots] { { -1 }, { -1 } };   // number << 8 | value, -1 = none
 
@@ -252,6 +259,10 @@ private:
     std::atomic<unsigned> mDropouts { 0 };
     double lastCallbackStart = -1.0;               // audio thread: the previous callback, -1 after a start
     double callbackTotal = 0.0, engineTotal = 0.0, audioTotal = 0.0;   // audio thread
+
+    // 2.3: the diagnosis recording; diagWriter is its recorder during a callback (null otherwise)
+    DiagnosisRecorder diag;
+    vm::diag::Recorder* diagWriter = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AudioHost)
 };

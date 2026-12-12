@@ -15,6 +15,8 @@
 #include "../core/SettingsText.h"
 #include "../core/SpscRing.h"
 #include "../core/StatusFeedback.h"   // 2.2
+#include "../core/DiagExport.h"   // 2.3: the diagnosis recording
+#include "../core/WavFile.h"      // 2.3
 #include "CameraBow.h"
 #include "CameraLogic.h"
 #include "CameraMarker.h"
@@ -134,6 +136,7 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_integration22.h"   // 2.2: audio and MIDI harmony together
 #include "test_midiout22.h"   // 2.2: MIDI-Hauptstimme / MIDI-Harmonien
 #include "test_octavefreeze22.h"   // 2.2: double-string freeze and glissando lock (review fixes)
+#include "test_diag23.h"   // 2.3: the diagnosis recording
 
 //==============================================================================
 // Single bowed notes over the whole range of a 7-string violin.
@@ -1329,6 +1332,13 @@ const TestCase kTests[] = {
     { "double string: freeze follows the stage", octaveFreezeFollowsStage },
     { "double string: freeze loop, level, clip LED", octaveFreezeLoop },
     { "double string: no glissando lock", doubleStringNoGlissLock },
+    // 2.3: the diagnosis recording
+    { "diagnosis: samples and memory", diagPcm },
+    { "diagnosis: ring wraps, one timecode", diagRingWrap },
+    { "diagnosis: snapshot while recording", diagConcurrent },
+    { "diagnosis: engine hops and MIDI on the timecode", diagEngineTimecode },
+    { "diagnosis: export and replay", diagExportReplay },
+    { "diagnosis: settings versions", diagSettingsLog },
 };
 
 } // namespace

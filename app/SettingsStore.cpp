@@ -43,6 +43,8 @@ namespace key
     // added in 2.2
     constexpr const char* midiFeedbackOutput  = "midiFeedbackOutput";
     constexpr const char* midiFeedbackProgram = "midiFeedbackProgram";
+    // added in 2.3
+    constexpr const char* diagnosisRecording = "diagnosisRecording";
 }
 
 SettingsStore::SettingsStore (juce::PropertiesFile& file) : props (file)
@@ -124,6 +126,7 @@ AppSettings SettingsStore::load()
     // 2.2: missing in older files: off, as before
     s.midiFeedbackOutput = props.getValue (key::midiFeedbackOutput);
     s.midiFeedbackProgram = props.getBoolValue (key::midiFeedbackProgram, false);
+    s.diagnosisRecording = props.getBoolValue (key::diagnosisRecording, true);   // 2.3: on unless switched off
     return s;
 }
 
@@ -170,6 +173,7 @@ void SettingsStore::save (const AppSettings& s)
     // 2.2
     props.setValue (key::midiFeedbackOutput, s.midiFeedbackOutput);
     props.setValue (key::midiFeedbackProgram, s.midiFeedbackProgram);
+    props.setValue (key::diagnosisRecording, s.diagnosisRecording);   // 2.3
 }
 
 std::unique_ptr<juce::XmlElement> SettingsStore::audioState() const

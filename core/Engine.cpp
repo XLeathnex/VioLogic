@@ -278,6 +278,9 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
                 harmonizer.setFrame (frame);
                 harmonizerSec += std::chrono::duration<double> (std::chrono::steady_clock::now() - started).count();
             }
+
+            if (hopTap != nullptr)   // 2.3: the diagnosis recording
+                tapHop (settings, i, audio, octaveAudio);
         }
     }
 
@@ -307,6 +310,17 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
 
     fillOutputMeter (settings);   // 2.3
     filterMidiOutputs (settings, midiFrom, out);   // 2.2: MIDI-Hauptstimme / MIDI-Harmonien
+}
+
+// 2.3: the diagnosis recording gets every hop's meter complete. The audio voices and the layers are
+// otherwise filled at the end of process(); filling them here too changes nothing there (the same
+// state, the same result).
+void Engine::tapHop (const Settings& s, int offset, bool audio, bool octaveAudio) noexcept
+{
+    if (! octaveAudio)
+        fillAudioMeter (audio);
+    fillOutputMeter (s);
+    hopTap->hop (offset, currentMeter);
 }
 
 // 2.3: the timeline's layers. Red (silentWhy) only where an output is wanted and the level is above
