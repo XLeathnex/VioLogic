@@ -121,7 +121,7 @@ private:
     void handleAsyncUpdate() override;
     void tryOpen();
     void releaseButtons (Binding::Type, int channel, int number, int value);   // 2.3
-    bool hitsButton (Binding::Type, int channel, int number) const;            // 2.3
+    int  buttonFor (Binding::Type, int channel, int number) const;             // 2.3: a momentary param, or -1
     void clearFreezeTwin (size_t index);                                       // 2.3
 
     // 2.2: feedback
@@ -144,6 +144,7 @@ private:
     bool outputIsVirtual = false;
     bool programOut = false;
     std::vector<int> heardChannel;   // per parameter: the channel its messages came on, for a binding on every channel
+    std::vector<double> buttonDownMs;   // 2.3: per button (Param::momentary): when its press came in, -1 while up
     vm::feedback::StatusDiff diff;
     vm::feedback::EchoGuard echo;
     std::vector<vm::feedback::Slot> slots;

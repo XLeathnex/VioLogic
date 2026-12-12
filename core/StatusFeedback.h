@@ -99,8 +99,10 @@ namespace vm::feedback
         /** True if `m` equals a message sent within the window (that one is used up). 2.3: a
             shorter `windowMs` for a button's messages: a loop through a host comes back within
             one of its buffers (a few to some 40 ms), a player's next press or release on it can come
-            within the long window. Both times as the message was sent and as it arrived. */
-        bool isEcho (const Message& m, double nowMs, double windowMs = kWindowMs) noexcept;
+            within the long window. Both times as the message was sent and as it arrived.
+            2.3: entries sent before `sentAfterMs` are not considered (kept for other messages): the
+            release of a button held down is never the echo of a status sent before its press. */
+        bool isEcho (const Message& m, double nowMs, double windowMs = kWindowMs, double sentAfterMs = -1.0e300) noexcept;
 
         void clear() noexcept;
 

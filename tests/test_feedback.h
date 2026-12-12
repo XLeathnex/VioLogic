@@ -272,6 +272,13 @@ inline void feedbackEchoGuard()
         g.sent (on, 5000.0);
         check (! g.isEcho (pedal, 4999.6), "a message from before the send is no echo");
         check (g.isEcho (on, 5005.0), "the echo of what we sent after it is still recognised");
+
+        // a button held down: its release is never the echo of our status from before the press
+        // (a controller without echo leaves it in the guard), but still that of one sent while it is held
+        g.sent (off, 6000.0);
+        check (! g.isEcho (off, 6050.0, fb::EchoGuard::kButtonWindowMs, 6030.0), "a quick tap's release is the player's");
+        g.sent (off, 7000.0);
+        check (g.isEcho (off, 7004.0, fb::EchoGuard::kButtonWindowMs, 6990.0), "a status sent while it is held still echoes");
     }
 
     // a full dump of many states, all coming back

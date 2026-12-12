@@ -133,7 +133,7 @@ void EchoGuard::sent (const Message& m, double nowMs) noexcept
     head = (head + 1) % kSize;
 }
 
-bool EchoGuard::isEcho (const Message& m, double nowMs, double windowMs) noexcept
+bool EchoGuard::isEcho (const Message& m, double nowMs, double windowMs, double sentAfterMs) noexcept
 {
     for (auto& e : ring)
     {
@@ -150,7 +150,7 @@ bool EchoGuard::isEcho (const Message& m, double nowMs, double windowMs) noexcep
         // handled after it) is not its echo, and the entry stays for the echo still on its way
         if (age < 0.0)
             continue;
-        if (age > windowMs)
+        if (age > windowMs || e.time < sentAfterMs)
             continue;   // 2.3: too old for this message, still in time for another
 
         if (e.m == m)

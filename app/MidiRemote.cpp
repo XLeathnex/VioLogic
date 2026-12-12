@@ -63,6 +63,7 @@ MidiRemote::MidiRemote()
 {
     bindings.resize (params::all().size());
     heardChannel.assign (bindings.size(), 1);   // 2.2
+    buttonDownMs.assign (bindings.size(), -1.0);   // 2.3
 
     // Called on the message thread. The pedal may be plugged in after start or
     // unplugged mid-gig; the wanted name stays, so it reopens when it returns.
@@ -193,6 +194,7 @@ void MidiRemote::setBinding (int paramIndex, const Binding& newBinding)
         return;
 
     bindings[(size_t) paramIndex] = b;
+    buttonDownMs[(size_t) paramIndex] = -1.0;   // 2.3
     sendChangeMessage();
 }
 
@@ -377,12 +379,22 @@ void MidiRemote::handleAsyncUpdate()
             incoming.data[2] = isProgram ? (uint8_t) 0 : m.value;
             // 2.3: on a button (Harmonie halten) the player's next press or release may come soon after
             // our status for it, byte for byte the same: there only what comes back at once is an echo.
-            // Its age is taken when it arrived, not when the message thread got to it.
-            const bool button = ! isProgram && hitsButton (isNote || isNoteOff ? Binding::Type::Note : Binding::Type::Controller,
+            // Its age is taken when it arrived, not when the message thread got to it. While the button
+            // is down, nothing sent before its press is the echo of its release (a controller that does
+            // not echo leaves our last status in the guard; a quick tap must not end up held).
+            const int button = isProgram ? -1 : buttonFor (isNote || isNoteOff ? Binding::Type::Note : Binding::Type::Controller,
                                                            channel, m.number);
-            if (echo.isEcho (incoming, m.arrivedMs, button ? vm::feedback::EchoGuard::kButtonWindowMs
-                                                           : vm::feedback::EchoGuard::kWindowMs))
+            const bool release = isNoteOff || (! isNote && m.value < 64);
+            const double downSince = button >= 0 && release ? buttonDownMs[(size_t) button] : -1.0;
+            if (echo.isEcho (incoming, m.arrivedMs, button >= 0 ? vm::feedback::EchoGuard::kButtonWindowMs
+                                                                : vm::feedback::EchoGuard::kWindowMs,
+                             downSince >= 0.0 ? downSince : -1.0e300))
                 continue;
+
+            if (button >= 0 && release)
+                buttonDownMs[(size_t) button] = -1.0;
+            else if (button >= 0 && learning < 0 && buttonDownMs[(size_t) button] < 0.0)
+                buttonDownMs[(size_t) button] = m.arrivedMs;
         }
 
         if (isProgram)
@@ -420,6 +432,7 @@ void MidiRemote::handleAsyncUpdate()
             b.type = type;
             b.channel = channel;
             b.number = m.number;
+            buttonDownMs[(size_t) learning] = -1.0;   // 2.3
             clearFreezeTwin ((size_t) learning);   // 2.3
             learning = -1;
             sendChangeMessage();
@@ -439,17 +452,17 @@ void MidiRemote::handleAsyncUpdate()
     }
 }
 
-// 2.3: a binding of a button (Param::momentary) listens to this control
-bool MidiRemote::hitsButton (Binding::Type type, int channel, int number) const
+// 2.3: the button (Param::momentary) whose binding listens to this control, or -1
+int MidiRemote::buttonFor (Binding::Type type, int channel, int number) const
 {
     const auto& all = params::all();
     for (size_t i = 0; i < bindings.size() && i < all.size(); ++i)
     {
         const auto& b = bindings[i];
         if (all[i].momentary && b.type == type && b.number == number && (b.channel == 0 || b.channel == channel))
-            return true;
+            return (int) i;
     }
-    return false;
+    return -1;
 }
 
 // 2.3: a release (note-off, controller below 64) for the buttons (Param::momentary) bound to it
