@@ -757,13 +757,19 @@ MainComponent::MainComponent (const Options& o) : options (o)
     setupSlider (dynSmoothingSlider, 0.0, 150.0, 1.0);
     dynSmoothingSlider.setDoubleClickReturnValue (true, 0.0);
     dynSmoothingSlider.setTooltip (dynamicsTip + U (" Doppelklick: 0 ms."));
-    addItem (dynSmoothingName, dynSmoothingSlider, &dynSmoothingValue);
 
     setupName (velocityName, U ("Anschlagst\xc3\xa4rke"));
     setupValue (velocityValue);
     setupSlider (velocitySlider, 1.0, 127.0, 1.0);
     velocitySlider.setTooltip (U ("Die Anschlagst\xc3\xa4rke (Velocity) jeder Note bei \xe2\x80\x9e" "Dynamik: Feste St\xc3\xa4rke\xe2\x80\x9c, 1 bis 127."));
-    addItem (velocityName, velocitySlider, &velocityValue);
+    // 2.3: Dynamik-Gl\xc3\xa4ttung (only with "Anschlag und Verlauf") and Anschlagst\xc3\xa4rke (only with "Feste St\xc3\xa4rke")
+    // share one slot, so the column has room for "Double: 2. Ton". The slot's name and value labels are
+    // dynSmoothingName/-Value; they show the velocity while "Feste St\xc3\xa4rke" is chosen.
+    dynamicsSlot.set (dynSmoothingSlider, velocitySlider);
+    addAndMakeVisible (dynamicsSlot);
+    addItem (dynSmoothingName, dynamicsSlot, &dynSmoothingValue);
+    velocityName.setVisible (false);
+    velocityValue.setVisible (false);
 
     // --- status line
     settingsButton.setButtonText (U ("Einstellungen \xe2\x80\xa6"));
@@ -1264,10 +1270,14 @@ void MainComponent::pushSettings()
             value->setAlpha (on ? 1.0f : 0.5f);
     };
     const bool continuous = e.dynamics == vm::DynamicsMode::Continuous;
-    dim (e.dynamics == vm::DynamicsMode::Fixed, velocitySlider, velocityName, &velocityValue);
+    // 2.3: one slot for Dynamik-Gl\xc3\xa4ttung | Anschlagst\xc3\xa4rke
+    const bool fixedVelocity = e.dynamics == vm::DynamicsMode::Fixed;
+    dynamicsSlot.show (fixedVelocity ? 1 : 0);
+    dynSmoothingName.setText (fixedVelocity ? U ("Anschlagst\xc3\xa4rke") : U ("Dynamik-Gl\xc3\xa4ttung"), juce::dontSendNotification);
+    dim (fixedVelocity, velocitySlider, velocityName, &velocityValue);
     dim (e.dynamics != vm::DynamicsMode::Fixed, articulationRow, articulationName);
     dim (continuous, targetBox, targetName);
-    dim (continuous, dynSmoothingSlider, dynSmoothingName, &dynSmoothingValue);
+    dim (continuous || fixedVelocity, dynSmoothingSlider, dynSmoothingName, &dynSmoothingValue);   // 2.3: the slot's labels
     dim (e.bendMode != vm::BendMode::Quantized && ! e.mpe, bendRangeBox, bendRangeName);
     dim (e.bendMode == vm::BendMode::Smoothed, smoothingSlider, smoothingName, &smoothingValue);
     dim (e.keyFilter || e.pentaFilter, holdRow, holdName);   // 2.1: "Ton halten" works with every filter
@@ -1347,7 +1357,8 @@ void MainComponent::updateValueLabels()
     velocityValue.setText (juce::String (e.fixedVelocity), quiet);
     tuningValue.setText (decimalComma (e.a4Hz, 1) + " Hz", quiet);
     smoothingValue.setText (juce::String (juce::roundToInt (e.vibratoSmoothing * 100.0f)) + " %", quiet);
-    dynSmoothingValue.setText (milliseconds (e.dynamicsSmoothingMs), quiet);
+    dynSmoothingValue.setText (e.dynamics == vm::DynamicsMode::Fixed ? juce::String (e.fixedVelocity)   // 2.3: shared slot
+                                                                     : milliseconds (e.dynamicsSmoothingMs), quiet);
     const auto duration = [] (float ms) { return ms >= 1000.0f ? decimalComma (ms / 1000.0, 2) + " s" : milliseconds (ms); };
     overlapValue.setText (duration (e.overlapMs), quiet);
     releaseValue.setText (duration (e.releaseMs), quiet);

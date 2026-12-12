@@ -516,6 +516,7 @@ private:
 
     // MIDI
     juce::Label channelName, dynamicsName, targetName, dynSmoothingName, dynSmoothingValue, velocityName, velocityValue;
+    SwapRow dynamicsSlot;   // 2.3: Dynamik-Glättung | Anschlagstärke in one slot
     juce::ComboBox channelBox, dynamicsBox, targetBox;
     juce::Slider dynSmoothingSlider, velocitySlider;
 

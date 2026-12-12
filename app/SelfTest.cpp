@@ -238,7 +238,7 @@ namespace
             // 2.1: the preset image leaves out the instrument profile and the wiring.
             const auto presetPart = fields::toVar (wanted, fields::Part::presetImage);
             expect (fields::toVar (wanted).hasProperty ("gainDb") && ! presetPart.hasProperty ("gainDb") && ! presetPart.hasProperty ("dryKill")
-                        && presetPart.hasProperty ("harmonyGainDb") && fields::profileKeys().size() == 13,
+                        && presetPart.hasProperty ("harmonyGainDb") && fields::profileKeys().size() == 14,   // 2.3: + bleedSuppression
                     "the preset image has no profile or wiring keys");
 
             // 2.1: a profile's values as JSON and back (the 13 keys plus the camera dead zone).
