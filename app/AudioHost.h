@@ -55,6 +55,10 @@ public:
         // --- 2.2
         bool  harmonyClip = false;   ///< the harmonizer's input (after its trim) clipped since the last snapshot
         bool  hasOutput = false;     ///< 2.2: the device has an active output channel (the calibration's examples)
+        // --- 2.3: the timeline's layers, each since the last snapshot
+        bool  midiOut = false;       ///< MIDI was sent
+        bool  audioOut = false;      ///< the audio harmonizer played
+        vm::Silent silentWhy = vm::Silent::none;   ///< the latest reason nothing was sent above the In threshold
     };
 
     /** 2.2: what the audio callback costs, for the performance view. Totals since the device
@@ -241,6 +245,8 @@ private:
     std::atomic<float> mPitch2 { 0.0f };
     std::atomic<float> mAudioVoice[vm::scale::kMaxVoices];
     std::atomic<bool>  mJumpBlocked { false }, mGlissHeld { false };
+    std::atomic<bool>  mMidiOut { false }, mAudioOut { false };   // 2.3, latched until takeMeters()
+    std::atomic<int>   mSilentWhy { 0 };                          // 2.3: vm::Silent, latched until takeMeters()
     std::atomic<double> mCallbackSec { 0.0 }, mEngineSec { 0.0 }, mHarmonizerSec { 0.0 }, mAudioSec { 0.0 };
     std::atomic<float> mLoadPeak { 0.0f };
     std::atomic<unsigned> mDropouts { 0 };

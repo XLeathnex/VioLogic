@@ -39,6 +39,11 @@ struct LiveFrame
     bool  jumpBlocked = false; ///< the jump guard held a leap back ("Sprung")
     bool  glissHeld = false;   ///< the glissando lock kept the harmony ("Gliss")
     int   keyTonic = 0;        ///< the key context, for naming the chord
+
+    // 2.3: the timeline's layers (white: pitch, the detected value with its vibrato)
+    bool  midiOut = false;     ///< orange: MIDI is sent
+    bool  audioOut = false;    ///< green: the audio harmonizer plays
+    vm::Silent silentWhy = vm::Silent::none;   ///< red: nothing sent although the level is above In
 };
 
 juce::String noteName (int midiNote);

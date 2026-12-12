@@ -3500,6 +3500,9 @@ void MainComponent::timerCallback()
         f.audioVoice[i] = m.audioVoice[i];
     f.jumpBlocked = e.enabled && m.jumpBlocked;
     f.glissHeld = e.enabled && m.glissHeld;
+    f.midiOut = m.midiOut;   // 2.3
+    f.audioOut = m.audioOut;
+    f.silentWhy = m.silentWhy;
     f.keyTonic = m.keyTonic;
 
     showChord (m, f);

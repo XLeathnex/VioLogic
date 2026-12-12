@@ -388,7 +388,9 @@ void NoteTracker::applySettings (const Settings& s, int offset, MidiEventList& o
         {
             case Response::Fast:   confirmHops = 2; onsetClarity = 0.75f; stableHops = 2; holdPeriods = 0.60f; onsetPeriods = 0.0f; break;
             case Response::Normal: confirmHops = 3; onsetClarity = 0.80f; stableHops = 2; holdPeriods = 1.15f; onsetPeriods = 1.0f; break;
-            case Response::Safe:   confirmHops = 5; onsetClarity = 0.86f; stableHops = 3; holdPeriods = 1.50f; onsetPeriods = 2.0f; break;
+            case Response::Safe:
+            case Response::Certain:   // 2.3: as Safe here; the confidence gate is in the tracker's output
+                                   confirmHops = 5; onsetClarity = 0.86f; stableHops = 3; holdPeriods = 1.50f; onsetPeriods = 2.0f; break;
         }
         sustainClarity = 0.55f;
     }

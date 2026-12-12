@@ -30,9 +30,23 @@ enum class DynamicsMode : int
 /** Trade-off between response time and certainty. */
 enum class Response : int
 {
-    Fast   = 0,
-    Normal = 1,
-    Safe   = 2
+    Fast    = 0,
+    Normal  = 1,
+    Safe    = 2,
+    Certain = 3   ///< 2.3 "Ganz sicher": output only once the pitch is locked with very high confidence; silent while in doubt
+};
+
+/** 2.3: why nothing is sent although the level is above the In threshold (the timeline's red band). */
+enum class Silent : uint8_t
+{
+    none        = 0,  ///< something is sent, or the level is below the In threshold
+    noPitch     = 1,  ///< no clear pitch was found
+    jumpGuard   = 2,  ///< the jump guard holds a leap back
+    octaveGuard = 3,  ///< the octave guards (attack, sustain) hold a note back
+    keyFilter   = 4,  ///< "Nur Töne der Tonart" / "Nur Pentatonik-Töne": not a note of the key
+    uncertain   = 5,  ///< "Ganz sicher": not yet locked with enough confidence
+    bleed       = 6,  ///< the open-string bleed suppression masked a ringing open string
+    other       = 7   ///< any other reason (switched off, freeze, a filter of the output stage)
 };
 
 /** How the harmony voices are derived from the played note (see Scale.h). */
@@ -165,6 +179,10 @@ struct Settings
 
     // --- 2.2 beta: two strings at once (DoubleString). Off: none of it runs.
     bool         doubleString   = false;    ///< "Double-String-Erkennung (Beta)": up to two notes on midiChannel; the jump guard is off and only octave voices (-24, -12, +12, +24) are used
+
+    // --- 2.3
+    bool         bleedSuppression = false;  ///< "Leersaiten-Dämpfung": a ringing open string is masked once a new note starts on another pitch (detection for MIDI and audio)
+    float        harmonyPitchSmoothing = 0.0f; ///< "Tonhöhen-Glättung" of the audio harmonizer, 0 .. 1 (0 = as 2.2)
 
     // --- MPE: every note on its own channel 2..16, bend range 48 (OutputStage)
     bool         mpe            = false;

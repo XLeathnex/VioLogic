@@ -170,7 +170,8 @@ void Engine::configure (const Settings& s)
     {
         case Response::Fast:   detector.setWindow (0.80f, 2.5f); break;
         case Response::Normal: detector.setWindow (1.00f, 3.0f); break;
-        case Response::Safe:   detector.setWindow (1.25f, 4.0f); break;
+        case Response::Safe:
+        case Response::Certain: detector.setWindow (1.25f, 4.0f); break;   // 2.3
     }
 
     // Rumble, bow handling and the strings below the range are kept out.
@@ -304,7 +305,28 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
     else
         currentMeter.harmonyClip = octaves.clipping();   // 2.2: trimmed input or output at full scale, held 300 ms
 
+    fillOutputMeter (settings);   // 2.3
     filterMidiOutputs (settings, midiFrom, out);   // 2.2: MIDI-Hauptstimme / MIDI-Harmonien
+}
+
+// 2.3: the timeline's layers. Red (silentWhy) only where an output is wanted and the level is above
+// the In threshold, yet nothing sounds; the first reason that applies is reported.
+void Engine::fillOutputMeter (const Settings& s) noexcept
+{
+    const bool mainOut = s.midiMain && (currentMeter.active || currentMeter.note2 >= 0);
+    const bool harmonyOut = s.midiHarmony && currentMeter.triadCount > 0;
+    currentMeter.midiOut = s.enabled && (mainOut || harmonyOut);
+    currentMeter.audioOut = s.enabled && currentMeter.audioVoiceCount > 0;
+    currentMeter.silentWhy = Silent::none;
+    const bool wanted = s.enabled && (s.midiMain || (s.midiHarmony && s.triad) || s.audioHarmony);
+    if (! wanted || currentMeter.midiOut || currentMeter.audioOut || currentMeter.levelDb < s.gateDb)
+        return;
+    if (currentMeter.jumpBlocked)
+        currentMeter.silentWhy = Silent::jumpGuard;
+    else if (! currentMeter.voiced)
+        currentMeter.silentWhy = Silent::noPitch;
+    else
+        currentMeter.silentWhy = Silent::other;
 }
 
 // 2.2: double-string mode switched while the audio harmony sounds: the outgoing processor plays on

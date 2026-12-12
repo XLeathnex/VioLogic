@@ -91,6 +91,9 @@ AudioHost::Meters AudioHost::takeMeters() noexcept
     m.pitch2 = mPitch2.load();
     m.jumpBlocked = mJumpBlocked.exchange (false);
     m.glissHeld = mGlissHeld.exchange (false);
+    m.midiOut = mMidiOut.exchange (false);   // 2.3
+    m.audioOut = mAudioOut.exchange (false);
+    m.silentWhy = (vm::Silent) mSilentWhy.exchange (0);
     m.audioVoiceCount = juce::jlimit (0, vm::scale::kMaxVoices, mAudioVoiceCount.load());
     for (int i = 0; i < m.audioVoiceCount; ++i)
         m.audioVoice[i] = mAudioVoice[i].load();
@@ -365,6 +368,12 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
         mJumpBlocked.store (true);
     if (meter.glissHeld)
         mGlissHeld.store (true);
+    if (meter.midiOut)   // 2.3: the timeline's layers, latched until takeMeters()
+        mMidiOut.store (true);
+    if (meter.audioOut)
+        mAudioOut.store (true);
+    if (meter.silentWhy != vm::Silent::none)
+        mSilentWhy.store ((int) meter.silentWhy);
     const int voices = juce::jlimit (0, vm::scale::kMaxVoices, meter.audioVoiceCount);
     for (int i = 0; i < voices; ++i)
         mAudioVoice[i].store (meter.audioVoice[i]);

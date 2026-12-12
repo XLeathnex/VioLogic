@@ -55,6 +55,12 @@ public:
         bool  glissHeld = false;    ///< the glissando lock keeps the harmony on the last attacked note (OutputStage)
         int   audioVoiceCount = 0;  ///< voices the audio harmonizer plays now (0 while it is off)
         float audioVoice[scale::kMaxVoices] = {};   ///< their pitches, fractional MIDI notes
+        // 2.3, the timeline's layers: green where the audio harmonizer plays, orange where MIDI is
+        // sent (after the MIDI-Hauptstimme / MIDI-Harmonien switches), red where nothing is sent
+        // although the level is above the In threshold (silentWhy says why)
+        bool  midiOut = false;
+        bool  audioOut = false;
+        Silent silentWhy = Silent::none;
     };
 
     /** One row per analysis hop, for tests, offline analysis and the calibration's telemetry
@@ -210,6 +216,7 @@ private:
     void  audioAnchorReset() noexcept;
     void  trackSlide (float pitch, bool restart) noexcept;
     void  fillAudioMeter (bool audio) noexcept;
+    void  fillOutputMeter (const Settings& s) noexcept;   // 2.3: midiOut, audioOut, silentWhy
     void  crossfadeModes (const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept;
     int   audioRoot = -1;
     int   audioCount = 0;
