@@ -141,11 +141,15 @@ bool EchoGuard::isEcho (const Message& m, double nowMs, double windowMs) noexcep
             continue;
 
         const double age = nowMs - e.time;
-        if (age < 0.0 || age > kWindowMs)
+        if (age > kWindowMs)
         {
             e.live = false;
             continue;
         }
+        // 2.3: `nowMs` is when the message arrived: one that came in before we sent this entry (and is
+        // handled after it) is not its echo, and the entry stays for the echo still on its way
+        if (age < 0.0)
+            continue;
         if (age > windowMs)
             continue;   // 2.3: too old for this message, still in time for another
 

@@ -265,6 +265,13 @@ inline void feedbackEchoGuard()
         check (g.isEcho (off, 3004.0, fb::EchoGuard::kButtonWindowMs), "what comes straight back on a button is an echo");
         g.sent (off, 4000.0);
         check (g.isEcho (off, 4045.0, fb::EchoGuard::kButtonWindowMs), "an echo through a host's buffer (45 ms) is still one");
+
+        // a message that arrived just before we sent (handled after it) leaves the entry alone
+        const auto on = fb::messageFor (fbSlot (fb::Type::Note, 1, 60, 127));
+        const auto pedal = fb::messageFor (fbSlot (fb::Type::Controller, 1, 11, 90));
+        g.sent (on, 5000.0);
+        check (! g.isEcho (pedal, 4999.6), "a message from before the send is no echo");
+        check (g.isEcho (on, 5005.0), "the echo of what we sent after it is still recognised");
     }
 
     // a full dump of many states, all coming back
