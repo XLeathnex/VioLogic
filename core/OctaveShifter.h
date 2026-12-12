@@ -50,6 +50,10 @@ public:
         where that can be found, or a partial of one note would cancel at the fades. */
     void setState (unsigned shiftMask, bool root, bool sounding, float keyNote, float secondNote = 0.0f) noexcept;
 
+    /** 2.3 ("Ganz sicher"): the shifted voices go silent within 5 ms and come back over 15 ms;
+        the root (the violin itself) and the frozen loop are not affected. */
+    void setMuted (bool m) noexcept { muted = m; }
+
     /** Hold the harmony (the stage's freeze, not Settings::freezeHarmony). The loop is taken
         once the voices have sounded for 0.25 s without a break; until then they stay live.
         2.3: `take` counts the stage's captures (OutputStage::freezeTakes): a new one while held
@@ -92,7 +96,8 @@ private:
     int    mask = 0, written = 0;
     Voice  voices[kShifts];
     unsigned shifts = 0;
-    bool   rootOn = false, sounding = false;
+    bool   rootOn = false, sounding = false, muted = false;
+    float  muteGain = 1.0f;            // 2.3: the shifted voices' level under setMuted
     float  keyNote = 0.0f, keyNote2 = 0.0f;
     float  gate = 0.0f, rootLevel = 0.0f, rootL = 0.0f, rootR = 0.0f, gain = 0.0f, dryLevel = 0.0f, trimGain = 0.0f;
     bool   first = true;

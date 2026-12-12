@@ -217,6 +217,7 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
         frame = Harmonizer::Frame();
         frameFrozen = false;   // 2.3: a freeze goes through the lead-in again (tone to loop)
         liveHops = 0;
+        takePending = false;
         harmonizerOn = audio;
         audioAnchorReset();   // 2.2
     }
@@ -234,6 +235,7 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
             harmonizer.reset();
             frameFrozen = false;   // 2.3
             liveHops = 0;
+            takePending = false;
             audioAnchorReset();
         }
         frame = Harmonizer::Frame();
@@ -276,11 +278,11 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
                 octaves.process (input + spanStart, left + spanStart, right + spanStart, i + 1 - spanStart, settings);
                 spanStart = i + 1;
                 octaves.setState (DoubleString::octaveShifts (settings), DoubleString::rootVoice (settings),
-                                  stage.isSounding() && (tracker.isActive() || currentMeter.levelDb >= settings.gateOffDb)
-                                      && ! certainMutes (settings),   // 2.3: "Ganz sicher" here too
+                                  stage.isSounding() && (tracker.isActive() || currentMeter.levelDb >= settings.gateOffDb),
                                   tracker.isActive() ? tracker.trackedPitch() : (float) std::max (stage.note(), 0),
                                   doubles.pitch2());
                 octaves.setFrozen (stage.harmonyFrozen(), stage.freezeTakes());   // 2.2: the stage's freeze (R7); 2.3: its takes
+                octaves.setMuted (certainMutes (settings));   // 2.3: "Ganz sicher" here too (5 ms, the violin stays)
                 harmonizerSec += std::chrono::duration<double> (std::chrono::steady_clock::now() - started).count();
             }
             else if (audio)
@@ -415,7 +417,7 @@ void Engine::audioAnchorReset() noexcept
 }
 
 // 2.3: the octave voices of Double-String mode are silent while "Ganz sicher" is in doubt, as the
-// harmonizer's (Frame::mute); a frozen loop plays on.
+// harmonizer's (Frame::mute, OctaveShifter::setMuted); a frozen loop plays on.
 bool Engine::certainMutes (const Settings& s) const noexcept
 {
     return s.response == Response::Certain && tracker.isActive() && ! certain.open && ! stage.harmonyFrozen();
@@ -500,8 +502,8 @@ void Engine::updateHarmonizerFrame (const Settings& s) noexcept
     toneNote = noteNow;
     toneAttack = frame.attack;
     const unsigned takes = stage.freezeTakes();
-    if (takes != frozenTakes)
-        takePending = true;   // 2.3: taken once the tracker is past a leap (below)
+    if (takes != frozenTakes && frameFrozen)
+        takePending = true;   // 2.3: a step take while frozen, taken once the tracker is past a leap (below)
     frozenTakes = takes;
     frame.refreeze = refreezes;
 
@@ -553,7 +555,10 @@ void Engine::updateHarmonizerFrame (const Settings& s) noexcept
 
         // The frozen voices are played from the tone as it was when the freeze began.
         if (! frameFrozen)
+        {
             frozenPitch = tracker.isActive() ? tracker.trackedPitch() : (float) std::max (lastRoot, 0);
+            takePending = false;   // 2.3: a fresh freeze takes the tone itself
+        }
         frameFrozen = true;
 
         frame.frozen = true;
@@ -866,6 +871,7 @@ void Engine::doubleHop (const Settings& s)
     }
 
     // The audio voices: octaves of both notes (2.3: none while "Ganz sicher" holds them back).
+    currentMeter.audioVoiceCount = 0;
     if (s.audioHarmony && ! certainMutes (s))
     {
         const unsigned shifts = DoubleString::octaveShifts (s);

@@ -286,6 +286,38 @@ inline void audio23CertainReview()
         check (sounding > 50, "%s: the voices sound before the scratch (%d hops)", octaveMode ? "Double-String" : "harmonizer", sounding);
     }
 
+    // Double-String mode: OctaveShifter::setMuted silences the octave voices within a few ms; the root
+    // voice (with "Nur Harmoniestimmen" the violin itself) plays on.
+    {
+        std::vector<float> in ((size_t) fs), left (in.size()), right (in.size());
+        for (size_t i = 0; i < in.size(); ++i)
+            in[i] = (float) (0.5 * std::sin (2.0 * 3.14159265358979 * 220.0 * (double) i / fs));
+        vm::Settings os;
+        os.dryKill = true;
+        os.stereoSpread = 0.0f;
+        const auto db = [] (double a, double b) { return 20.0 * std::log10 ((a + 1.0e-12) / (b + 1.0e-12)); };
+        for (int root = 0; root < 2; ++root)
+        {
+            vm::OctaveShifter o;
+            o.prepare (fs);
+            o.setState (root ? 0u : 4u, root == 1, true, 57.0f);   // +12, or the root voice alone
+            for (size_t pos = 0; pos + 64 <= in.size(); pos += 64)
+            {
+                o.setMuted (pos >= (size_t) (0.5 * fs) && pos < (size_t) (0.7 * fs));
+                o.process (in.data() + pos, left.data() + pos, right.data() + pos, 64, os);
+            }
+            const double before = hzRms (left, (long long) (0.4 * fs), (long long) (0.49 * fs));
+            const double muted = hzRms (left, (long long) (0.508 * fs), (long long) (0.69 * fs));
+            const double back = hzRms (left, (long long) (0.75 * fs), (long long) (0.9 * fs));
+            info ("OctaveShifter %s: muted %.1f dB, after %.1f dB", root ? "root voice" : "octave voice", db (muted, before), db (back, before));
+            if (root)
+                check (std::abs (db (muted, before)) < 1.0, "the root voice (the violin) is muted too (%.1f dB)", db (muted, before));
+            else
+                check (db (muted, before) < -40.0, "the octave voice is not muted within 8 ms (%.1f dB)", db (muted, before));
+            check (std::abs (db (back, before)) < 1.0, "%s: not back after the mute (%.1f dB)", root ? "root" : "octave", db (back, before));
+        }
+    }
+
     // The harmonizer: muted, then frozen while still muted (a frozen frame is never muted).
     {
         vm::Harmonizer h;

@@ -193,7 +193,30 @@ void MidiRemote::setBinding (int paramIndex, const Binding& newBinding)
         return;
 
     bindings[(size_t) paramIndex] = b;
+    clearFreezeTwin ((size_t) paramIndex);
     sendChangeMessage();
+}
+
+// 2.3: "Freeze Harmonie" (on/off, the id of 2.2) and "Harmonie halten (Taster)" write the same switch
+// in opposite ways: on one pedal together they cancel out (the button looks dead). Assigning one of
+// them to a control takes that control from the other.
+void MidiRemote::clearFreezeTwin (size_t index)
+{
+    const auto& all = params::all();
+    if (index >= all.size() || index >= bindings.size())
+        return;
+    const juce::String twinId = all[index].id == "freezeHarmony" ? "freezeHarmonyButton"
+                              : (all[index].id == "freezeHarmonyButton" ? "freezeHarmony" : juce::String());
+    if (twinId.isEmpty())
+        return;
+    const int twin = params::indexOf (twinId);
+    if (! juce::isPositiveAndBelow (twin, (int) bindings.size()))
+        return;
+    const auto& b = bindings[index];
+    auto& other = bindings[(size_t) twin];
+    if (b.type != Binding::Type::Off && other.type == b.type && other.number == b.number
+        && (other.channel == 0 || b.channel == 0 || other.channel == b.channel))
+        other = Binding();
 }
 
 juce::String MidiRemote::toJson() const
@@ -352,7 +375,14 @@ void MidiRemote::handleAsyncUpdate()
             incoming.data[1] = m.number;
             incoming.data[2] = isProgram ? (uint8_t) 0 : m.value;
             if (echo.isEcho (incoming, nowMs()))
+            {
+                // 2.3: a release still reaches a button that is down (Harmonie halten): after a quick
+                // tap our "off" for it may be in the window, byte for byte the next release. Releasing
+                // a button that is up does nothing, so a real echo stays harmless.
+                if (isNoteOff || (! isProgram && ! isNote && m.value < 64))
+                    releaseButtons (isNoteOff ? Binding::Type::Note : Binding::Type::Controller, channel, m.number, m.value);
                 continue;
+            }
         }
 
         if (isProgram)
@@ -373,14 +403,7 @@ void MidiRemote::handleAsyncUpdate()
         if (isNoteOff)
         {
             lastText = "Note " + juce::String ((int) m.number) + " aus, Kanal " + juce::String (channel);
-            const auto& all = params::all();
-            for (size_t i = 0; i < bindings.size() && i < all.size(); ++i)
-            {
-                const auto& b = bindings[i];
-                if (all[i].momentary && b.type == Binding::Type::Note && b.number == m.number
-                    && (b.channel == 0 || b.channel == channel) && onParam)
-                    onParam ((int) i, true, 0);
-            }
+            releaseButtons (Binding::Type::Note, channel, m.number, 0);
             continue;
         }
 
@@ -397,6 +420,7 @@ void MidiRemote::handleAsyncUpdate()
             b.type = type;
             b.channel = channel;
             b.number = m.number;
+            clearFreezeTwin ((size_t) learning);   // 2.3
             learning = -1;
             sendChangeMessage();
             continue;
@@ -412,6 +436,18 @@ void MidiRemote::handleAsyncUpdate()
                 onParam ((int) i, isNote, m.value);
             }
         }
+    }
+}
+
+// 2.3: a release (note-off, controller below 64) for the buttons (Param::momentary) bound to it
+void MidiRemote::releaseButtons (Binding::Type type, int channel, int number, int value)
+{
+    const auto& all = params::all();
+    for (size_t i = 0; i < bindings.size() && i < all.size(); ++i)
+    {
+        const auto& b = bindings[i];
+        if (all[i].momentary && b.type == type && b.number == number && (b.channel == 0 || b.channel == channel) && onParam)
+            onParam ((int) i, type == Binding::Type::Note, type == Binding::Type::Note ? 0 : value);
     }
 }
 

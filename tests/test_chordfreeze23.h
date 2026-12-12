@@ -154,6 +154,18 @@ inline void harmonizerStepFreeze()
     const double refC = hzAmplitude (ref, tailA, tailB, fs, c5), refE = hzAmplitude (ref, tailA, tailB, fs, e5);
     info ("no step: tail C5 %.4f, E5 %.4f", refC, refE);
     check (refC > 4.0 * refE && refC > 1.0e-3, "without a step the frozen C chord sounds on (C5 %.4f, E5 %.4f)", refC, refE);
+    {
+        // review 2.3: the first freeze is one take, no second one right after it, never thawed in between
+        unsigned most = 0;
+        bool thawed = false, seen = false;
+        for (const Look& l : lRef)
+        {
+            most = std::max (most, l.refreeze);
+            thawed = thawed || (seen && ! l.frozen && l.t < 3.3);
+            seen = seen || l.frozen;
+        }
+        check (most == 0 && ! thawed, "an ordinary freeze took again (refreeze %u) or thawed (%d)", most, (int) thawed);
+    }
 
     // Step during a tone that has sounded 0.8 s: MIDI and audio take E's chord at once, still frozen.
     {

@@ -116,6 +116,8 @@ private:
     void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage&) override;
     void handleAsyncUpdate() override;
     void tryOpen();
+    void releaseButtons (Binding::Type, int channel, int number, int value);   // 2.3
+    void clearFreezeTwin (size_t index);                                       // 2.3
 
     // 2.2: feedback
     void timerCallback() override;

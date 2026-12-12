@@ -228,25 +228,26 @@ void DiagnosisRecorder::startExport (const juce::File& parent)
     progress.store (0.0f);
     std::shared_ptr<vm::diag::Recorder> recorder = owner;   // kept alive by this job if the switch goes off
     std::weak_ptr<bool> token = alive;
+    // 2.3: the export's own settings history, taken here on the message thread, where a new recording
+    // (switched off and on, a device restart) starts the shared one anew (SettingsLog::restart)
+    auto settingsCopy = std::make_shared<vm::diag::SettingsLog>();
+    settingsCopy->assign (log);
 
     // Off the audio thread and the message thread: the copy takes a few hundredths of a second
     // while the recording goes on (DiagRing.h), writing takes a second or two.
-    exporter = std::thread ([this, recorder, info, parentPath, name, token]
+    exporter = std::thread ([this, recorder, settingsCopy, info, parentPath, name, token]
     {
         std::string error, folder;
         double seconds = 0.0;
         bool ok = false;
         {
             const vm::diag::Snapshot snapshot = recorder->snapshot();
-            // 2.3: the settings history as it is now, the export's own: switching the recording off and
-            // on (or a device restart) while it writes starts the shared one anew (SettingsLog::restart)
-            vm::diag::SettingsLog settingsCopy;
-            settingsCopy.assign (log);
+            settingsCopy->appendNewer (log);   // what was handed over until the snapshot
             seconds = snapshot.seconds();
             if (snapshot.length() > 0)
             {
                 folder = vm::calib::detail::uniqueFolder (parentPath, name);
-                ok = vm::diag::writeFolder (folder, snapshot, settingsCopy, info, error, &progress);
+                ok = vm::diag::writeFolder (folder, snapshot, *settingsCopy, info, error, &progress);
             }
             else
             {

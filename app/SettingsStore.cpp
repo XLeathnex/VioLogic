@@ -46,6 +46,7 @@ namespace key
     // added in 2.3
     constexpr const char* ownVoicings = "ownVoicings";
     constexpr const char* diagnosisRecording = "diagnosisRecording";
+    constexpr const char* ownVoicingChosen = "ownVoicingChosen";
     constexpr const char* midiMainBefore = "midiMainBeforeOff";
     constexpr const char* midiHarmonyBefore = "midiHarmonyBeforeOff";
 }
@@ -130,6 +131,7 @@ AppSettings SettingsStore::load()
     s.midiFeedbackOutput = props.getValue (key::midiFeedbackOutput);
     s.midiFeedbackProgram = props.getBoolValue (key::midiFeedbackProgram, false);
     s.ownVoicingsJson = props.getValue (key::ownVoicings);   // 2.3: missing = none
+    s.ownVoicingChosen = props.getValue (key::ownVoicingChosen);
     s.diagnosisRecording = props.getBoolValue (key::diagnosisRecording, true);   // 2.3: on unless switched off
     s.midiMainBefore = props.getBoolValue (key::midiMainBefore, true);           // 2.3: "MIDI an" after a restart
     s.midiHarmonyBefore = props.getBoolValue (key::midiHarmonyBefore, true);
@@ -181,6 +183,8 @@ void SettingsStore::save (const AppSettings& s)
     props.setValue (key::midiFeedbackProgram, s.midiFeedbackProgram);
     if (s.ownVoicingsJson.isNotEmpty() || props.containsKey (key::ownVoicings))   // 2.3
         props.setValue (key::ownVoicings, s.ownVoicingsJson);
+    if (s.ownVoicingChosen.isNotEmpty() || props.containsKey (key::ownVoicingChosen))
+        props.setValue (key::ownVoicingChosen, s.ownVoicingChosen);
     props.setValue (key::diagnosisRecording, s.diagnosisRecording);   // 2.3
     props.setValue (key::midiMainBefore, s.midiMainBefore);
     props.setValue (key::midiHarmonyBefore, s.midiHarmonyBefore);

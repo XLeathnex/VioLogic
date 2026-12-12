@@ -78,6 +78,8 @@ void OctaveShifter::reset() noexcept
         voice.level = voice.gL = voice.gR = 0.0f;
     }
     gate = rootLevel = rootL = rootR = gain = dryLevel = trimGain = 0.0f;
+    muted = false;   // 2.3
+    muteGain = 1.0f;
     first = true;
     limEnv = 0.0;
     clipHold = 0;
@@ -276,6 +278,7 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
     const float attack = (float) (1.0 / (kAttackSec * fs));
     const float release = (float) (1.0 / (std::max (kMinReleaseSec, 0.001 * (double) clampf (s.releaseMs, 0.0f, 3000.0f)) * fs));
     const float fade = (float) (1.0 / (kVoiceFadeSec * fs));
+    const float muteDown = (float) (1.0 / (0.005 * fs)), muteUp = (float) (1.0 / (0.015 * fs));   // 2.3
     const float smooth = (float) (1.0 - std::exp (-1.0 / (kGainSmoothSec * fs)));
 
     for (int i = 0; i < numSamples; ++i)
@@ -295,7 +298,9 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
         written = (written + 1) & mask;
 
         gate = sounding ? std::min (1.0f, gate + attack) : std::max (0.0f, gate - release);
-        heard = sounding ? std::min (heardMax, heard + 1) : 0;
+        // 2.3: a freeze loops only voices that sounded unmuted for the lead-in (not the dip of a mute)
+        heard = sounding && ! muted ? std::min (heardMax, heard + 1) : 0;
+        muteGain = muted ? std::max (0.0f, muteGain - muteDown) : std::min (1.0f, muteGain + muteUp);
         gain += (gainTarget - gain) * smooth;
         loopGain += (loopTarget - loopGain) * smooth;
         trimGain += (trim - trimGain) * smooth;
@@ -350,7 +355,7 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
                 weight += g;
             }
             const float y = (float) voice.cut.process ((double) (sum / std::max (weight, 0.5f)))
-                          * voice.level * gate;
+                          * voice.level * gate * muteGain;
             outL += y * voice.gL;
             outR += y * voice.gR;
         }

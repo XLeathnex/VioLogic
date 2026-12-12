@@ -459,6 +459,7 @@ private:
     // 2.3
     juce::TextButton midiButton;     // "MIDI an/aus" beside the master switch
     double freezeStateAtPress = 0.0; // the MIDI status of the button while it is down (feedbackState)
+    int freezeSwitchLast = -1;       // the last controller state of "Freeze Harmonie" (0/1), -1 none yet
     vm::ChordFreeze chordFreeze;     // the two modes of "Harmonie halten"
     struct PressListener;            // the freeze button's press and release
     std::unique_ptr<PressListener> freezePressListener;

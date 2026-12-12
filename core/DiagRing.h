@@ -535,6 +535,24 @@ public:
         last = other.last;
     }
 
+    /** Adds `other`'s entries newer than this log's newest (versions only grow, restart() keeps
+        the newest): an export's copy brought up to the moment of its snapshot. */
+    void appendNewer (const SettingsLog& other)
+    {
+        if (&other == this)
+            return;
+        const std::scoped_lock lock (mutex, other.mutex);
+        const uint32_t newest = entries.empty() ? 0u : entries.back().version;
+        for (const Entry& e : other.entries)
+            if (e.version > newest)
+                entries.push_back (e);
+        if (other.last > last)
+        {
+            last = other.last;
+            lastText = other.lastText;
+        }
+    }
+
     bool find (uint32_t version, Settings* settings, std::string* text) const
     {
         const std::lock_guard<std::mutex> lock (mutex);

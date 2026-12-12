@@ -1595,7 +1595,8 @@ void OutputStage::updateSecond (int offset, MidiEventList& out)
     {
         const scale::Voices v = voicesFor (note, cfg, false);
         for (int i = 0; i < v.count; ++i)
-            if (! harmonyHas (harmonyChannel, v.notes[i]) && ! frozenHas (harmonyChannel, v.notes[i]))
+            if (! harmonyHas (harmonyChannel, v.notes[i]) && ! frozenHas (harmonyChannel, v.notes[i])
+                && ! (channel == harmonyChannel && v.notes[i] == note))   // 2.3: the second note itself sounds there
                 voices[count++] = v.notes[i];
     }
 

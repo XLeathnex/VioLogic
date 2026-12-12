@@ -139,7 +139,8 @@ namespace
     const char* const kFrozenTip =
         "Erkennung aus: Der Verlauf steht still. Mit den Scrollbalken, dem Mausrad oder durch Ziehen mit der Maus "
         "lassen sich die letzten 10 Minuten durchsehen, waagrecht die Zeit, senkrecht die Tonh\xc3\xb6he; der Zoom "
-        "bleibt aktiv. Eine gestrichelte senkrechte Linie zeigt, wo die Erkennung zwischendurch aus war. Mit der "
+        "bleibt aktiv. Eine gestrichelte senkrechte Linie markiert einen Sprung in der Zeit: Dort war die Erkennung "
+        "aus oder das Fenster nicht sichtbar (minimiert). Mit der "
         "Erkennung an l\xc3\xa4uft die Anzeige wieder live.";
 
     // 2.3: the scroll range of the frozen pitch axis: C0 to C9
@@ -1081,7 +1082,8 @@ void LiveDisplay::paintBands (juce::Graphics& g, const Layout& l)
         age = end + 1;
     }
 
-    // where the master switch was off in between: the time jumps there, a dashed line marks it
+    // where the master switch was off in between or the window was minimised (2.3): the time jumps
+    // there, a dashed line marks it
     const float dashes[] = { 3.0f, 3.0f };
     g.setColour (colour::silver.withAlpha (0.45f));
     for (const auto first : breaks)

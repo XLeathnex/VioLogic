@@ -370,7 +370,8 @@ MainComponent::MainComponent (const Options& o) : options (o)
                                        "bis zum n\xc3\xa4" "chsten Druck. Wieder 4 s halten: zur\xc3\xbc" "ck zum Ein/Aus-Modus, der Akkord endet. "
                                        "Per MIDI: \xe2\x80\x9eHarmonie halten (Taster, 4 s = Step)\xe2\x80\x9c lernen, dann dr\xc3\xbc" "ckt eine Note von Note-on "
                                        "bis Note-off, ein Controller von Wert 64 bis unter 64. Ein rastender Fu\xc3\x9fschalter (latching) kann nicht "
-                                       "kurz und lang unterscheiden: ihn auf \xe2\x80\x9e" "Freeze Harmonie\xe2\x80\x9c legen (an/aus wie bis 2.2) und "
+                                       "kurz und lang unterscheiden: ihn auf \xe2\x80\x9e" "Freeze Harmonie\xe2\x80\x9c legen (an/aus wie bis 2.2, im Step-Modus nimmt jedes "
+                                       "Umlegen den gespielten Akkord) und "
                                        "\xe2\x80\x9e" "Freeze Harmonie: Step-Modus an/aus\xe2\x80\x9c auf einen zweiten Schalter."));
     freezePressListener = std::make_unique<PressListener> (*this);
     freezeHarmonyButton.addMouseListener (freezePressListener.get(), false);
@@ -621,6 +622,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
 
     setupName (voicingName, "Voicing");
     ownVoicings = ownvoicings::fromJson (settings.ownVoicingsJson);   // 2.3
+    selectedOwn = ownvoicings::indexOf (ownVoicings, settings.ownVoicingChosen);
     rebuildVoicingMenu();
     voicingBox.setTooltip (U ("Welche Stimmen die Harmonie bildet. In der Liste steht unter jedem Namen die Klangwirkung. "
                               "Nach der Wahl \xc3\xb6" "ffnet sich die Intervall-Matrix: Dort lassen sich T\xc3\xb6ne hinzuf\xc3\xbcgen oder abw\xc3\xa4hlen. "
@@ -1444,6 +1446,22 @@ void MainComponent::remoteControl (int paramIndex, bool isNote, int value)
         for (const char* id : kCalibrated)
             if (param.id == id)
                 return;
+    }
+
+    // 2.3: "Freeze Harmonie" (on/off, typically a latching switch): in the step mode every flip takes
+    // the chord played now, as a press of the button would; a value sent again changes nothing.
+    if (param.id == "freezeHarmony")
+    {
+        const int state = value >= 64 ? 1 : 0;
+        const bool flipped = isNote || state != freezeSwitchLast;
+        if (! isNote)
+            freezeSwitchLast = state;
+        if (chordFreeze.stepMode())
+        {
+            if (flipped)
+                chordFreezeTap();
+            return;
+        }
     }
 
     // 2.3: "Harmonie halten" is a button: pressed from note-on (controller >= 64) to note-off (< 64)
@@ -4506,6 +4524,7 @@ void MainComponent::selectOwnVoicing (int index, bool openPanel)
     e.voicing = vm::scale::kFreeVoicing;
     e.freeVoicing = ownVoicings[(size_t) index].voices;
     selectedOwn = index;
+    settings.ownVoicingChosen = ownVoicings[(size_t) index].name;   // saved with the settings below
     applySettingsToControls();
     if (openPanel)
         showVoicingPanel();   // as every type (2.0)
@@ -4514,6 +4533,8 @@ void MainComponent::selectOwnVoicing (int index, bool openPanel)
 void MainComponent::storeOwnVoicings()
 {
     settings.ownVoicingsJson = ownvoicings::toJson (ownVoicings);
+    settings.ownVoicingChosen = juce::isPositiveAndBelow (selectedOwn, (int) ownVoicings.size())
+                              ? ownVoicings[(size_t) selectedOwn].name : juce::String();   // also after a rename
     rebuildVoicingMenu();
     refreshVoicingLabel();   // the selection first: pushSettings reads the voicing from the box
     pushSettings();          // the double-string locks of the menu, and the settings file
