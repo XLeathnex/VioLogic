@@ -187,7 +187,9 @@ const std::vector<Field>& table()
         flag   ("doubleString",  &E::doubleString),
         whole  ("doubleChannel", &E::doubleChannel, 0, 16),   // 2.3
         flag   ("midiMain",      &E::midiMain),      // 2.2: MIDI outputs
-        flag   ("midiHarmony",   &E::midiHarmony)
+        flag   ("midiHarmony",   &E::midiHarmony),
+        // since 2.3
+        inProfile (flag ("bleedSuppression", &E::bleedSuppression))   // 2.3: "Leersaiten-D\xc3\xa4mpfung", Geigen-Preset
     };
     return list;
 }

@@ -81,6 +81,7 @@ void Engine::prepare (double sampleRate)
     const float absMinHz = (float) noteToHz ((double) kAbsLowestNote - kRangeMarginSemis, kMinA4Hz);
     const float absMaxHz = (float) noteToHz ((double) kAbsHighestNote + kRangeMarginSemis, kMaxA4Hz);
     detector.prepare (fs, absMinHz, absMaxHz, hop);   // 2.2: one cached correlation block per hop
+    bleed.prepare (fs, hop, absMinHz, absMaxHz);      // 2.3
     tracker.prepare (fs / (double) hop);
     stage.prepare (fs / (double) hop);
     chords.prepare (fs / (double) hop);   // timing only: the chord and its key stay
@@ -118,6 +119,7 @@ void Engine::reset()
     lowpassB.reset();
     highpass.reset();
     detector.reset();
+    bleed.reset();   // 2.3
     tracker.reset();
     stage.reset();
     lastRevoices = stage.revoiceCount();
@@ -178,6 +180,7 @@ void Engine::configure (const Settings& s)
 
     // Rumble, bow handling and the strings below the range are kept out.
     highpass.setHighpass (fs, 0.6 * noteToHz ((double) lowest, a4), 0.70710678);
+    bleed.configure (detector, lowest, a4);   // 2.3: the same search, the instrument's open strings
 }
 
 Settings Engine::effective (const Settings& s) noexcept
@@ -639,8 +642,14 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
     PitchDetector::Result r;
     const int shortWindow = (int) std::lround (fs * kLevelWindowSec);
     const float shortLevelDb = (float) (10.0 * std::log10 (detector.meanSquare (shortWindow) + 1.0e-12));
+    if (s.bleedSuppression)   // 2.3: the comb-filtered history follows every hop while the setting is on
+        bleed.push (hopCount, hopBuffer.data(), hop, tracker.isActive(), tracker.trackedPitch(), s.gateOffDb);
     if (tracker.isActive() || shortLevelDb >= s.gateDb - kIdleSkipDb)
+    {
         r = detector.analyse (hint, tracker.wantsHint());
+        if (s.bleedSuppression)
+            bleed.decide (r, hint, tracker.wantsHint());   // 2.3: a ringing open string masked
+    }
 
     // Level over a whole number of periods (at least 5 ms), so it does not
     // flutter at the rate of a low string. While a note sounds, its own period

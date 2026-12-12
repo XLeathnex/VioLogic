@@ -21,6 +21,7 @@ const ProfileField kProfileFields[kProfileFieldCount] = {
     { "jumpLockMs",         "Sprungschutz-Sperrzeit" },
     { "bridgeMs",           "\xc3\x9c" "berbr\xc3\xbc" "ckung" },
     { "lowestNote",         "Tiefster Ton" },
+    { "bleedSuppression",   "Leersaiten-D\xc3\xa4mpfung" },   // 2.3
     { "padDeadZone",        "Kamera-Totzone" },
     { "harmonyLevelCurve",  "Pegel je Saite" }   // 2.2
 };
@@ -86,8 +87,9 @@ namespace
             case 10: return ! near (a.jumpLockMs, b.jumpLockMs);
             case 11: return ! near (a.bridgeMs, b.bridgeMs);
             case 12: return a.lowestNote != b.lowestNote;
-            case 13: return ! near (a.deadZone, b.deadZone);
-            case 14: return ! sameCurve (a.levelCurve, b.levelCurve);
+            case 13: return a.bleedSuppression != b.bleedSuppression;   // 2.3
+            case 14: return ! near (a.deadZone, b.deadZone);
+            case 15: return ! sameCurve (a.levelCurve, b.levelCurve);
             default: return false;
         }
     }
@@ -103,6 +105,7 @@ ProfileValues ProfileValues::of (const Settings& s, float zone) noexcept
     v.jumpWindowMs = s.jumpWindowMs;             v.jumpLockMs = s.jumpLockMs;     v.bridgeMs = s.bridgeMs;
     v.lowestNote = s.lowestNote;                 v.deadZone = zone;
     v.levelCurve = s.harmonyLevelCurve;
+    v.bleedSuppression = s.bleedSuppression;     // 2.3
     return v;
 }
 
@@ -115,6 +118,7 @@ void ProfileValues::applyTo (Settings& s) const noexcept
     s.jumpWindowMs = jumpWindowMs;               s.jumpLockMs = jumpLockMs;       s.bridgeMs = bridgeMs;
     s.lowestNote = lowestNote;
     s.harmonyLevelCurve = levelCurve;
+    s.bleedSuppression = bleedSuppression;       // 2.3
 }
 
 ProfileValues ProfileValues::clamped() const noexcept

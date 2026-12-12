@@ -2,7 +2,8 @@
 //
 // A profile is what belongs to one violin with its pickup: the 13 detection
 // values (input gain, In and Out threshold, both octave guards, the jump guard,
-// the bridge, the lowest note, which also gives the number of strings), the
+// the bridge, the lowest note, which also gives the number of strings; 2.3: and
+// the open-string bleed suppression, the 14th), the
 // camera dead zone and (2.2) the harmony level per string. In the UI it is the
 // "Geigen-Preset"; the presets are the "Sound-Presets". Presets no longer
 // change them (vm::keepOnPresetLoad), the calibration sets them for the active
@@ -32,22 +33,23 @@ struct ProfileValues
     int   lowestNote = 34;
     float deadZone = 0.06f;            ///< CameraSettings::pad.deadZone
     Curve levelCurve = curve::defaultLevel();   ///< 2.2: Settings::harmonyLevelCurve ("Pegel je Saite"), filled by the calibration
+    bool  bleedSuppression = false;    ///< 2.3: Settings::bleedSuppression ("Leersaiten-D\xc3\xa4mpfung"); a profile of 2.2 has none: off
 
     static constexpr float kMinDeadZone = 0.03f, kMaxDeadZone = 0.25f;
     static constexpr float kLegacyMaxDeadZone = 0.15f;   ///< = CameraSettings::kLegacyMaxDeadZone: 2.0 clamps to this
 
     static ProfileValues of (const Settings&, float deadZone) noexcept;
-    void applyTo (Settings&) const noexcept;             ///< the 13 engine fields and the level curve; the dead zone is the caller's
+    void applyTo (Settings&) const noexcept;             ///< the 14 engine fields and the level curve; the dead zone is the caller's
     ProfileValues clamped() const noexcept;              ///< the ranges of the settings table, Out <= In, the curve sanitised
 };
 
-/** Key (settings file, presets, profile JSON) and German label of each value, in the order of
-    ProfileValues; the first 13 are the table rows of Scope::profile, then "padDeadZone" and
+/** Key (settings file, presets, profile JSON) and German label of each value; the first 14 are
+    the table rows of Scope::profile (2.3: "bleedSuppression" the 14th), then "padDeadZone" and
     (2.2) "harmonyLevelCurve", the curve row of the profile. */
 struct ProfileField { const char* key; const char* label; };
-constexpr int kProfileFieldCount = 15;
-constexpr int kProfileTableFields = 13;                  ///< the plain table rows (Scope::profile)
-constexpr int kProfileDeadZoneField = 13, kProfileLevelCurveField = 14;
+constexpr int kProfileFieldCount = 16;                   // 2.3: + bleedSuppression
+constexpr int kProfileTableFields = 14;                  ///< the plain table rows (Scope::profile)
+constexpr int kProfileDeadZoneField = 14, kProfileLevelCurveField = 15;
 extern const ProfileField kProfileFields[kProfileFieldCount];
 
 /** 2.2: the string count of the "Geigen-Preset": 4 .. 7, as calib::Instrument::fromLowestNote

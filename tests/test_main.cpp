@@ -132,6 +132,7 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_stage22.h"   // 2.2: harmony channel, root switch, glissando lock, short notes, second note
 #include "test_doublestring.h"   // 2.2 beta
 #include "test_harmonizer22.h"   // 2.2: audio harmonizer
+#include "test_bleed23.h"   // 2.3: open-string bleed suppression
 #include "test_integration22.h"   // 2.2: audio and MIDI harmony together
 #include "test_midiout22.h"   // 2.2: MIDI-Hauptstimme / MIDI-Harmonien
 #include "test_octavefreeze22.h"   // 2.2: double-string freeze and glissando lock (review fixes)
@@ -1341,6 +1342,12 @@ const TestCase kTests[] = {
     { "chord freeze 2.3: step in the audio voices", harmonizerStepFreeze },
     { "chord freeze 2.3: step in the octave shifter", octaveStepFreeze },
     { "chord freeze 2.3: the button", chordFreezeButton },
+    // 2.3: open-string bleed suppression
+    { "bleed 2.3: ringing open string, new note", bleedOpenStringRinging },
+    { "bleed 2.3: open string bowed again", bleedOpenStringRebowed },
+    { "bleed 2.3: off, no open string, profile", bleedOffIdentical },
+    { "bleed 2.3: audio harmonizer follows", bleedAudioHarmonizer },
+    { "bleed 2.3: cost", bleedCost },
 };
 
 } // namespace

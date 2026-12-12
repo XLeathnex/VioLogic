@@ -50,6 +50,10 @@ public:
         (the default). Never allocates. */
     void setOpenStrings (const float* openHz, int count) noexcept;
 
+    /** 2.3: the search range, window and open strings of `other`, which was prepared with the
+        same arguments (BleedGuard's second detector). Never allocates. */
+    void follow (const PitchDetector& other) noexcept;
+
     void reset() noexcept;
 
     /** Appends samples to the history. */

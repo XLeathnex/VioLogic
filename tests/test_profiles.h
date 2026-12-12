@@ -201,7 +201,7 @@ void profilesOutsideChanges()
     check (vm::outsideChanges (outside, profile).empty(), "profile 0.20, plain key 0.15 (2.0's clamp): no change");
     outside.deadZone = 0.10f;
     changes = vm::outsideChanges (outside, profile);
-    check (changes.size() == 1 && changes[0] == 13, "profile 0.20, plain key 0.10: {13}");
+    check (changes.size() == 1 && changes[0] == vm::kProfileDeadZoneField, "profile 0.20, plain key 0.10: {dead zone}");
 
     // A profile below 0.15 is not clamped by 2.0, so 0.15 outside is a real change.
     auto narrow = profile;
@@ -209,7 +209,7 @@ void profilesOutsideChanges()
     outside = narrow;
     outside.deadZone = 0.15f;
     changes = vm::outsideChanges (outside, narrow);
-    check (changes.size() == 1 && changes[0] == 13, "profile 0.12, plain key 0.15: a change");
+    check (changes.size() == 1 && changes[0] == vm::kProfileDeadZoneField, "profile 0.12, plain key 0.15: a change");
     outside.deadZone = 0.12f;
     check (vm::outsideChanges (outside, narrow).empty(), "profile 0.12, plain key 0.12: no change");
 
@@ -237,7 +237,7 @@ void profilesOutsideChanges()
     outside = profile;
     outside.levelCurve = vm::curve::defaultLevel();
     changes = vm::outsideChanges (outside, profile);
-    check (changes.size() == 1 && changes[0] == vm::kProfileLevelCurveField, "a different level curve: {14}");
+    check (changes.size() == 1 && changes[0] == vm::kProfileLevelCurveField, "a different level curve: {level curve}");
     outside.levelCurve = profile.levelCurve;
     outside.levelCurve.y[1] += 5.0e-5f;
     check (vm::outsideChanges (outside, profile).empty(), "a level curve within 1e-4: no change");
@@ -436,13 +436,13 @@ void profilesTableAgrees()
 {
     using namespace profiletest;
 
-    // The rows marked profile are exactly kProfileFields[0..12]; then the camera's key and the level curve.
+    // The rows marked profile are exactly kProfileFields[0..13] (2.3: + bleedSuppression); then the camera's key and the level curve.
     const auto keys = vm::settingsfile::keysOf (Field::Scope::profile);
-    check (keys.size() == 13 && vm::kProfileTableFields == 13, "13 profile rows in the table (got %d)", (int) keys.size());
+    check (keys.size() == 14 && vm::kProfileTableFields == 14, "14 profile rows in the table (got %d)", (int) keys.size());
     std::set<std::string> fromTable (keys.begin(), keys.end()), fromProfile;
     for (int i = 0; i < vm::kProfileTableFields; ++i)
         fromProfile.insert (vm::kProfileFields[i].key);
-    check (fromTable == fromProfile && fromProfile.size() == 13, "the table's profile rows are kProfileFields[0..12]");
+    check (fromTable == fromProfile && fromProfile.size() == 14, "the table's profile rows are kProfileFields[0..13]");
     check (std::string (vm::kProfileFields[vm::kProfileDeadZoneField].key) == "padDeadZone", "the 14th value is the camera's padDeadZone");
     check (std::string (vm::kProfileFields[vm::kProfileLevelCurveField].key) == vm::settingsfile::kHarmonyLevelCurve,
            "the 15th value is the harmony level curve (2.2)");
