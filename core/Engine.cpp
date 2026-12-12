@@ -676,6 +676,21 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
                 in.octaveDoubt = false;
             }
         }
+        // 2.3: a double stop blurs the single period. Where the spectrum confirms the estimate, its
+        // clarity is raised so the tracker starts (it often stayed silent); an estimate at the common
+        // subharmonic of the notes found is replaced by the lowest of them.
+        float lowest = 0.0f;
+        if (in.voiced && in.clarity < 0.9f && doubles.confirms (in.pitch))
+        {
+            in.clarity = in.hintClarity = 0.9f;
+            in.octaveDoubt = false;
+        }
+        else if (in.voiced && doubles.underneath (in.pitch, lowest))
+        {
+            in.pitch = lowest;
+            in.clarity = in.hintClarity = std::max (in.clarity, 0.95f);
+            in.octaveDoubt = false;
+        }
     }
 
     hopEvents.clear();
@@ -831,7 +846,8 @@ void Engine::appendAllNotesOff (const Settings& s, int offset, MidiEventList& ou
     for (int channel = 0; channel < 16; ++channel)
     {
         const bool solo = s.mpe ? channel >= 1 : channel == mainChannel;
-        if (! solo && ! (s.triad && channel == harmonyChannel))
+        const bool second = s.doubleString && channel == s.doubleChannel - 1;   // 2.3: the second note's own channel
+        if (! solo && ! second && ! (s.triad && channel == harmonyChannel))
             continue;
 
         MidiEvent e;

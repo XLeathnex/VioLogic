@@ -73,6 +73,14 @@ public:
         strings of equal strength have no clear single period). */
     bool stablePair (float& lower, float& upper) const noexcept;
 
+    /** 2.3: the lowest note found has stayed the same for the last analyses, and `estimate` (the
+        period detector's note) is one of the notes found: the spectrum confirms it. A double stop
+        lowers the clarity of the single period, so the tracker would not start on it otherwise. */
+    bool confirms (float estimate) const noexcept;
+    /** 2.3: `estimate` lies far under the stable notes found, at their common subharmonic (what a
+        period detector hears in a double stop); `lowest` is then the lowest note found. */
+    bool underneath (float estimate, float& lowest) const noexcept;
+
     /** `note` lies a whole-number ratio (2 to 8) under both notes of a pair: their common
         subharmonic, which a period detector hears in two strings of equal strength. */
     static bool subharmonic (float note, float lower, float upper) noexcept;
@@ -143,6 +151,13 @@ private:
     long long analysisCount = 0;
     int    pairAgree = 0;      // analyses in a row with the same two notes
     int    pairNotes[2] = { -1, -1 };
+    int    lowAgree = 0, lowNote = -1;   // 2.3: analyses in a row with the same lowest note
+    int    openNotes[8] = {}, openCount = 0, openFor = -1;   // 2.3: the open strings (level rule)
+
+    int    lastMain = -1, oldMain = -1, oldMainAge = 1000;   // 2.3: the main note before the last change
+
+    bool  isOpen (float note) const noexcept;   // 2.3
+    int   windowAnalyses() const noexcept;      // 2.3
 
     // the second note
     int   second = -1;            // the second note the player sounds, or -1

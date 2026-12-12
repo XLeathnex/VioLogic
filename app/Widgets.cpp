@@ -805,6 +805,17 @@ void LiveDisplay::paintNote (juce::Graphics& g, juce::Rectangle<float> r)
         g.setFont (small);
         g.drawSingleLineText (octave, juce::roundToInt (r.getX() + wBig + 1.0f), juce::roundToInt (baseline));
         noteRight = r.getX() + wBig + 1.0f + juce::GlyphArrangement::getStringWidth (small, octave);
+
+        // 2.3: Double-String: the second note sent, beside the first ("+ D4"), so a double stop is seen at once
+        if (f.active && f.note2 >= 0 && f.note2 != shown)
+        {
+            const auto second = font (36.0f);
+            const auto text2 = "+ " + noteName (f.note2);
+            g.setColour (colour::crimson);
+            g.setFont (second);
+            g.drawSingleLineText (text2, juce::roundToInt (noteRight + 10.0f), juce::roundToInt (baseline));
+            noteRight += 10.0f + juce::GlyphArrangement::getStringWidth (second, text2);
+        }
     }
 
     // 2.2: the chord all sounding notes form, large, with its notes under it

@@ -134,6 +134,7 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_integration22.h"   // 2.2: audio and MIDI harmony together
 #include "test_midiout22.h"   // 2.2: MIDI-Hauptstimme / MIDI-Harmonien
 #include "test_octavefreeze22.h"   // 2.2: double-string freeze and glissando lock (review fixes)
+#include "test_doublestring23.h"   // 2.3: double-string repair
 
 //==============================================================================
 // Single bowed notes over the whole range of a 7-string violin.
@@ -1329,6 +1330,10 @@ const TestCase kTests[] = {
     { "double string: freeze follows the stage", octaveFreezeFollowsStage },
     { "double string: freeze loop, level, clip LED", octaveFreezeLoop },
     { "double string: no glissando lock", doubleStringNoGlissLock },
+    // 2.3: double-string repair (realistic double stops, no false second notes, own channel)
+    { "double string 2.3: realistic double stops", doubleString23Realistic },
+    { "double string 2.3: no false second note", doubleString23NoFalseSecond },
+    { "double string 2.3: second note on its own channel", doubleString23OwnChannel },
 };
 
 } // namespace

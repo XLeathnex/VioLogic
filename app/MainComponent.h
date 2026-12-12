@@ -497,6 +497,8 @@ private:
     SplitRow stringsLowestRow, harmonyRootRow, glissDoubleRow, channelsRow;
     PairName stringsName, harmonyRootName, glissDoubleName, channelsName;
     juce::String octaveTip;          // the tooltip of the tracking filter button while it is not locked
+    juce::Label doubleChannelName;   // 2.3: Double-String: the second note's channel
+    juce::ComboBox doubleChannelBox;
 
     // status line
     juce::TextButton settingsButton, updateButton, panicButton;
