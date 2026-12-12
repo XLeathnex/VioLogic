@@ -3369,6 +3369,13 @@ AudioHost::Meters MainComponent::demoMeters()
     if (step.note < 0 || ! e.enabled)
     {
         m.levelDb = m.levelMinDb = m.levelMaxDb = -80.0f;
+        // 2.3: the rest's first moment still rings above In without a pitch: the timeline's red band
+        if (e.enabled && t < 0.3 && (e.midiMain || e.audioHarmony || (e.midiHarmony && e.triad)))
+        {
+            m.levelDb = m.levelMaxDb = juce::jmax (e.gateDb + 8.0f, -40.0f);
+            m.levelMinDb = m.levelDb - 2.0f;
+            m.silentWhy = vm::Silent::noPitch;
+        }
         return m;
     }
 
@@ -3415,6 +3422,10 @@ AudioHost::Meters MainComponent::demoMeters()
             for (int i = 0; i < m.triadCount && m.audioVoiceCount < vm::scale::kMaxVoices; ++i)
                 m.audioVoice[m.audioVoiceCount++] = m.triad[i] == m.note ? (float) pitch
                                                                           : (float) m.triad[i] + (float) (pitch - std::round (pitch)) * 0.3f;
+
+        // 2.3: the timeline's layers, as Engine::fillOutputMeter reports them
+        m.midiOut = (e.midiMain && m.active) || (e.midiHarmony && m.triadCount > 0);
+        m.audioOut = m.audioVoiceCount > 0;
     };
 
     const bool sharedChannel = ! e.mpe && e.triadChannel == e.midiChannel;
