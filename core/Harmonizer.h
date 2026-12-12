@@ -48,6 +48,9 @@ public:
                                       ///< follows it, so a new take loops the tone as it is (the level stays the frozen tone's)
         unsigned refreeze = 0;        ///< counts new takes: a change while frozen loops the tone as it is now with these
                                       ///< `semitones` (from `periodSamples`, now that tone's), crossfading from the old chord
+        bool  mute = false;           ///< 2.3: "Ganz sicher": the pitch is in doubt; the live voices fade out within
+                                      ///< a few ms (what still rings on too) and none start until it is false again.
+                                      ///< The marks keep following the tone; the root (Frame::root) is not affected.
     };
 
     Harmonizer();

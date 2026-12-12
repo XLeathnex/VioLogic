@@ -51,6 +51,16 @@
 //     estimate of clarity 0.98 or more, clearly above the start's, bypasses the
 //     octave and the jump guards (an attack that began on an overtone).
 // D5  Settings::doubleString: the jump guard is off.
+//
+// 2.3, Response::Certain ("Ganz sicher"), on top of Safe's longer window:
+// C1  A note starts only after 8 hops (and 3 periods) of estimates with clarity
+//     0.90 or more; a hop with octave doubt starts the count again.
+// C2  A change of pitch inside a note counts only such hops (6 in a row, 2 periods),
+//     and its timeout ends a transition only with such a hop.
+// C3  Never a doubtful pitch: where the other modes take the estimate anyway (after
+//     four timeouts), the note ends instead. A short loss of lock (a bow change,
+//     a stray estimate) keeps the note; a pitch that comes back is the note again.
+//     The audio gate (silent while in doubt) is the Engine's (Engine::updateCertainGate).
 #pragma once
 
 #include "Types.h"

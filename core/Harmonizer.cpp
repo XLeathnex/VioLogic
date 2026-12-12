@@ -63,6 +63,12 @@
 // The wet sum goes through a soft limiter that leaves everything below about
 // -3 dBFS untouched; the trimmed input, the wet sum and the output light the clip LED.
 //
+// 2.3: while a jump of the period waits to be believed (the octave filter), the voices keep the
+// intervals of the period still in use: they came with the jump and were measured from it, so 2.2
+// started a new layer for every stray hop. Frame::mute ("Ganz sicher") ends the voices within 5 ms;
+// they come back over 15 ms. (The cause of most crackle in 2.2.0 was the Engine's input pitch during
+// a held leap, see AudioGuards.h.)
+//
 // Real time: process() and setFrame() only touch memory allocated in prepare().
 // std::pow / exp2 appear once per grain or per block, never per sample.
 
@@ -165,6 +171,7 @@ namespace
     constexpr double kLimitReleaseMs = 80.0;       // ... and its gain recovers over about this time
     constexpr float  kClipLevel = 0.999f;          // full scale
     constexpr double kRootRiseMs = 15.0;           // the violin as the root comes in over at least this
+    constexpr double kMuteFadeMs = 5.0;            // 2.3: Frame::mute ("Ganz sicher"): the voices are gone within this
 
     // Ensemble decoupling at 1: odd voices (1, 3, ...) 8..12 ms late, even ones
     // 16..22 ms; each detuned by a sine of 4..6 cents at 0.2..0.5 Hz.
@@ -326,6 +333,7 @@ struct Harmonizer::Impl
     bool prevRoot = false;        // 2.2: Frame::root of the previous frame
     bool rootLive = false;        // 2.2: the violin is the root right now (sounding, live): the root at full
     float rootFall = 0.001f;      // 2.2: the root's largest step down per sample
+    bool muted = false;           // 2.3: the live voices were ended by Frame::mute
     uint32_t seedCounter = 0x9E3779B9u;
 
     Layer layers[kLayers];
@@ -437,6 +445,7 @@ struct Harmonizer::Impl
         live = -1;
         lastAttack = 0;
         prevRoot = rootLive = false;
+        muted = false;   // 2.3
         for (Layer& l : layers)
         {
             l.state = State::Off;
@@ -938,7 +947,7 @@ struct Harmonizer::Impl
                                 && in.trackPeriod >= pMin && in.trackPeriod <= pMax;
         if (followLive)
             period = (double) in.trackPeriod;
-        const int count = std::min (std::max (in.voiceCount, 0), kMaxVoices);
+        int count = std::min (std::max (in.voiceCount, 0), kMaxVoices);
         float semis[kMaxVoices] = {};
         for (int i = 0; i < count; ++i)
         {
@@ -947,6 +956,7 @@ struct Harmonizer::Impl
         }
 
         // --- octave errors: a big jump of the period must last a few hops
+        bool jumpPending = false;   // 2.3
         if (nowSounding)
         {
             if (tracking && framePeriod > 0.0 && std::abs (std::log2 (period / framePeriod)) > kOctaveJumpOct)
@@ -963,12 +973,24 @@ struct Harmonizer::Impl
                     framePeriod = period;
                     pendingHops = 0;
                 }
+                else
+                    jumpPending = true;
             }
             else
             {
                 framePeriod = period;
                 pendingHops = 0;
             }
+        }
+
+        // 2.3: while such a jump is not yet believed, the voices keep the intervals that belong to the
+        // period still in use (they came with the jump and were measured from it: a wrong shift, and a
+        // new layer for every stray hop)
+        if (jumpPending && tracking && sounding && ! in.frozen)
+        {
+            count = prevCount;
+            for (int i = 0; i < kMaxVoices; ++i)
+                semis[i] = prevSemis[i];
         }
 
         if (nowSounding && ! tracking)
@@ -1100,10 +1122,20 @@ struct Harmonizer::Impl
                 resumed = true;
             }
 
-            if (live < 0)
+            if (in.mute)
+            {
+                // 2.3: "Ganz sicher": silent while the pitch is in doubt, within a few ms, nothing ringing on
+                if (live >= 0)
+                    fadeOut (layers[live], kMuteFadeMs);
+                live = -1;
+                shortenFades (kMuteFadeMs);
+                muted = true;
+            }
+            else if (live < 0)
             {
                 if (! heldOff)
-                    live = newLayer (count, semis, unfroze ? kFreezeFadeMs : resumed ? kResumeFadeMs : kStartFadeMs, root);
+                    live = newLayer (count, semis, unfroze ? kFreezeFadeMs : resumed || muted ? kResumeFadeMs : kStartFadeMs, root);
+                muted = false;   // 2.3: after a mute the voices come back over 15 ms
             }
             else if (change)
             {

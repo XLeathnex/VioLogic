@@ -27,6 +27,7 @@ namespace
     // 2.2 (D1): at the timeout a transition is only ended by an estimate of
     // onset clarity; after this many timeouts it is ended anyway.
     constexpr int   kForcedTimeouts   = 4;
+    constexpr float kCertainClarity   = 0.90f;   // 2.3: "Ganz sicher": every hop of a lock this clear, without octave doubt
     // 2.2 (D4): a young note's octave correction to a clearly clearer estimate.
     constexpr double kOnsetFixSec     = 0.040;
     constexpr float kOnsetFixClarity  = 0.98f;
@@ -388,9 +389,9 @@ void NoteTracker::applySettings (const Settings& s, int offset, MidiEventList& o
         {
             case Response::Fast:   confirmHops = 2; onsetClarity = 0.75f; stableHops = 2; holdPeriods = 0.60f; onsetPeriods = 0.0f; break;
             case Response::Normal: confirmHops = 3; onsetClarity = 0.80f; stableHops = 2; holdPeriods = 1.15f; onsetPeriods = 1.0f; break;
-            case Response::Safe:
-            case Response::Certain:   // 2.3: as Safe here; the confidence gate is in the tracker's output
-                                   confirmHops = 5; onsetClarity = 0.86f; stableHops = 3; holdPeriods = 1.50f; onsetPeriods = 2.0f; break;
+            case Response::Safe:   confirmHops = 5; onsetClarity = 0.86f; stableHops = 3; holdPeriods = 1.50f; onsetPeriods = 2.0f; break;
+            // 2.3 "Ganz sicher" (C1..C3 in NoteTracker.h): a longer and clearer lock than Safe
+            case Response::Certain: confirmHops = 8; onsetClarity = kCertainClarity; stableHops = 6; holdPeriods = 2.0f; onsetPeriods = 3.0f; break;
         }
         sustainClarity = 0.55f;
     }
@@ -608,6 +609,14 @@ void NoteTracker::processIdle (const Input& in, int offset, MidiEventList& out)
                  && loudEnough;
 
     if (! ok)
+    {
+        candCount = 0;
+        deferHops = 0;
+        return;
+    }
+
+    // 2.3 (C1): "Ganz sicher": a hop with octave doubt is no part of a lock
+    if (cfg.response == Response::Certain && in.octaveDoubt)
     {
         candCount = 0;
         deferHops = 0;
@@ -958,13 +967,16 @@ void NoteTracker::processActive (const Input& in, int offset, MidiEventList& out
         return;
     }
 
+    // 2.3 (C2): "Ganz sicher": only clear hops without octave doubt count towards the new pitch
+    const bool certain = cfg.response == Response::Certain;
+    const bool clearHop = ! certain || (in.clarity >= onsetClarity && ! in.octaveDoubt);
     if (std::abs (in.pitch - transitionPrev) <= kStableTolerance)
     {
-        ++stableCount;
+        stableCount = clearHop ? stableCount + 1 : 0;
     }
     else
     {
-        stableCount = 1;
+        stableCount = clearHop ? 1 : 0;
         transitionPrev = in.pitch; // a new landing place
     }
 
@@ -1009,8 +1021,16 @@ void NoteTracker::processActive (const Input& in, int offset, MidiEventList& out
     // 2.2 (D1): at the timeout only a clear estimate ends the transition; the
     // scratch of a bow change keeps the old note until then.
     const bool timedOut = transitionHops >= timeout
-                       && (in.clarity >= onsetClarity || transitionHops >= kForcedTimeouts * timeout);
+                       && (certain ? clearHop : (in.clarity >= onsetClarity || transitionHops >= kForcedTimeouts * timeout));
     jumpHolding = jumpLock && ! (stableCount >= needed || timedOut);
+
+    // 2.3 (C3): "Ganz sicher" never takes a doubtful pitch at the forced timeout: the lock is lost,
+    // the note ends, and what follows has to earn its own start
+    if (certain && ! (stableCount >= needed || timedOut) && transitionHops >= kForcedTimeouts * timeout)
+    {
+        endNote (offset, out);
+        return;
+    }
 
     if (stableCount >= needed || timedOut)
     {

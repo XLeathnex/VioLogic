@@ -129,6 +129,7 @@ namespace
         list.push_back (range ("harmonyTrim", "Harmonizer-Eingang (Trim)", &E::harmonyTrimDb, -24.0, 12.0, 0.5));   // 2.2
         list.push_back (toggle ("dropVoicing", "Drop-Voicing (Audio)", &E::dropVoicing));
         list.push_back (range ("ensemble", "Ensemble-Entkopplung", &E::ensemble, 0.0, 1.0, 0.01));
+        list.push_back (range ("harmonyPitchSmoothing", "Tonh\xc3\xb6hen-Gl\xc3\xa4ttung (Audio)", &E::harmonyPitchSmoothing, 0.0, 1.0, 0.01));   // 2.3
         list.push_back (toggle ("dryKill", "Nur Harmoniestimmen (Wet)", &E::dryKill));   // id of 1.5 ("Dry-Kill")
         list.push_back (toggle ("freezeSolo", "Freeze Solo", &E::freezeSolo));
         {
@@ -169,7 +170,7 @@ namespace
             list.push_back (p);
         }
 
-        list.push_back (enumChoice ("response", "Ansprache", &E::response, 3));
+        list.push_back (enumChoice ("response", "Ansprache", &E::response, 4));   // 2.3: "Ganz sicher"
         list.push_back (toggle ("octaveAttackGuard", "Anstreich-Schutz", &E::octaveAttackGuard));
         list.push_back (toggle ("octaveSustainGuard", "Oktavsprung-Sperre", &E::octaveSustainGuard));
         list.push_back (enumChoice ("articulation", "Artikulation", &E::articulation, 3));

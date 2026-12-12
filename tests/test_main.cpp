@@ -141,6 +141,7 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_doublestring23.h"   // 2.3: double-string repair
 #include "test_chordfreeze23.h"   // 2.3: Chord Freeze step mode
 #include "test_diag23.h"   // 2.3: the diagnosis recording
+#include "test_audio23.h"   // 2.3 (A): harmonizer pitch guard, pitch smoothing, "Ganz sicher"
 
 //==============================================================================
 // Single bowed notes over the whole range of a 7-string violin.
@@ -1358,6 +1359,11 @@ const TestCase kTests[] = {
     { "diagnosis: engine hops and MIDI on the timecode", diagEngineTimecode },
     { "diagnosis: export and replay", diagExportReplay },
     { "diagnosis: settings versions", diagSettingsLog },
+    // 2.3 (A): the audio harmonizer's pitch, pitch smoothing, "Ganz sicher"
+    { "audio 2.3: pitch guard during a held leap", audio23PitchGuard },
+    { "audio 2.3: octave filter keeps the intervals", audio23OctaveFilter },
+    { "audio 2.3: pitch smoothing", audio23Smoothing },
+    { "audio 2.3: Ganz sicher", audio23Certain },
 };
 
 } // namespace

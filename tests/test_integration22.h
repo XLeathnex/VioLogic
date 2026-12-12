@@ -281,18 +281,25 @@ inline void integration22JumpGuard()
     std::vector<float> left;
     const auto hops = int22Run (sig, s, nullptr, &left);
 
-    int heldHops = 0, framesOk = 0;
+    // 2.3: the leap is taken as the pitch heard once it has held for AudioPitchGuard::kStableHops clear
+    // hops (2.2 took every hop's raw estimate, which on real takes flipped string and octave hop by hop);
+    // from then on the frame is on the leap (A4), not on a stray estimate, and the voice on F#4.
+    int heldHops = 0, framesOk = 0, judged = 0;
     for (const Int22Hop& h : hops)
         if (h.jump && ! h.audio.empty())
         {
             ++heldHops;
+            if (heldHops < vm::AudioPitchGuard::kStableHops)
+                continue;
+            ++judged;
             const bool midiHeld = h.midi.size() == 1 && h.midi[0] == 66;
-            if (midiHeld && std::abs (h.audio[0] - 66.0f) < 0.3f && std::abs (h.pitch - h.detected) < 0.3f)
+            if (midiHeld && std::abs (h.audio[0] - 66.0f) < 0.3f && std::abs (h.pitch - 69.0f) < 0.3f)
                 ++framesOk;
         }
-    info ("jump guard: %d hops held, %d with the frame on the heard pitch and the voice on F#4", heldHops, framesOk);
+    info ("jump guard: %d hops held, %d of the %d after the guard's wait with the frame on the leap and the voice on F#4",
+          heldHops, framesOk, judged);
     check (heldHops > 10, "the jump guard holds the leap (%d hops)", heldHops);
-    check (framesOk >= heldHops - 1, "the audio voice is built on the pitch heard and stays on the held harmony (%d/%d)", framesOk, heldHops);
+    check (framesOk >= judged - 1, "the audio voice is built on the leap and stays on the held harmony (%d/%d)", framesOk, judged);
 
     // What sounds: a second engine listens to the output during the hold.
     vm::Engine ear;
@@ -315,7 +322,8 @@ inline void integration22JumpGuard()
         }
     }
     info ("jump guard: output on F#4 in %d of %d readings, on the leap's C#5 in %d", onHarmony, heard, onLeap);
-    check (heard > 5 && onHarmony * 10 >= heard * 7 && onLeap * 10 <= heard,
+    // 2.3: the first ~7 ms of the 35 ms leap still sound from the old reference (the guard's wait)
+    check (heard > 5 && onHarmony * 10 >= heard * 6 && onLeap * 10 <= heard * 2,
            "the audio sounds the held harmony during the hold (%d/%d, leap %d)", onHarmony, heard, onLeap);
 }
 

@@ -2,7 +2,7 @@
 //
 //   violinmidi_wav recording.wav [--settings file.txt] [--mode continuous|smoothed|quantized]
 //                  [--range N] [--lowest N] [--gate dB] [--gain dB]
-//                  [--response fast|normal|safe] [--trace file.csv]
+//                  [--response fast|normal|safe|certain] [--trace file.csv]
 //
 // --settings reads the engine settings as "key=value" text (a calibration
 // report's settings-before.txt / settings-after.txt) first; the other options
@@ -241,7 +241,7 @@ int main (int argc, char** argv)
     if (argc < 2)
     {
         std::printf ("usage: violinmidi_wav file.wav [--settings file.txt] [--mode continuous|smoothed|quantized] [--range N]\n"
-                     "       [--lowest N] [--gate dB] [--gain dB] [--response fast|normal|safe] [--trace file.csv]\n");
+                     "       [--lowest N] [--gate dB] [--gain dB] [--response fast|normal|safe|certain] [--trace file.csv]\n");
         return 2;
     }
 
@@ -283,6 +283,7 @@ int main (int argc, char** argv)
         {
             if (std::strcmp (value, "fast") == 0) settings.response = vm::Response::Fast;
             else if (std::strcmp (value, "safe") == 0) settings.response = vm::Response::Safe;
+            else if (std::strcmp (value, "certain") == 0) settings.response = vm::Response::Certain;   // 2.3: "Ganz sicher"
             ++i;
         }
         else if (a == "--range")  { settings.bendRangeSemis = (float) std::atoi (value); ++i; }

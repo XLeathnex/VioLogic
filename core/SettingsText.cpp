@@ -128,7 +128,7 @@ const std::vector<Field>& table()
         choice ("bendMode",      &E::bendMode, 3),
         number ("bendRange",     &E::bendRangeSemis, 0.1, 96.0),
         choice ("dynamics",      &E::dynamics, 3),
-        choice ("response",      &E::response, 3),
+        choice ("response",      &E::response, 4),   // 2.3: 3 = "Ganz sicher"
         inProfile (whole  ("lowestNote",    &E::lowestNote, kAbsLowestNote, 60)),
         inProfile (number ("gainDb",        &E::inputGainDb, -12.0, 36.0)),
         inProfile (number ("gateDb",        &E::gateDb, -70.0, -20.0)),
@@ -189,7 +189,8 @@ const std::vector<Field>& table()
         flag   ("midiMain",      &E::midiMain),      // 2.2: MIDI outputs
         flag   ("midiHarmony",   &E::midiHarmony),
         // since 2.3
-        inProfile (flag ("bleedSuppression", &E::bleedSuppression))   // 2.3: "Leersaiten-D\xc3\xa4mpfung", Geigen-Preset
+        inProfile (flag ("bleedSuppression", &E::bleedSuppression)),   // 2.3: "Leersaiten-D\xc3\xa4mpfung", Geigen-Preset
+        number ("harmonyPitchSmoothing", &E::harmonyPitchSmoothing, 0.0, 1.0)   // 2.3: Tonhöhen-Glättung (missing: 0, as 2.2)
     };
     return list;
 }

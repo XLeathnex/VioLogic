@@ -15,6 +15,8 @@
 // the instrument profile); the curves show the strings of the profile (4 to 7). At
 // the top of the right column the harmonizer's own input trim with its clip lamp
 // and the level of the voices (the output).
+//
+// 2.3: "Tonhöhen-Glättung" (Settings::harmonyPitchSmoothing) under the vibrato coupling.
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -44,9 +46,10 @@ public:
         float     harmonyTrimDb = 0.0f;     // -24 .. +12, the harmonizer's input
         vm::Curve level = vm::curve::defaultLevel();   // dB per played pitch on top of harmonyGainDb, -24 .. +12
         int       lowestNote = 55;          // the profile's lowest note: which strings the curves show (not changed here)
+        float     pitchSmoothing = 0.0f;    // 2.3: Tonhöhen-Glättung 0 .. 1 (Settings::harmonyPitchSmoothing), shown as %
     };
 
-    static constexpr int kWidth = 760, kHeight = 642;
+    static constexpr int kWidth = 760, kHeight = 700;   // 2.3: 58 px more for the pitch smoothing
 
     AudioPanel (const Values&, const juce::String& outputInfo);
 
@@ -157,7 +160,7 @@ private:
     ClockHint clockHint;
     juce::TextButton applyAllButton;
     CurveEditor formantEditor, hiCutEditor, levelEditor;   // 2.2: the level per string
-    std::array<Block, 5> blocks;   // 2.2: trim, level (the output), ensemble, vibrato coupling, stereo spread
+    std::array<Block, 6> blocks;   // 2.2: trim, level (the output), ensemble, vibrato coupling, stereo spread; 2.3: pitch smoothing
 
     /** 2.2: the clip lamp of the trim. */
     class ClipLamp final : public juce::Component,
