@@ -36,6 +36,7 @@ inline Bleed23Outcome bleed24Run (const Bleed23Scene& sc, int lowestNote, Tweak&
     vmtest::decode (o.run);
     o.replaced = engine.bleedGuard().replacedHops();
     o.masked = engine.bleedGuard().maskedHops();
+    o.decay = engine.bleedGuard().decayHops();
 
     const double start = sc.bowSec;
     const double until = sc.rebowSec > 0.0 ? sc.rebowSec : 1.0e9;
@@ -135,16 +136,61 @@ void bleed24DecayWindow()
             s.stringCal[i] = { (float) bleed24Hz (open[i]), decay[i] };
     });
     if (gVerbose)
-        info ("masked hops: window 100 ms %lld, 2500 ms %lld, 100 ms on a long-ringing string %lld",
-              shortWindow.masked, longWindow.masked, scaled.masked);
-    // the window counts from the moment the tracker leaves the open string (within 40 ms of the onset)
+        info ("2.4 hops (masked hops): window 100 ms %lld (%lld), 2500 ms %lld (%lld), 100 ms on a long-ringing string %lld (%lld)",
+              shortWindow.decay, shortWindow.masked, longWindow.decay, longWindow.masked, scaled.decay, scaled.masked);
+    // The window bounds the 2.4 part and counts from the moment the tracker leaves the open string
+    // (within 40 ms of the onset). The 2.3 masking goes on until the string has died away.
     const long long hops100 = (long long) std::ceil (0.100 * sc.sampleRate / 64.0);
     const long long lead = (long long) std::ceil (0.040 * sc.sampleRate / 64.0);
-    check (shortWindow.masked <= hops100 + lead, "window 100 ms: masked at most about 100 ms (%lld hops)", shortWindow.masked);
-    check (longWindow.masked > 3 * shortWindow.masked, "window 2500 ms masks much longer (%lld vs %lld)",
-           longWindow.masked, shortWindow.masked);
-    check (scaled.masked > shortWindow.masked + hops100 / 2 && scaled.masked <= 2 * hops100 + lead,
-           "a string with a long calibrated ring time gets a longer window, at most twice (%lld)", scaled.masked);
+    check (shortWindow.decay > 0 && shortWindow.decay <= hops100 + lead,
+           "window 100 ms: the open string a known interferer for at most about 100 ms (%lld hops)", shortWindow.decay);
+    check (longWindow.decay > 3 * shortWindow.decay, "window 2500 ms: much longer (%lld vs %lld)",
+           longWindow.decay, shortWindow.decay);
+    check (scaled.decay > shortWindow.decay + hops100 / 2 && scaled.decay <= 2 * hops100 + lead,
+           "a string with a long calibrated ring time gets a longer window, at most twice (%lld)", scaled.decay);
+    check (shortWindow.masked >= longWindow.masked - lead && shortWindow.masked > shortWindow.decay,
+           "the 2.3 masking does not end with a short window (%lld vs %lld masked hops)", shortWindow.masked, longWindow.masked);
+    check (shortWindow.wrongNotes == 0 && longWindow.wrongNotes == 0 && scaled.wrongNotes == 0,
+           "no wrong notes with any window (%d, %d, %d)", shortWindow.wrongNotes, longWindow.wrongNotes, scaled.wrongNotes);
+}
+
+// A note held long after a slowly decaying open string stays where it is with every window,
+// as in 2.3.1 (the window must not end the 2.3 masking while the string still rings).
+void bleed24LongRing()
+{
+    for (unsigned seed = 1; seed <= 3; ++seed)
+        for (double ringDb : { -23.0, -20.0 })
+            for (double decay : { 3.0, 6.0 })
+            {
+                Bleed23Scene sc;
+                sc.nextSec = 2.5;
+                sc.ringDecayDbPerSec = decay;
+                sc.ringDb = ringDb;
+                sc.seed = seed;
+                const auto old = bleed23Run (sc, true);
+                for (float windowMs : { 100.0f, 900.0f, 2500.0f })
+                {
+                    const auto o = bleed24Run (sc, 55, [windowMs] (vm::Settings& s) {
+                        s.bleedWindowMs = windowMs;
+                        const double open[4] = { 55.0, 62.0, 69.0, 76.0 };
+                        const float ms[4] = { 1500.0f, 3600.0f, 2000.0f, 1900.0f };   // the violinist's ring times
+                        for (int i = 0; i < 4; ++i)
+                            s.stringCal[i] = { (float) bleed24Hz (open[i]), ms[i] };
+                    });
+                    checkProtocol (o.run, "long ring");
+                    if (gVerbose)
+                        info ("seed %u ring %.0f dB %.0f dB/s window %.0f ms: wrong %d (2.3: %d), latency %.1f ms",
+                              seed, ringDb, decay, (double) windowMs, o.wrongNotes, old.wrongNotes, o.latencyMs);
+                    check (o.latencyMs >= 0.0 && o.wrongNotes <= old.wrongNotes,
+                           "seed %u ring %.0f dB %.0f dB/s window %.0f ms: the held note stays (wrong notes %d, 2.3: %d)",
+                           seed, ringDb, decay, (double) windowMs, o.wrongNotes, old.wrongNotes);
+                }
+                if (ringDb == -20.0 && decay == 3.0)
+                {
+                    const auto def = bleed24Run (sc, 55, [] (vm::Settings&) {});
+                    check (def.wrongNotes == 0, "seed %u: defaults, -20 dB at 3 dB/s: no octave drop (%d)", seed, def.wrongNotes);
+                }
+            }
 }
 
 // Re-trigger sensitivity: the open string bowed again is played in every setting; High is never later than Medium.

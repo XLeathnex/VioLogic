@@ -394,6 +394,19 @@ void OutputStage::process (const MidiEvent* in, int numIn, float levelDb, const 
         handle (in[i], noteOnAhead, levelDb, offset, out);
     }
 
+    // 2.4 (R5e): the harmony of the old key was kept for its note. If that note goes on (a held note,
+    // the new note outside the filtered key, the glissando lock), the harmony follows the new key now.
+    // A new note started in this hop already has its harmony in the new key: nothing changes then.
+    if (harmKeyStale)
+    {
+        harmKeyStale = false;
+        if (cur.note >= 0 && cfg.triad && harmActive && ! sameVoices (voicesFor (harmRoot, cfg, harmTargets)))
+        {
+            endTriad (offset, out);
+            startTriad (offset, out);
+        }
+    }
+
     // R1d: a held note lives on the bow. Below the threshold it ends.
     if (cur.note >= 0 && cur.held && levelDb < cfg.gateOffDb)
         endVoice (cur, offset, out);
@@ -665,7 +678,9 @@ void OutputStage::applySettings (const Settings& s, int offset, MidiEventList& o
     // 2.4 (R5e): a key change by Auto-Scale with a note starting in this hop leaves the sounding
     // harmony to end with its note.
     const bool keyOnly = keyChanged && ! triadChanged && ! channelChanged;
-    if (cur.note >= 0 && ! channelChanged && ! (keyOnly && keyWithNote && harmActive))
+    const bool r5e = keyOnly && keyWithNote && harmActive;
+    harmKeyStale = cur.note >= 0 && ! channelChanged && r5e;
+    if (cur.note >= 0 && ! channelChanged && ! r5e)
     {
         if (! cfg.triad)
         {

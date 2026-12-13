@@ -1361,6 +1361,7 @@ const TestCase kTests[] = {
     { "bleed 2.4: defaults as 2.3, strength 0 masks nothing", bleed24Defaults },
     { "bleed 2.4: a calibrated open string within 15 cents", bleed24CalibratedTolerance },
     { "bleed 2.4: decay window, scaled per string", bleed24DecayWindow },
+    { "bleed 2.4: a note held long after a slowly ringing open string", bleed24LongRing },
     { "bleed 2.4: re-trigger sensitivity", bleed24Retrigger },
     { "bleed 2.4: sum frequency with cross-check", bleed24SumFrequency },
     { "bleed 2.4: diagnosis values in the hop ring", bleed24DiagValues },

@@ -546,6 +546,7 @@ private:
     int   secondHarmCount = 0;
     int   secondHarmChan = 0;
     bool  keyWithNote = false;     // 2.4: R5e, for this process() call
+    bool  harmKeyStale = false;    // 2.4: R5e kept the harmony of the old key; checked after the events
 };
 
 } // namespace vm

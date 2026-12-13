@@ -153,7 +153,7 @@ void PresetBar::refreshStore()
 //==============================================================================
 bool PresetBar::applyPreset (int slot)
 {
-    // The master switch and the freeze buttons are not part of a preset, so they start from the current state.
+    // The master switch, the freeze buttons and Lock Scale are not part of a preset, so they start from the current state.
     vm::Settings loaded = currentSettings ? currentSettings() : vm::Settings();
     juce::var camera;   // 2.2
 

@@ -215,6 +215,7 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
 {
     const size_t midiFrom = out.size();   // 2.2: filterMidiOutputs
     const Settings settings = effective (userSettings);
+    autoChosen = userSettings.harmonySource == HarmonySource::AutoScale;   // 2.4: double-string mode keeps the key found
     configure (settings);
     if (settings.bleedSuppression)
         bleed.setOptions (settings);   // 2.4: strength, window, re-trigger, the calibrated open strings
@@ -1004,18 +1005,22 @@ Intonation::Key Engine::intonationKey (const Settings& s) const noexcept
     return Intonation::keyOf (s.keyRoot, s.scaleMode);
 }
 
-// 2.4: Auto-Scale. Off (another harmony source, or double-string mode) nothing of it runs. Switched
-// on, and at every new choice of the fixed key, it starts from that key with an empty window.
+// 2.4: Auto-Scale. Off (another harmony source, or double-string mode) nothing of it runs. Chosen
+// as the harmony source, and at every new choice of the fixed key, it starts from that key with an
+// empty window. Double-string mode only pauses it: the key found (and a lock) stays.
 void Engine::autoScaleHop (const Settings& s, float levelDb) noexcept
 {
     const bool on = s.harmonySource == HarmonySource::AutoScale;
-    if (on && (! autoOn || s.keyRoot != autoStartRoot || s.scaleMode != autoStartMode))
+    if (on && (! autoWasChosen || s.keyRoot != autoStartRoot || s.scaleMode != autoStartMode))
     {
         autoKey.reset (s.keyRoot, s.scaleMode);
         autoStartRoot = s.keyRoot;
         autoStartMode = s.scaleMode;
     }
+    if (autoOn && ! on)
+        autoKey.forgetNote();   // paused: the note it was hearing is not followed
     autoOn = on;
+    autoWasChosen = autoChosen;
     // A key change that comes with a note starting in this hop: the outgoing harmony ends with its
     // note, the new note's harmony is built in the new key (OutputStage R5e).
     if (on && autoKey.hop (hopEvents.data(), (int) hopEvents.size(), levelDb, AutoScale::configFor (s)) && autoKey.changedWithNote())
@@ -1043,6 +1048,8 @@ void Engine::fillAutoMeter (const Settings& s) noexcept
     currentMeter.autoConfidence = on ? autoKey.confidence() : 0.0f;
     currentMeter.autoLocked = on && s.autoScaleLock;
     currentMeter.autoNotes = on ? autoKey.notes() : 0;
+    if (on)   // chord names in the key found, not in the start key the chord tracker knows
+        currentMeter.keyTonic = chord::homeCollection (autoKey.root(), autoKey.mode());
 }
 
 void Engine::fillChordMeter() noexcept
@@ -1090,6 +1097,7 @@ void Engine::shutdown (MidiEventList& out)
     stage.process (hopEvents.data(), (int) hopEvents.size(), -120.0f, keyed (lastSettings), 0, out);   // 2.4: keyed
     stage.releaseAll (0, out);
     doubles.forget();   // 2.2: the stage ended the second note (R10)
+    autoKey.forgetNote();   // 2.4: Auto-Scale does not see the tracker's note-offs here
     currentMeter.note2 = -1;
     currentMeter.active = currentMeter.held = false;
     currentMeter.note = -1;
@@ -1106,6 +1114,7 @@ void Engine::silenceOutput (const Settings& s, int offset, MidiEventList& out)
     stage.process (hopEvents.data(), (int) hopEvents.size(), -120.0f, keyed (s), offset, out);   // 2.4: keyed
     stage.releaseAll (offset, out);
     doubles.forget();   // 2.2: the stage ended the second note (R10)
+    autoKey.forgetNote();   // 2.4: Auto-Scale does not see the tracker's note-offs here
 
     // All notes off as well, in case the instrument missed something earlier.
     appendAllNotesOff (s, offset, out);

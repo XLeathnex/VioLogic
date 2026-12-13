@@ -97,7 +97,9 @@ void BleedGuard::disarm() noexcept
         hy[i] = hd[i] = 0.0;
     // 2.4
     afterOpenHops = 0;
+    windowOver = false;
     decay = false;
+    searched = false;
     sumPos = sumFilled = sumCountdown = sumAgree = 0;
     sumHz = targetHz = chosenHz = lastTargetHz = 0.0f;
     targetOk = false;
@@ -328,15 +330,18 @@ void BleedGuard::update() noexcept
 
     // The string has died away and something else is played: disarm (the tracker arms it again).
     deadHops = share < kOpenShareDead && onOpenString != armedString ? deadHops + 1 : 0;
-    // 2.4: and at the latest at the end of its decay window after the tracker left it
-    afterOpenHops = onOpenString == armedString ? 0 : afterOpenHops + 1;
-    if (deadHops >= kDeadHops || afterOpenHops > windowHopsOf[armedString])
+    if (deadHops >= kDeadHops)
     {
         disarm();
         return;
     }
+    // 2.4: the decay window after the tracker left it bounds the 2.4 part (the known interferer, the
+    // sum-frequency search). The 2.3 masking goes on until the string has died away, as in 2.3: a
+    // slowly decaying open string still pulls a held note an octave down after the window.
+    afterOpenHops = onOpenString == armedString ? 0 : afterOpenHops + 1;
+    windowOver = afterOpenHops > windowHopsOf[armedString];
     // 2.4: a known interferer while it rings after its end, above the noise
-    decay = onOpenString != armedString && share >= kOpenShareGone
+    decay = ! windowOver && onOpenString != armedString && share >= kOpenShareGone
          && ringEnergy >= gateOffPower * samples * std::pow (10.0, -kNoiseUnderOutDb / 10.0);
 
     if (! mask)
@@ -369,6 +374,9 @@ void BleedGuard::update() noexcept
 
 bool BleedGuard::decide (PitchDetector::Result& main, float hintPeriod, bool preferHint) noexcept
 {
+    searched = false;
+    if (decayActive())
+        ++decayHopsTotal;
     if (! mask)
     {
         sumHz = targetHz = chosenHz = 0.0f;
@@ -393,11 +401,18 @@ bool BleedGuard::decide (PitchDetector::Result& main, float hintPeriod, bool pre
     {
         stableHops = 0;
 
-        // 2.4: no clear estimate without the open string: the sum frequency f_open + f_target in the rest
+        // 2.4: no clear estimate without the open string: the sum frequency f_open + f_target in the
+        // rest, within the decay window
+        if (windowOver)
+        {
+            sumAgree = 0;
+            return false;
+        }
         if (--sumCountdown <= 0)
         {
             sumCountdown = kSumEvery;
             searchSum();
+            searched = true;
             const bool same = targetOk && lastTargetHz > 0.0f && std::abs (12.0f * std::log2 (chosenHz / lastTargetHz)) < 0.5f;
             sumAgree = targetOk ? (same ? sumAgree + 1 : 1) : 0;
             lastTargetHz = targetOk ? chosenHz : 0.0f;

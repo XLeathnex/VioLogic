@@ -59,6 +59,7 @@ struct Bleed23Outcome
     double openAfterMs = 0.0;    ///< how long the open note sounds after `next` started (until the re-stroke)
     double rebowLatencyMs = -1.0;   ///< first note-on of the open note after the re-stroke
     long long replaced = 0, masked = 0;
+    long long decay = 0;         ///< 2.4: hops with the open string a known interferer (decay window)
     RunResult run;
 };
 

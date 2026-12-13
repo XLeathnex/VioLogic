@@ -273,6 +273,24 @@ void autoScaleStageKeyWithNote()
     rig.hop();
     s22Expect (rig, "B: a later key change exchanges the harmony as R5a", 16, "71 74 78");
     rig.releaseAll();
+
+    // R5e kept the old key's harmony, but its note goes on (the key filter with "Ton halten" holds B
+    // when C#5 is not in G-Dur): the harmony follows the new key at the end of the hop.
+    for (const bool withNote : { true, false })
+    {
+        StageRig held = s22Rig (withNote ? "R5e, note held" : "R5a, note held");
+        held.key (0, 0, false, true);   // key filter on, Ton halten on
+        held.hop ({ noteOn (15, 71, 100) });
+        held.hop();
+        s22Expect (held, "B in C-Dur (held case)", 16, "71 74 77");
+        held.s.keyRoot = 7;
+        if (withNote)
+            held.stage.keyFollowsNote();
+        held.hop ({ noteOn (15, 73, 100), noteOff (15, 71) });
+        held.hop();
+        s22Expect (held, withNote ? "R5e: B held in G-Dur gets B D F#" : "R5a: B held in G-Dur gets B D F#", 16, "71 74 78");
+        held.releaseAll();
+    }
 }
 
 //==============================================================================
@@ -360,6 +378,30 @@ void autoScaleEngine()
         // the intonation display's "Rein (Tonart)" counts in the key found, not the fixed C-Dur
         const vm::Intonation::Key ik = engine.intonationKey (s), gk = vm::Intonation::keyOf (7, 0);
         check (ik.root == gk.root && ik.mask == gk.mask, "the intonation display uses the key found (root %d)", ik.root);
+        check (engine.meter().keyTonic == vm::chord::homeCollection (7, 0), "chord names are spelled in the key found (%d)",
+               engine.meter().keyTonic);
+
+        // double-string mode pauses Auto-Scale: the key found and its lock stay
+        vm::Settings d = s;
+        d.autoScaleLock = true;
+        std::vector<float> silence (128, 0.0f);
+        const auto quiet = [&] (int hops) { for (int i = 0; i < hops; ++i) { out.clear(); engine.process (silence.data(), 128, d, out); } };
+        quiet (20);
+        d.doubleString = true;
+        quiet (20);
+        check (engine.meter().autoRoot < 0, "double-string mode: Auto-Scale paused");
+        d.doubleString = false;
+        quiet (20);
+        check (engine.autoScale().root() == 7 && engine.meter().autoLocked, "the locked G-Dur survives double-string mode (%s, locked %d)",
+               asKey (engine.autoScale().root(), engine.autoScale().mode()).c_str(), (int) engine.meter().autoLocked);
+        // another source and back starts again from the fixed key
+        d.autoScaleLock = false;
+        d.harmonySource = vm::HarmonySource::FixedKey;
+        quiet (5);
+        d.harmonySource = vm::HarmonySource::AutoScale;
+        quiet (5);
+        check (engine.autoScale().root() == 0, "chosen again: Auto-Scale starts from the fixed key (%s)",
+               asKey (engine.autoScale().root(), engine.autoScale().mode()).c_str());
 
         // the harmony of the last D: D F# A (in C-Dur it was D F A); before the modulation no F#
         bool lastDHasFSharp = false, fSharpBefore = false;

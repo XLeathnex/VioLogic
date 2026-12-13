@@ -124,9 +124,10 @@ TrackingPanel::TrackingPanel (const Values& v)
                     "Obertönen absenkt und wie schnell der neue Ton sie ersetzt. 0 % = keine Unterdrü" "ckung, "
                     "75 % = etwa wie in 2.3."));
     setupSlider (decaySlider, 100.0, 2500.0, 10.0, 900.0,
-                 U ("Abklingfenster: so lange nach dem Verlassen einer leeren Saite wird sie hö" "chstens unterdrü" "ckt. "
-                    "Mit eingemessenen Saiten wird es je Saite nach ihrer gemessenen Abklingzeit skaliert (tiefe Saiten "
-                    "klingen länger)."));
+                 U ("Abklingfenster: so lange nach dem Verlassen einer leeren Saite gilt sie als bekannte Stö" "rfrequenz "
+                    "und der neue Ton wird zusä" "tzlich ü" "ber die Summenfrequenz gesucht. Die Dä" "mpfung wie in 2.3 "
+                    "bleibt, bis die Saite verklungen ist. Mit eingemessenen Saiten wird das Fenster je Saite nach ihrer "
+                    "gemessenen Abklingzeit skaliert (tiefe Saiten klingen lä" "nger)."));
     strengthSlider.setValue (current.bleedStrength * 100.0, juce::dontSendNotification);
     decaySlider.setValue (current.bleedWindowMs, juce::dontSendNotification);
     {

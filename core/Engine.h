@@ -222,6 +222,7 @@ private:
     AutoScale autoKey;
     Settings keyedSettings;
     bool autoOn = false;
+    bool autoChosen = false, autoWasChosen = false;   // the user's choice (double-string mode switches it off for a while)
     int  autoStartRoot = -1, autoStartMode = -1;   // the start key it began from
 
     double fsIn = 48000.0, fs = 48000.0;

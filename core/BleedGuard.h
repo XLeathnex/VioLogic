@@ -92,16 +92,21 @@ public:
     /** Hops in which decide() replaced the main estimate (tests, tools). */
     long long replacedHops() const noexcept { return replacements; }
     long long maskedHops() const noexcept   { return maskHopsTotal; }
+    /** Hops with decayActive() (tests, tools). */
+    long long decayHops() const noexcept    { return decayHopsTotal; }
 
     // 2.4, per hop (the diagnosis ring's OpenStringDecayActive, DetectedFOpen, DetectedFSum, CalculatedFTarget)
     /** The open string is a known interferer: it was left for another note and still rings within its
-        decay window, or a new note is masking it right now (the tracker may not have left it yet). */
-    bool  decayActive() const noexcept      { return decay || mask; }
+        decay window, or a new note is masking it right now within that window (the tracker may not
+        have left it yet). After the window the 2.3 masking goes on until the string has died away,
+        but without the 2.4 sum-frequency search. */
+    bool  decayActive() const noexcept      { return decay || (mask && ! windowOver); }
     /** Its frequency (Hz) while decayActive(), else 0: the f_open of every sum-frequency search. */
     float detectedOpenHz() const noexcept   { return decayActive() && period > 0.0f ? (float) (fs / (double) period) : 0.0f; }
-    /** The sum frequency of the last spectral search while masking (Hz, 0 = none) and the target it gives. */
-    float detectedSumHz() const noexcept    { return sumHz; }
-    float calculatedTargetHz() const noexcept { return targetHz; }
+    /** The sum frequency found by the spectral search of this hop (Hz, 0 = no search this hop or
+        nothing found) and the target it gives. */
+    float detectedSumHz() const noexcept    { return searched ? sumHz : 0.0f; }
+    float calculatedTargetHz() const noexcept { return searched ? targetHz : 0.0f; }
     /** That target passed the cross-check (range, rest spectrum at f and 2 f). */
     bool  targetConfirmed() const noexcept  { return targetOk; }
     /** Hops in which the sum-frequency path replaced the estimate (tests, tools). */
@@ -174,14 +179,16 @@ private:
     int    windowHopsOf[kMaxStrings] = {};        // the decay window per string, hops
     int    highest = kAbsHighestNote;
     int    afterOpenHops = 0;                     // hops since the tracker left the armed string
+    bool   windowOver = false;                    // afterOpenHops is past the string's decay window
     bool   decay = false;
+    long long decayHopsTotal = 0;
     // 2.4: the sum-frequency search on the comb's output
     Fft    fft;
     std::vector<float> sumRing, sumRe, sumIm, sumWindow;
     std::vector<double> sumPower, sumScratch;
     int    sumPos = 0, sumFilled = 0, sumCountdown = 0;
     float  sumHz = 0.0f, targetHz = 0.0f, chosenHz = 0.0f, lastTargetHz = 0.0f;   // chosenHz: after the octave check
-    bool   targetOk = false;
+    bool   targetOk = false, searched = false;     // searched: searchSum() ran in this hop's decide()
     int    sumAgree = 0;
     long long sumReplacements = 0;
 };
