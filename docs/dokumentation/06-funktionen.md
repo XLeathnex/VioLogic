@@ -15,7 +15,9 @@ große Notenanzeige links, Zeitleiste rechts: oben drei Viertel Tonhöhe, unten 
 darunter sechs Spalten mit Bedienelementen und unten eine Statuszeile (Gerät, Puffer, Last,
 Aussetzer, Latenz, „Diagnose speichern …“). Seit 2.1 gibt es einen eigenen Vollbildmodus (nicht den
 von macOS, der sich mit MainStage nicht vertrug: 2.1.1/2.1.2) und eine Performance-Ansicht (2.2)
-mit großen Schaltflächen für die Bühne.
+mit großen Schaltflächen für die Bühne. Seit 2.4 liegt unter der großen Note die
+**Intonationsanzeige** (Zielton, Nadel, Cent; Kapitel 8.5); ein Klick darauf wählt den Bezug oder
+blendet sie aus.
 
 ```{=html}
 <figure>
@@ -23,7 +25,11 @@ mit großen Schaltflächen für die Bühne.
   <rect x="5" y="5" width="670" height="240" rx="6" fill="#1b1c1f"/>
   <rect x="14" y="14" width="652" height="92" rx="4" fill="#131417"/>
   <text x="60" y="66" fill="#e9edf2" font-size="26" font-weight="700" text-anchor="middle">A4</text>
-  <text x="60" y="84" fill="#c8cdd4" font-size="8" text-anchor="middle">+3 ct · Harmonie C–E</text>
+  <rect x="22" y="72" width="76" height="28" rx="3" fill="#1f2024" stroke="#3a3d43"/>
+  <line x1="28" y1="80" x2="92" y2="80" stroke="#5d626b"/>
+  <rect x="56.8" y="76" width="6.4" height="8" fill="#22b07c" opacity="0.35"/>
+  <line x1="61.9" y1="75" x2="61.9" y2="85" stroke="#22b07c" stroke-width="2"/>
+  <text x="60" y="95" fill="#c8cdd4" font-size="7" text-anchor="middle">● sauber +3 ct</text>
   <path d="M120,70 C 170,68 190,40 240,42 C 300,44 320,60 370,58 C 430,56 470,30 520,32 C 570,34 600,50 655,48" fill="none" stroke="#d2224a" stroke-width="2"/>
   <path d="M120,80 C 170,78 190,50 240,52 C 300,54 320,70 370,68" fill="none" stroke="#22b07c" stroke-width="1.2"/>
   <rect x="120" y="88" width="535" height="3" fill="#f07a24"/>
@@ -44,7 +50,7 @@ mit großen Schaltflächen für die Bühne.
   <rect x="14" y="214" width="652" height="22" rx="3" fill="#131417"/>
   <text x="22" y="229" fill="#c8cdd4" font-size="8">Presets · Profile · Harmonizer … · Kamera … · Einmessen … · Alle Noten aus · Statuszeile: Gerät, Puffer, Last, Latenz · Diagnose speichern …</text>
 </svg>
-<figcaption><b>Abbildung 6.1</b> – Schema des Hauptfensters (Farben aus <code>app/Brand.h</code>): Live-Anzeige oben, sechs Spalten, Leiste unten.</figcaption>
+<figcaption><b>Abbildung 6.1</b> – Schema des Hauptfensters (Farben aus <code>app/Brand.h</code>): Live-Anzeige oben mit der Intonationsanzeige unter der großen Note (2.4), sechs Spalten, Leiste unten.</figcaption>
 </figure>
 ```
 
@@ -65,7 +71,7 @@ mit großen Schaltflächen für die Bühne.
 | Ansprache | `response` (Schnell/Normal/Sicher/Ganz sicher) | Fenster des Detectors und alle Bestätigungen (5.3); „Ganz sicher“ auch `CertainGate` im Harmonizer |
 | Saiten / Tiefster Ton | `lowestNote` (34) | Suchbereich, Hochpass, leere Saiten (Leersaiten-Prüfung, BleedGuard, Einmessen); 4–7 Saiten |
 | Kammerton | `a4Hz` (440, UI 430–450) | alle Umrechnungen Hz ↔ Note |
-| Tracking-Filter | `octaveAttackGuard/Ms`, `octaveSustainGuard/Ms`, `jumpGuard` + 3 Werte, `bridgeMs`, `bleedSuppression` | fünf Schutzfunktionen in einem Feld (Kapitel 5.3, 5.7); alle im Geigen-Preset |
+| Tracking-Filter | `octaveAttackGuard/Ms`, `octaveSustainGuard/Ms`, `jumpGuard` + 3 Werte, `bridgeMs`, `bleedSuppression`; 2.4 `bleedStrength`, `bleedWindowMs`, `bleedRetrigger` | fünf Schutzfunktionen in einem Feld (Kapitel 5.3, 5.7); im Geigen-Preset, nur die drei Optionen der Leersaiten-Dämpfung (2.4, Kapitel 8.2) im Sound-Preset |
 | Artikulation | `articulation` (Aus/Sanft/Stark) | Anschlagstärke aus der Steigung des Einsatzes |
 
 ### Spalte „Tonhöhe“
@@ -82,10 +88,10 @@ mit großen Schaltflächen für die Bühne.
 
 | Element | Feld / Ort | Wirkung und Zusammenspiel |
 |---|---|---|
-| Harmonie-Quelle | `harmonySource` | feste Tonart / Externe Chords (Eingang unter „…“) / 2.4 Auto-Scale |
-| Tonart, Skala | `keyRoot`, `scaleMode` | Filter (R1) und diatonische Harmonie; bei externen Chords die Start-Tonart |
-| Nur Töne der Tonart | `keyFilter` (+ `pentatonic`) | R1 |
-| Nur Pentatonik-Töne | `pentaFilter` | R1; bei externen Chords die Pentatonik des Akkords |
+| Harmonie-Quelle | `harmonySource` | Feste Tonart / Externe Chords (Eingang unter „…“) / 2.4 Auto-Scale (Einstellungen unter „…“). Bei Auto-Scale steht daneben die gefundene Tonart („D-Dur · 82 %“); Klick = Lock Scale (Kapitel 8.4) |
+| Tonart, Skala | `keyRoot`, `scaleMode` | Filter (R1) und diatonische Harmonie; bei externen Chords und Auto-Scale die Start-Tonart |
+| Nur Töne der Tonart | `keyFilter` (+ `pentatonic`) | R1; bei Auto-Scale in der gefundenen Tonart |
+| Nur Pentatonik-Töne | `pentaFilter` | R1; bei externen Chords die Pentatonik des Akkords, bei Auto-Scale die der gefundenen Tonart |
 | Ton halten | `pentaSustain` | R1c; nur mit einem der Filter |
 
 ### Spalte „Harmonie“
@@ -115,16 +121,20 @@ mit großen Schaltflächen für die Bühne.
 | Fenster | Datei | Inhalt |
 |---|---|---|
 | Harmonizer … | `app/VoicingPanel.*`, `app/CurveEditor.*` | Audio-Harmonizer an/aus, Pegel, Trim, Kurven (Formant, High-Cut, Pegel), Voicing-Matrix, Drop Voicing, Ensemble, Stereo, Vibrato-Kopplung, Tonhöhen-Glättung, Nur Harmoniestimmen, Ausgabegerät und Kanalpaar |
+| Tracking-Filter („…“) | `app/TrackingPanel.*` | Anstreich-Schutz, Oktavsprung-Sperre, Sprungschutz, Überbrückung, Leersaiten-Dämpfung; 2.4 deren Stärke, Abklingfenster und Re-Trigger |
 | Externe Chords („…“) | `app/ChordPanel.*` | MIDI-Eingang, Trenn-Note, ganzes Keyboard, Latch, Hybrid-B-Zeit, Akkord zurücksetzen |
+| Auto-Scale („…“, 2.4) | `app/AutoScalePanel.*` | Confidence-Schwelle, Analysefenster, Lock Scale, „Erkannt: …“ |
+| Intonationsanzeige (Klick, 2.4) | `app/IntonationView.*` | Bezug Temperiert / Rein (Tonart), ein- und ausblenden |
 | Kamera … | `app/CameraPanel.*` | Kamera wählen, Vorschau, Pad (Achsen, Controller, Totzone, Kurven), Marker-Pipette, Gesten, Bogenhand, Kamera-Presets |
 | Einmessen … | `app/CalibrationWizard.*` | Normal- oder Profimodus, Schritte mit Beispielen, Bericht, Übernehmen |
 | Einstellungen … | `app/SettingsPanel.*`, `app/AudioPanel.*`, `app/MappingPanel.*`, `app/DiagnosisPage.h`, `app/AboutPanel.*` | Audio-Gerät und Puffer, MIDI-Ports, Fernsteuerung und Rückmeldung, Zuordnungen, Diagnose, Versionen |
-| Performance-Ansicht | `app/PerformanceView.*` | große Schaltflächen und Anzeigen (Freeze, Presets, Last, Akkord) |
+| Performance-Ansicht | `app/PerformanceView.*` | große Schaltflächen und Anzeigen (Freeze, Presets, Last, Akkord; 2.4 Intonationsanzeige und Auto-Scale-Tonart) |
 
 ## MIDI-steuerbare Parameter
 
-Die folgende Liste ist `app/Params.cpp` entnommen (Reihenfolge wie dort). Art: S = Schalter,
-A = Auswahl, R = Regler, T = Aktion (Taster).
+Die folgende Liste ist `app/Params.cpp` entnommen, in der Reihenfolge der Zuordnungs-Übersicht
+(Stand 2.4: 75 Einträge; eng verwandte Paare stehen in einer Zeile). Art: S = Schalter,
+A = Auswahl, R = Regler, T = Aktion (Taster). Neu in 2.4 sind die mit † markierten.
 
 | Kennung | Name | Art | Feld |
 |----------|------------|--|----------|
@@ -133,9 +143,12 @@ A = Auswahl, R = Regler, T = Aktion (Taster).
 | `pentaFilter` | Nur Pentatonik-Töne | S | `pentaFilter` |
 | `keyRoot` | Grundton | A | `keyRoot` |
 | `scaleMode` | Skala | A | `scaleMode` |
+| `harmonySource` | Externe Chords | S | `harmonySource`: an = Externe Chords; aus = feste Tonart, aber nur aus Externe Chords (Auto-Scale bleibt) |
+| `harmonySourceChoice` † | Harmonie-Quelle (Fest / Extern / Auto-Scale) | A | `harmonySource` (alle drei Werte) |
+| `autoScaleLock` † | Lock Scale (Auto-Scale) | S | `autoScaleLock` |
 | `pentaSustain` | Ton halten | S | `pentaSustain` |
 | `triad` | Harmonie | S | `triad` |
-| `voicing` | Voicing | A | `voicing` |
+| `voicing` | Voicing | A | `voicing` (setzt `voicingVoices` zurück) |
 | `harmonyMode` | Harmonie-Modus | A | `harmonyMode` |
 | `chordMode` | Harmonie-Modus (Externe Chords) | A | `chordMode` |
 | `triadChannel` | Harmonie-Kanal | A | `triadChannel` |
@@ -143,7 +156,7 @@ A = Auswahl, R = Regler, T = Aktion (Taster).
 | `rootInHarmony` | Grundton in Harmonien | S | `rootInHarmony` |
 | `glissLock` | Glissando-Sperre | S | `glissLock` |
 | `doubleString` | Double-String-Erkennung (Beta) | S | `doubleString` |
-| `doubleChannel` | Double-String: Kanal 2. Ton | A | `doubleChannel` |
+| `doubleChannel` | Double-String: Kanal 2. Ton (0 = Hauptkanal) | A | `doubleChannel` |
 | `midiMain` | MIDI-Hauptstimme | S | `midiMain` |
 | `midiHarmony` | MIDI-Harmonien | S | `midiHarmony` |
 | `audioHarmony` | Audio-Harmonizer | S | `audioHarmony` |
@@ -155,14 +168,20 @@ A = Auswahl, R = Regler, T = Aktion (Taster).
 | `dryKill` | Nur Harmoniestimmen (Wet) | S | `dryKill` |
 | `freezeSolo` | Freeze Solo | S | `freezeSolo` |
 | `freezeHarmony` | Freeze Harmonie | S | `freezeHarmony` |
-| `freezeHarmonyButton` | Harmonie halten (Taster, 4 s = Step) | S | `freezeHarmony` über `ChordFreeze` |
+| `presetNext`, `presetPrevious` | Nächstes/Vorheriges Preset | T | `PresetStore` |
+| `continuous` | Stufenlos | S | `bendMode`: an = Stufenlos, aus = Halbtöne |
 | `bendMode` | Bewegung | A | `bendMode` |
 | `vibratoSmoothing` | Vibrato-Glättung | R | `vibratoSmoothing` |
+| `bendRange` | Pitch-Bend-Bereich | A | `bendRangeSemis` (Stufen aus `SettingsStore`) |
+| `response` | Ansprache | A | `response`: Schnell, Normal, Sicher |
 | `octaveAttackGuard` | Anstreich-Schutz | S | `octaveAttackGuard` |
 | `octaveSustainGuard` | Oktavsprung-Sperre | S | `octaveSustainGuard` |
 | `articulation` | Artikulation | A | `articulation` |
 | `jumpGuard` | Sprungschutz | S | `jumpGuard` |
 | `bleedSuppression` | Leersaiten-Dämpfung | S | `bleedSuppression` |
+| `bleedStrength` † | Leersaiten-Dämpfung: Stärke | R | `bleedStrength` (0…1) |
+| `bleedWindowMs` † | Leersaiten-Dämpfung: Abklingfenster | R | `bleedWindowMs` (100…2500 ms) |
+| `bleedRetrigger` † | Leersaiten-Dämpfung: Re-Trigger | A | `bleedRetrigger` (Niedrig/Mittel/Hoch) |
 | `bridge` | Überbrückung | R | `bridgeMs` |
 | `overlap` | Spiel-Überlappung | R | `overlapMs` |
 | `release` | Ausklingen | R | `releaseMs` |
@@ -170,19 +189,29 @@ A = Auswahl, R = Regler, T = Aktion (Taster).
 | `gain` | Verstärkung | R | `inputGainDb` |
 | `dynamics`, `dynamicsTarget` | Dynamik, Dynamik-Ziel | A | `dynamics`, `dynamicsTarget` |
 | `dynamicsSmoothing` | Dynamik-Glättung | R | `dynamicsSmoothingMs` |
+| `fixedVelocity` | Feste Anschlagstärke | R | `fixedVelocity` (1…127) |
 | `midiChannel` | MIDI-Kanal | A | `midiChannel` |
 | `mpe` | MPE-Modus | S | `mpe` |
 | `lowestNote` | Tiefster Ton | A | `lowestNote` |
 | `tuning` | Kammerton | R | `a4Hz` |
-| `presetNext`, `presetPrevious` | Nächstes/Vorheriges Preset | T | `PresetStore` |
-| `profileNext`, `profilePrevious` | Nächstes/Vorheriges Geigen-Preset | T | `ProfileStore` |
 | `panic` | Alle Noten aus | T | `AudioHost::requestAllNotesOff` |
+| `chordLatch` | Akkord halten (Auto-Latch) | S | `AppSettings::chordLatch` |
 | `chordReset` | Akkord zurücksetzen | T | `Engine::chordReset` |
 | `padZero`, `padCentre` | Kamera: Nullpunkt / Totzone mittig | T | `CameraLogic` |
+| `profileNext`, `profilePrevious` | Nächstes/Vorheriges Geigen-Preset | T | `ProfileStore` |
 | `gestureNod`, `gestureShake` | Kamera: Kopfnicken/-schütteln an/aus | T | `CameraSettings` |
 | `performanceView` | Performance-Ansicht an/aus | T | `MainComponent` |
 | `freezeStep` | Freeze Harmonie: Step-Modus an/aus | T | `ChordFreeze` |
 | `midiOutputs` | MIDI an/aus | T | `midiMain`, `midiHarmony` (merkt sich den vorigen Zustand) |
+| `freezeHarmonyButton` | Harmonie halten (Taster, 4 s = Step) | S | `freezeHarmony` über `ChordFreeze` |
+| `responseCertain` | Ansprache: Ganz sicher an/aus | S | `response`: an = Ganz sicher, aus = zurück zu Sicher |
+| `intonationShow` † | Intonationsanzeige | S | `AppSettings::intonationShow` |
+| `intonationReference` † | Intonation: Bezug (Temperiert / Rein) | A | `AppSettings::intonationReference` |
+
+Zwei Kennungen behalten bewusst ihre alte Bedeutung, damit Zuweisungen aus früheren Versionen
+gleich wirken: `response` teilt einen Controller weiter in drei Stufen („Ganz sicher“ hat seit 2.3
+eine eigene Kennung), und `harmonySource` bleibt der Fußschalter „Externe Chords“ von 2.1 – ein
+Controller auf 127 darf mit einer alten Zuweisung nicht Auto-Scale wählen.
 
 ## Wie die Funktionen ineinandergreifen
 
@@ -201,5 +230,7 @@ Zusammenspiel. Die wichtigsten Wechselwirkungen:
 | Freeze Harmonie scharf ist, aber nichts klingt | die nächste Harmonie wird eingefroren; im Audio erst nach 0,25 s Ton | R7a, `kFreezeLeadInSec` |
 | Ton halten an ist | gehaltene Noten werden nicht gebogen, klingen nicht nach (R8f) und enden unter Out | R1c, R2, R8f |
 | die Kamera eine Bogenumkehr ankündigt | genügt ein flacherer Einbruch für einen neuen Strich; ohne Kamera exakt 2.0-Verhalten | B1–B7 |
-| ein Sound-Preset geladen wird | bleiben Geigen-Preset-Werte und Verkabelung; Freezes und Auto-Scale-Lock werden nicht gespeichert | `keepOnPresetLoad`, `SettingsText` |
+| ein Sound-Preset geladen wird | bleiben Geigen-Preset-Werte und Verkabelung; Freezes und Auto-Scale-Lock werden nicht gespeichert; die drei Optionen der Leersaiten-Dämpfung (2.4) kommen aus dem Preset, ihr Schalter nicht | `keepOnPresetLoad`, `SettingsText` |
 | die Leersaiten-Dämpfung aus ist | läuft nichts davon, Verhalten exakt wie 2.2 | `BleedGuard` |
+| Auto-Scale die Harmonie-Quelle ist | rechnet die Ausgabestufe mit der gefundenen Tonart: Harmonie, Tonart- und Pentatonik-Filter, damit auch die Audio-Stimmen; der Finder hört vor dem Filter; externe Chords wirken nicht; mit Double-String aus | `Engine::keyed`, `autoScaleHop`, R5e |
+| die Intonationsanzeige „Rein (Tonart)“ zeigt | zählen die Stufen der aktiven Tonart: feste Tonart, Akkord-Skala der externen Chords oder die Tonart von Auto-Scale | `Engine::intonationKey` |

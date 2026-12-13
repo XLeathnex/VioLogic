@@ -21,11 +21,11 @@ Einstellungen, wenn man die Version auswählt) und die Commit-Geschichte.
   <circle cx="345" cy="70" r="6" fill="#d2224a"/><text x="345" y="58" text-anchor="middle">2.0 / 2.1</text>
   <circle cx="460" cy="70" r="6" fill="#d2224a"/><text x="460" y="58" text-anchor="middle">2.2</text>
   <circle cx="560" cy="70" r="6" fill="#d2224a"/><text x="560" y="58" text-anchor="middle">2.3 / 2.3.1</text>
-  <circle cx="640" cy="70" r="6" fill="#fff" stroke="#d2224a" stroke-width="2"/><text x="640" y="58" text-anchor="middle">2.4</text>
+  <circle cx="640" cy="70" r="6" fill="#d2224a"/><text x="640" y="58" text-anchor="middle">2.4</text>
   </g>
   <g fill="#5d626b" font-size="8.5">
   <text x="57" y="90" text-anchor="middle">21.11.</text><text x="160" y="90" text-anchor="middle">21.–22.11.</text><text x="245" y="90" text-anchor="middle">23.11.</text>
-  <text x="345" y="90" text-anchor="middle">28.11.</text><text x="460" y="90" text-anchor="middle">4.12.</text><text x="560" y="90" text-anchor="middle">12.12.</text><text x="640" y="90" text-anchor="middle">in Arbeit</text>
+  <text x="345" y="90" text-anchor="middle">28.11.</text><text x="460" y="90" text-anchor="middle">4.12.</text><text x="560" y="90" text-anchor="middle">12.12.</text><text x="640" y="90" text-anchor="middle">13.12.</text>
   </g>
   <text x="40" y="118" fill="#5d626b">ViolinMIDI</text><text x="160" y="118" fill="#f07a24">Archet</text><text x="460" y="118" fill="#d2224a">VioLogic</text>
   <text x="20" y="140" fill="#5d626b" font-size="8">Alle Daten 2026. Grau: ViolinMIDI, Orange: Archet, Rot: VioLogic.</text>
@@ -140,6 +140,26 @@ Out ausklang (124 → 14 falsche Töne im Ausklang); ein Ton behält beim Auskli
 die Erkennung auf einen Oberton springt. Behoben: Bei gezupften leeren Saiten mit nachklingender
 Nachbarsaite im Quintabstand las die Erkennung die gemeinsame Periode eine Oktave unter der tieferen
 Saite (Kapitel 5.1). Neuer Test für feste Harmonien (FV) mit ausgeschalteten MIDI-Ausgängen.
+
+## 2.4: Leersaiten, Tonart, Intonation (13.12.)
+
+**2.4.0 (13.12.2026)** – Stand dieser Dokumentation; das Einmessen der 1. und 3. Lage mit dem
+Piezo-EQ ist noch nicht integriert (Kapitel 8).
+
+- **Leersaiten-Unterdrückung** erweitert (`BleedGuard`, neu `core/Fft.h`): eingemessene Saiten mit
+  ±15 Cent, „Stärke“, „Abklingfenster“, „Re-Trigger“, Summenfrequenz mit Gegenprobe, vier
+  Protokollwerte und fünf neue Spalten in `tracking.csv`. Einmess-Aufnahmen mit den
+  Diagnose-Einstellungen und eingeschalteter Dämpfung: Fehltöne 41 → 39.
+- **Auto-Scale** (`AutoScale`, Regel R5e): dritte Harmonie-Quelle; die Tonart der letzten 8–16 Noten
+  bestimmt Harmonie und Filter, „Lock Scale“ hält sie fest.
+- **Zielton- und Intonationsanzeige** (`Intonation`, `IntonationView`): Zielton, vibratofreie
+  Abweichung in Cent, grün innerhalb ±5 Cent, temperiert oder rein in der Tonart.
+- **Programmdokumentation** als PDF (`docs/dokumentation/`, `tools/build-docs.sh`).
+- Kompatibilität: Auto-Scale und die Intonationsanzeige lassen die MIDI-Ausgabe der
+  Einmess-Aufnahmen byte-gleich (je für sich gegen die 2.4-Basis gemessen); die
+  Leersaiten-Dämpfung ist ab Werk aus. Alte Dateien laden die Voreinstellungen der
+  neuen Felder; 2.3 liest die Harmonie-Quelle „Auto-Scale“ als „Externe Chords“. Die
+  Intonationsanzeige ist ab Werk eingeschaltet – sie ändert nichts am Klang.
 
 ## Was über alle Versionen gleich blieb
 

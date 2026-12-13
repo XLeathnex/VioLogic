@@ -2,10 +2,12 @@
 
 | Begriff | Bedeutung |
 |---|---|
-| **Anstreich-Schutz** | Wartet am Tonbeginn bis zu `octaveAttackMs`, wenn der Detector Oktavzweifel meldet (Oktav-„Pfeifen“). |
+| **Abklingfenster** | `bleedWindowMs` (2.4): wie lange nach dem Verlassen einer leeren Saite sie höchstens unterdrückt wird. |
 | **Ansprache** | `Settings::response`: Schnell, Normal, Sicher, Ganz sicher – Abwägung Latenz gegen Sicherheit. |
+| **Anstreich-Schutz** | Wartet am Tonbeginn bis zu `octaveAttackMs`, wenn der Detector Oktavzweifel meldet (Oktav-„Pfeifen“). |
 | **Audio-Harmonizer** | `vm::Harmonizer`: die Harmoniestimmen als Klang aus dem Signal der Geige (TD-PSOLA). |
 | **Ausklingen** | `releaseMs`: Nach dem Ende des Spiels wird die Note über diese Zeit mit CC11 ausgeblendet (R8b). |
+| **Auto-Scale** | Dritte Harmonie-Quelle (2.4, `vm::AutoScale`): die Tonart aus den zuletzt gespielten 8–16 Noten. |
 | **Bend-Bereich** | Halbtöne, die ein voller Pitch-Bend-Ausschlag bedeutet; muss im Instrument gleich eingestellt sein. |
 | **Bleed** | Übersprechen: eine leere Saite, die in den nächsten Ton hineinklingt. |
 | **Bogen-Cue** | Ankündigung eines Bogenwechsels durch die Kamera (Zeitfenster als 64-Bit-Wort). |
@@ -30,9 +32,11 @@
 | **Hint (Hinweis)** | Periode der klingenden Note, die der Detector bevorzugt, solange sie plausibel ist. |
 | **Hop** | Analyseschritt: alle 64 Samples bei 48 kHz (≈ 1,33 ms). |
 | **In-/Out-Schwelle** | Pegel, über dem eine Note beginnen darf bzw. unter dem sie endet (Hysterese). |
+| **Intonationsanzeige** | Nadel unter der großen Note (2.4): vibratofreie Abweichung vom Zielton in Cent, grün innerhalb ±5 Cent. |
 | **Key Maxima** | Höchste Punkte der positiven Keulen der NSDF nach dem ersten Nulldurchgang. |
-| **Leersaiten-Dämpfung** | `BleedGuard`: rechnet eine nachklingende leere Saite per Kammfilter heraus (2.3). |
+| **Leersaiten-Dämpfung** | `BleedGuard`: rechnet eine nachklingende leere Saite per Kammfilter heraus (2.3; 2.4 mit Stärke, Abklingfenster, Re-Trigger, Summenfrequenz). |
 | **Legato-Wechsel** | Tonwechsel ohne neuen Bogen: Note-on neu, dann Note-off alt, weiche Anschlagstärke. |
+| **Lock Scale** | `autoScaleLock`: Auto-Scale behält die gefundene Tonart; nicht gespeichert. |
 | **MainStage** | Apples Live-Software, die die MIDI-Noten mit Instrumenten spielt. |
 | **Marke** | Punkt des Phasenrasters im Abstand einer Periode, um den ein Grain zentriert wird. |
 | **MPE** | MIDI Polyphonic Expression: jede Note auf eigenem Kanal (2–16) mit eigenem Bend. |
@@ -41,12 +45,16 @@
 | **Profimodus** | Einmessen mit Ordner aller Aufnahmen, Telemetrie und Bericht. |
 | **PSOLA** | Pitch-Synchronous Overlap-Add: Tonhöhenverschiebung durch Umsetzen von Grains. |
 | **R0–R10** | Nummerierte Regeln der Ausgabestufe (`core/OutputStage.h`). |
+| **Re-Trigger** | `bleedRetrigger` (2.4): wie leise ein neuer Strich auf der leeren Saite die Unterdrückung aufheben darf. |
+| **Rein (Bezug)** | Intonation gegen die reinen 5-Limit-Intervalle über dem Grundton der aktiven Tonart. |
 | **Ringing Hold** | Ein ausklingender Ton behält seine Tonhöhe, wenn die Schätzung auf einen Oberton kippt (2.3.1). |
 | **Schicht (Layer)** | Satz von Harmonizer-Stimmen; ein neuer Anschlag beginnt eine neue Schicht. |
 | **Sound-Preset** | Preset 1–128 mit allen musikalischen Einstellungen; Programmwechsel n−1. |
-| **SpscRing** | Lock-freier Ringpuffer für einen Erzeuger und einen Verbraucher. |
 | **Sprung-Wächter (Sprungschutz)** | Ein weiter Sprung kurz nach Notenbeginn muss `jumpLockMs` halten. |
+| **SpscRing** | Lock-freier Ringpuffer für einen Erzeuger und einen Verbraucher. |
 | **Statusrückmeldung** | Zustand der MIDI-zugewiesenen Schalter zurück an MainStage/Controller (2.2). |
+| **Summenfrequenz** | f_open + f_target; 2.4 rechnet f_target = f_sum − f_open und prüft es gegen das Restspektrum. |
 | **Ton halten** | `pentaSustain`: der letzte erlaubte Ton klingt durch fremde Töne weiter (R1c). |
 | **Totzone** | Bereich um den Nullpunkt des Kamera-Pads, in dem sich die Werte nicht ändern. |
 | **Voicing** | Menge von Abständen (−24…+24 Halbtöne) der Harmoniestimmen zum gespielten Ton. |
+| **Zielton** | Die Note, die der Spieler treffen will; die Intonationsanzeige hält sie mit Hysterese gegen Vibrato. |

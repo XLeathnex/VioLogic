@@ -40,7 +40,7 @@ nur einen C++17-Compiler. So lassen sich Kern, Tests und Werkzeuge auch auf Linu
 ```
 cmake -S . -B build -DVIOLINMIDI_BUILD_APP=OFF -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j2
-./build/violinmidi_tests          # „203 test group(s) run, 0 failed“ (Stand 2.4-Basis)
+./build/violinmidi_tests          # „224 test group(s) run, 0 failed“ (Stand 13.12.2026)
 ```
 
 ::: warum
@@ -106,7 +106,10 @@ erkannte Tonhöhe (`pitch`, als gebrochene MIDI-Note), die an das Instrument ges
 (`outputPitch`), die klingende Note, die Harmonie-Noten (`triad[]`), der eingefrorene Ton, der
 Akkord der externen Akkorde, der zweite Ton (Double-String), die Stimmen des Audio-Harmonizers und
 seit 2.3 die Ebenen der Zeitleiste: `midiOut`, `audioOut` und `silentWhy` (warum trotz Pegel nichts
-gesendet wird, `enum class Silent`). In der App wandern diese Werte über Atomics zum Message-Thread
+gesendet wird, `enum class Silent`). Seit 2.4 kommen dazu die Protokollwerte der
+Leersaiten-Unterdrückung (`bleedDecay`, `bleedOpenHz`, `bleedSumHz`, `bleedTargetHz`,
+`bleedTargetOk`), die Tonart von Auto-Scale (`autoRoot`, `autoMode`, `autoConfidence`, `autoLocked`,
+`autoNotes`) und die gepackte Intonationsmessung (`tune`, ein `uint64_t`). In der App wandern diese Werte über Atomics zum Message-Thread
 (`AudioHost::takeMeters`, Kapitel 3).
 
 Für den Harmonizer gibt es eine zweite Struktur, `Harmonizer::Frame`: ob die Geige klingt und mit
@@ -120,9 +123,9 @@ der nächsten Hop-Grenze.
 
 ```{=html}
 <figure>
-<svg viewBox="0 0 680 400" width="680" xmlns="http://www.w3.org/2000/svg" font-family="Inter, sans-serif" font-size="10.5">
+<svg viewBox="0 0 680 460" width="680" xmlns="http://www.w3.org/2000/svg" font-family="Inter, sans-serif" font-size="10.5">
   <defs><marker id="pf2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#47494e"/></marker></defs>
-  <rect x="6" y="6" width="668" height="388" rx="8" fill="none" stroke="#d6d9de"/>
+  <rect x="6" y="6" width="668" height="448" rx="8" fill="none" stroke="#d6d9de"/>
   <text x="18" y="24" font-weight="700" fill="#d2224a">core/ (violinmidi_core)</text>
   <rect x="250" y="36" width="180" height="44" rx="6" fill="#fff" stroke="#d2224a" stroke-width="1.6"/>
   <text x="340" y="55" text-anchor="middle" font-weight="700">Engine</text>
@@ -153,13 +156,19 @@ der nächsten Hop-Grenze.
   <line x1="480" y1="135" x2="498" y2="135" stroke="#47494e" stroke-dasharray="3 2"/>
   <line x1="480" y1="130" x2="560" y2="238" stroke="#47494e" marker-end="url(#pf2)"/>
   <line x1="350" y1="80" x2="255" y2="238" stroke="#47494e" marker-end="url(#pf2)"/>
-  <rect x="20" y="300" width="640" height="82" rx="6" fill="#fbfbfc" stroke="#d6d9de"/>
-  <text x="30" y="318" font-weight="600">Neben der Echtzeit-Kette</text>
-  <text x="30" y="336" font-size="9.5">calib::… (Calibration*.cpp) – Protokoll, Auswertung, Klangwerte, Bericht, Beispiele · Profiles – Geigen-/Sound-Presets</text>
-  <text x="30" y="352" font-size="9.5">SettingsText – Text-Format und Grenzen aller Felder · StatusFeedback – Zustandsrückmeldung · DiagRing/DiagExport – Diagnose</text>
-  <text x="30" y="368" font-size="9.5">SpscRing – lock-freie Ringpuffer · WavFile.h – WAV lesen/schreiben (Werkzeuge, Einmessen, Diagnose)</text>
+  <g font-size="10">
+  <text x="20" y="312" font-size="9" font-weight="700" fill="#d2224a">2.4</text>
+  <rect x="20" y="318" width="140" height="40" rx="5" fill="#fff" stroke="#d2224a"/><text x="90" y="335" text-anchor="middle" font-weight="600">Fft.h</text><text x="90" y="349" text-anchor="middle" font-size="8.5" fill="#5d626b">Summenfrequenz (BleedGuard)</text>
+  <rect x="340" y="318" width="140" height="40" rx="5" fill="#fff" stroke="#d2224a"/><text x="410" y="335" text-anchor="middle" font-weight="600">AutoScale</text><text x="410" y="349" text-anchor="middle" font-size="8.5" fill="#5d626b">Tonart aus den Noten</text>
+  <rect x="500" y="318" width="160" height="40" rx="5" fill="#fff" stroke="#d2224a"/><text x="580" y="335" text-anchor="middle" font-weight="600">Intonation</text><text x="580" y="349" text-anchor="middle" font-size="8.5" fill="#5d626b">Zielton, Cent, Vibrato</text>
+  </g>
+  <rect x="20" y="368" width="640" height="78" rx="6" fill="#fbfbfc" stroke="#d6d9de"/>
+  <text x="30" y="386" font-weight="600">Neben der Echtzeit-Kette</text>
+  <text x="30" y="404" font-size="9.5">calib::… (Calibration*.cpp) – Protokoll, Auswertung, Klangwerte, Bericht, Beispiele · Profiles – Geigen-/Sound-Presets</text>
+  <text x="30" y="420" font-size="9.5">SettingsText – Text-Format und Grenzen aller Felder · StatusFeedback – Zustandsrückmeldung · DiagRing/DiagExport – Diagnose</text>
+  <text x="30" y="436" font-size="9.5">SpscRing – lock-freie Ringpuffer · WavFile.h – WAV lesen/schreiben (Werkzeuge, Einmessen, Diagnose)</text>
 </svg>
-<figcaption><b>Abbildung 2.1</b> – Die Module des Kerns. Pfeile: „besitzt bzw. ruft auf“. Die Engine besitzt alle Echtzeit-Module als Mitglieder und ruft sie in fester Reihenfolge pro Hop auf.</figcaption>
+<figcaption><b>Abbildung 2.1</b> – Die Module des Kerns. Pfeile: „besitzt bzw. ruft auf“. Die Engine besitzt alle Echtzeit-Module als Mitglieder und ruft sie in fester Reihenfolge pro Hop auf. Rot umrandet die Module von 2.4: AutoScale und Intonation ruft die Engine selbst auf (Pfeile weggelassen), die FFT benutzt der BleedGuard.</figcaption>
 </figure>
 ```
 
@@ -176,7 +185,10 @@ der nächsten Hop-Grenze.
 | `AudioGuards.h` | `AudioPitchGuard`, `CertainGate` | gehörte Tonhöhe und Stummschaltung für den Harmonizer | 2.3 |
 | `Harmonizer.h/.cpp` | `vm::Harmonizer` | TD-PSOLA-Stimmen, Formant, High-Cut, Ensemble, Freeze-Loops, Limiter | 1.5, neu 2.0 |
 | `OctaveShifter.h/.cpp` | `vm::OctaveShifter` | Oktav-Stimmen für Double-String | 2.2 |
-| `BleedGuard.h/.cpp` | `vm::BleedGuard` | Leersaiten-Dämpfung (Kammfilter, zweiter Detektor) | 2.3 |
+| `BleedGuard.h/.cpp` | `vm::BleedGuard` | Leersaiten-Dämpfung (Kammfilter, zweiter Detektor); seit 2.4 eingemessene Saiten, Stärke, Abklingfenster, Re-Trigger, Summenfrequenz | 2.3, erweitert 2.4 |
+| `Fft.h` | `vm::Fft` | kleine Radix-2-FFT ohne Allokation für die Summenfrequenz | 2.4 |
+| `AutoScale.h/.cpp` | `vm::AutoScale` | Tonart und Skala der zuletzt gespielten Noten (Auto-Scale) | 2.4 |
+| `Intonation.h/.cpp` | `vm::Intonation` | Zielton, vibratofreie Abweichung in Cent, Vibrato-Breite, temperiert oder rein | 2.4 |
 | `DoubleString.h/.cpp` | `vm::DoubleString` | Spektrale Suche nach dem zweiten Ton | 2.2 (Beta) |
 | `Calibration*.{h,cpp}` | `vm::calib` | Einmessen: Protokoll, Analyse, Klang, Bericht, Text, Beispiele | 2.1 |
 | `Profiles.h/.cpp` | `vm::profile` | Geigen-Preset/Sound-Preset-Werte, was beim Laden bleibt | 2.1/2.2 |
@@ -190,14 +202,14 @@ der nächsten Hop-Grenze.
 
 ## Die Module der App
 
-Die App ist größer als der Kern (rund 27 000 Zeilen gegenüber 21 000), enthält aber kaum Algorithmen.
+Die App ist größer als der Kern (rund 34 000 Zeilen gegenüber 22 000, Stand 2.4), enthält aber kaum Algorithmen.
 Sie teilt sich in fünf Gruppen:
 
 | Gruppe | Dateien | Aufgabe |
 |---|---|---|
 | **Start und Fenster** | `Main.cpp`, `WindowRoot.*`, `WindowLayout.*`, `SplashOverlay.*`, `Theme.*`, `Brand.*` | Programmstart, Kommandozeile, Fenster, eigener Vollbildmodus, Start-Animation, Farben |
 | **Audio und MIDI** | `AudioHost.*`, `AudioHostParts.h`, `AudioPanel.*`, `MidiRemote.*`, `ChordInput.*`, `OutputRouting.*` | Audio-Callback, virtueller MIDI-Port, MIDI-Lernen und Statusrückmeldung, Akkord-Keyboard, Ausgangskanäle |
-| **Bedienung** | `MainComponent.*`, `Params.*`, `Widgets.*`, `SettingsPanel.*`, `SettingsFields.*`, `TrackingPanel.*`, `VoicingPanel.*`, `CurveEditor.*`, `ChordPanel.*`, `MappingPanel.*`, `PerformanceView.*`, `PadHud.*`, `FreezeBadge.*`, `DescribedMenu.*`, `AboutPanel.*` | Hauptfenster, ~70 MIDI-steuerbare Parameter, Live-Anzeige, Harmonizer-Fenster, Voicing-Matrix, Performance-Ansicht |
+| **Bedienung** | `MainComponent.*`, `Params.*`, `Widgets.*`, `SettingsPanel.*`, `SettingsFields.*`, `TrackingPanel.*`, `VoicingPanel.*`, `CurveEditor.*`, `ChordPanel.*`, `MappingPanel.*`, `PerformanceView.*`, `PadHud.*`, `FreezeBadge.*`, `DescribedMenu.*`, `AboutPanel.*`, `AutoScalePanel.*` (2.4), `IntonationView.*` (2.4) | Hauptfenster, 75 MIDI-steuerbare Parameter, Live-Anzeige, Harmonizer-Fenster, Voicing-Matrix, Performance-Ansicht, Auto-Scale-Fenster, Intonationsanzeige |
 | **Speichern** | `SettingsStore.*`, `PresetStore.*`, `ProfileStore.*` | Einstellungsdatei, Presets 1–128, Geigen-/Sound-Presets |
 | **Peripherie** | `CameraTracker_mac.mm`, `CameraTracker_stub.cpp`, `CameraLogic.*`, `CameraMarker.*`, `CameraBow.*`, `CameraPanel.*`, `CameraSettings.h`, `CalibrationSession.*`, `CalibrationWizard.*`, `Diagnosis.*`, `DiagnosisPage.h`, `Updater.*`, `UpdatePolicy.*`, `UpdateManager.*`, `SelfTest.*`, `LayoutCheck.*` | Kamera (AVFoundation + Vision), Einmessen, Diagnose, Updates, Selbsttest |
 
@@ -228,7 +240,8 @@ nicht, die OutputStage nicht den Harmonizer. Die Engine reicht die Ergebnisse we
 Die Stern-Struktur ist im Code nicht ausdrücklich begründet. Aus der Geschichte (Kapitel 7) lässt
 sich schließen, dass sie gewachsen ist, weil fast jede Version eine neue Stufe zwischen Erkennung und
 Ausgabe eingefügt hat (Tonart-Filter 1.3, Harmonie und Freeze 1.4, Harmonizer 1.5, externe Akkorde
-2.1, Double-String und Glissando-Sperre 2.2, Leersaiten-Dämpfung 2.3). Mit einer zentralen
+2.1, Double-String und Glissando-Sperre 2.2, Leersaiten-Dämpfung 2.3, Auto-Scale und
+Intonationsmessung 2.4). Mit einer zentralen
 Reihenfolge lässt sich eine Stufe einfügen, ohne die Nachbarn zu ändern.
 :::
 

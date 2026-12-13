@@ -33,9 +33,9 @@ Aus dem erkannten Ton macht VioLogic mehrere Ausgaben, die einzeln schaltbar sin
 | Ausgabe | Was | Wo im Code |
 |---|---|---|
 | MIDI-Hauptstimme | Note-on/off, 14-Bit-Pitch-Bend, Expression (CC11, wahlweise CC1/CC2) auf dem MIDI-Kanal, oder MPE | `core/NoteTracker.*`, `core/OutputStage.*` |
-| MIDI-Harmonien | Stimmen eines Voicings auf einem zweiten Kanal, diatonisch oder chromatisch, nach fester Tonart, externen Akkorden (oder ab 2.4 Auto-Scale) | `core/OutputStage.*`, `core/Scale.h`, `core/Chord.*` |
+| MIDI-Harmonien | Stimmen eines Voicings auf einem zweiten Kanal, diatonisch oder chromatisch, nach fester Tonart, externen Akkorden oder (2.4) der Tonart, die Auto-Scale aus dem Spiel erkennt | `core/OutputStage.*`, `core/Scale.h`, `core/Chord.*`, `core/AutoScale.*` |
 | Audio-Harmonizer | dieselben Harmoniestimmen als Klang: das Signal der Geige, in der Tonhöhe verschoben (TD-PSOLA), mit Formant- und High-Cut-Kurven, Ensemble und Limiter | `core/Harmonizer.*`, `core/OctaveShifter.*` |
-| Anzeige | große Notenanzeige, Echtzeit-Grafik mit Tonhöhe, Pegel und Ausgabe-Ebenen, Performance-Ansicht | `app/Widgets.*`, `app/PerformanceView.*` |
+| Anzeige | große Notenanzeige, Echtzeit-Grafik mit Tonhöhe, Pegel und Ausgabe-Ebenen, Performance-Ansicht; 2.4 Intonationsanzeige (Zielton, Cent ohne Vibrato) | `app/Widgets.*`, `app/PerformanceView.*`, `app/IntonationView.*`, `core/Intonation.*` |
 | Statusrückmeldung | die Stellung jedes per MIDI zugewiesenen Schalters zurück an MainStage oder einen Controller | `core/StatusFeedback.*`, `app/MidiRemote.*` |
 | Diagnose | die letzten 10 Minuten Eingang, Harmonizer, Erkennungsdaten, MIDI und Einstellungen auf einer Zeitachse | `core/DiagRing.h`, `core/DiagExport.h`, `app/Diagnosis.*` |
 
@@ -142,8 +142,9 @@ werden (README, Abschnitt „Erweitern“).
   sind einzeln lesbar.
 - **Kapitel 6** geht vom Bedienelement aus: Was macht dieser Schalter, welches Feld in `vm::Settings`
   steuert er, und mit welchen anderen Funktionen wirkt er zusammen.
-- **Kapitel 7** ist die Versionsgeschichte von 1.0.0 bis 2.3.1, **Kapitel 8** beschreibt Version 2.4
-  nach ihrer Spezifikation.
+- **Kapitel 7** ist die Versionsgeschichte von 1.0.0 bis 2.4.0, **Kapitel 8** beschreibt Version 2.4:
+  Leersaiten-Unterdrückung, Auto-Scale und Intonationsanzeige nach dem Code, das Einmessen der
+  1./3. Lage mit Piezo-EQ noch nach der Spezifikation.
 - **Kapitel 9 und 10** sind die Werkstatt: Build, Tests, CI, Release und die Regeln für Erweiterungen.
 - **Anhang A** ist ein Glossar, **Anhang B** die vollständige Dateikarte.
 

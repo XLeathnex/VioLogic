@@ -215,8 +215,24 @@ alles andere (fast) durch – deshalb kann der zweite Detector den neuen Ton fin
 leere Saite noch lauter ist als er.
 :::
 
-Version 2.4 erweitert dieses Verfahren um die Summenfrequenz-Rechnung und kalibrierte
-Ausklingzeiten pro Saite (Kapitel 8).
+### Erweiterungen in 2.4
+
+Version 2.4 behält diesen Ablauf und erweitert ihn (ausführlich in Kapitel 8.2):
+
+- **Eingemessene Saiten:** Mit gemessener Frequenz (`stringCal`) schaltet der Wächter nur innerhalb
+  ±15 Cent davon scharf; ohne Messung bleibt es bei ±0,35 Halbtönen um die Nennstimmung (Schritt 1).
+- **Stärke** (`bleedStrength`, Werk 75 %): Der Kammfilter wird zu d[n] = y[n] − g · y[n − P] mit
+  40 dB × Stärke Dämpfung; der Rest-Anteil für den Ersatz (Schritt 4) skaliert mit (75 % = ein
+  Viertel wie oben). 0 % maskiert nichts.
+- **Abklingfenster** (`bleedWindowMs`, Werk 900 ms): Nach dem Verlassen der leeren Saite bleibt der
+  Wächter höchstens so lange scharf, mit gemessenen Ausklingzeiten pro Saite skaliert (0,5×…2×).
+- **Re-Trigger** (`bleedRetrigger`): Die Schwellen von Schritt 5 sind wählbar, Niedrig 9/6 dB,
+  Mittel 6/4 dB (wie oben), Hoch 4/2,5 dB.
+- **Summenfrequenz:** Findet der zweite Detector keinen klaren Ton, sucht eine FFT (2048 Punkte,
+  `core/Fft.h`) jeden 4. Hop im Kammfilter-Signal nach f_sum und prüft f_target = f_sum − f_open.
+  Ersetzt wird nur, wenn das Kammfilter-Signal bei f_target periodisch ist; auf echten Daten
+  geschieht das praktisch nie.
+- **Protokoll:** vier Werte pro Hop für die Diagnose-Aufnahme (Kapitel 5.13).
 
 ## Double-String-Erkennung (Beta): `DoubleString`, `OctaveShifter` {#doublestring}
 
