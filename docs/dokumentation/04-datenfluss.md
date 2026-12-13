@@ -95,13 +95,16 @@ linear mit der Rate. Bei 96 kHz würde die Analyse ohne Dezimierung das Doppelte
 
 ## Ein Hop: die Reihenfolge in `Engine::analyseHop`
 
-Die Reihenfolge ist wichtig, weil spätere Stufen die Ergebnisse früherer im selben Hop brauchen:
+Die Reihenfolge ist wichtig, weil spätere Stufen die Ergebnisse früherer im selben Hop brauchen.
+Einmal pro Audioblock, vor dem ersten Hop, ruft `Engine::process` `configure(settings)` und seit 2.4,
+wenn die Leersaiten-Dämpfung an ist, `bleed.setOptions(settings)` (Stärke, Abklingfenster,
+Re-Trigger, eingemessene Saiten; ohne Änderung nur ein Vergleich). Dann pro Hop:
 
 | # | Schritt | Code | Ergebnis |
-|---|---|---|---|
+|-|--------------|----------|----------|
 | 1 | Hop in die Historie des Detectors | `detector.push` | Ringpuffer der letzten ~40 ms |
 | 2 | Akkord-Keyboard fortschreiben, Akkord an die Ausgabestufe | `chords.advance`, `stage.setChord` | läuft auch bei ausgeschalteter Erkennung, damit der Akkord sofort da ist |
-| 3 | Hauptschalter aus? → einmal alles beenden, dann nur Pegel messen | `silenceOutput` | Tracker beendet, Ausgabestufe entlassen, CC123 |
+| 3 | Hauptschalter aus? → einmal alles beenden, dann nur Pegel messen | `silenceOutput` | Tracker beendet, Ausgabestufe entlassen, CC123; 2.4: Intonationsmessung zurückgesetzt |
 | 4 | Hinweis-Periode aus der klingenden Note | `tracker.trackedPitch()` | Hint für den Detector |
 | 5 | Leerlauf-Prüfung: kein Ton und Kurzpegel < In-Schwelle − 18 dB → Analyse überspringen | `kIdleSkipDb` | spart Rechenzeit |
 | 6 | Leersaiten-Dämpfung: Hop in den Kammfilter | `bleed.push` | nur wenn eingeschaltet |
@@ -113,12 +116,14 @@ Die Reihenfolge ist wichtig, weil spätere Stufen die Ergebnisse früherer im se
 | 12 | Noten-Entscheidung | `tracker.process` | Ereignisse dieses Hops |
 | 13 | „Ganz sicher“-Tor für den Harmonizer | `updateCertainGate` | |
 | 14 | Glissando-Sperre und zweiter Ton an die Ausgabestufe | `stage.setGlide`, `stage.setSecondNote` | |
-| 15 | Ausgabestufe | `stage.process` | MIDI-Ereignisse in `out` |
-| 16 | Messwerte füllen | `currentMeter` | Anzeige, Diagnose |
-| 17 | Double-String-Nacharbeit | `doubleHop` | |
-| 18 | Trace und Telemetrie | `pushTrace`, `telemetry->push` | Werkzeuge, Einmessen |
-| 19 | Harmonizer-Rahmen | `updateHarmonizerFrame` | gilt ab dem nächsten Sample |
-| 20 | Diagnose-Tap | `hopTap->hop(offset, meter)` | Diagnose-Ring |
+| 15 | 2.4: Auto-Scale – Noten des Hops in den Tonart-Finder, *vor* dem Tonart-Filter; Wechsel mit Notenbeginn → `stage.keyFollowsNote()` (R5e) | `autoScaleHop(s, levelDb)` | gefundene Tonart |
+| 16 | Ausgabestufe; mit Auto-Scale eine Kopie der Einstellungen mit der gefundenen Tonart | `stage.process(…, keyed(s), …)` | MIDI-Ereignisse in `out` |
+| 17 | Messwerte füllen, 2.4 auch die Protokollwerte der Leersaiten-Unterdrückung; Akkord-Messwerte | `currentMeter`, `fillChordMeter` | Anzeige, Diagnose |
+| 18 | 2.4: Intonationsmessung auf der Tonhöhe dieses Hops, dann die Auto-Scale-Messwerte | `tuneHop`, `fillAutoMeter` | `Meter::tune`, `autoRoot` … |
+| 19 | Double-String-Nacharbeit | `doubleHop` | |
+| 20 | Trace und Telemetrie | `pushTrace`, `telemetry->push` | Werkzeuge, Einmessen |
+| 21 | Harmonizer-Rahmen | `updateHarmonizerFrame` | gilt ab dem nächsten Sample |
+| 22 | Diagnose-Tap | `hopTap->hop(offset, meter)` | Diagnose-Ring |
 
 ## Zwischen den Hops: der Harmonizer
 

@@ -255,7 +255,9 @@ Die wichtigsten Kostenträger pro Hop (64 Samples bei 48 kHz):
 | Vorverarbeitung | 2 Biquads TP + 1 Biquad HP pro Sample | vernachlässigbar |
 | PitchDetector | NSDF über das Fenster für alle Lags zwischen kürzester und längster Periode | der größte Posten; seit 2.2 durch blockweise gespeicherte Korrelationen ¼ der früheren Kosten bei B♭1; Skalarprodukt mit SSE2/NEON |
 | NoteTracker, OutputStage | einige hundert Vergleiche | vernachlässigbar |
-| BleedGuard | ~20 Operationen pro Sample, nur „scharf“ (eine leere Saite klingt) | zweiter Detector auf dem Kammfilter-Signal |
+| BleedGuard | ~20 Operationen pro Sample, nur „scharf“ (eine leere Saite klingt) | zweiter Detector auf dem Kammfilter-Signal; 2.4: während der Maske ohne klaren Ton jeden 4. Hop eine FFT mit 2048 Punkten. Kostentest: 26 µs pro Hop aus, 33 µs an |
+| AutoScale (2.4) | ~5 µs pro Note, nur an Notenanfängen und Phrasenenden | nur mit Harmonie-Quelle Auto-Scale |
+| Intonation (2.4) | ~45 ns pro Hop | läuft bei eingeschalteter Erkennung immer, auch bei ausgeblendeter Anzeige |
 | DoubleString | eine FFT (≤ 2048) alle ~11 ms | nur mit Double-String |
 | Harmonizer | pro Stimme ein Grain-Mix mit 8-Tap-Sinc-Interpolation, Ensemble, Limiter | bis zu 10 Stimmen; die Performance-Ansicht zeigt seinen Anteil |
 

@@ -212,6 +212,17 @@ ein MIDI-Ereignis mit derselben Sample-Nummer geschahen im selben Augenblick.
   <Datum Uhrzeit>“: `input.wav`, `harmony.wav`, `tracking.csv` (ein Wert alle ~1,3 ms), `midi.csv`,
   `midi.mid`, `settings.txt`, `settings-changes.csv` (jede Änderung mit Zeitpunkt, `SettingsLog` mit
   Mutex nur im Message-Thread), `info.json`. Die Aufnahme läuft währenddessen weiter.
+- **2.4: fünf neue Spalten in `tracking.csv`** für die Leersaiten-Unterdrückung (Kapitel 8.2),
+  am Ende jeder Zeile. Die Hop-Zeile bleibt bei 72 Byte: Sie speichert f_open und f_sum als 16-Bit-Werte
+  in 1/100 Halbton (bezogen auf A4 = 440 Hz); ein negatives f_sum heißt „Gegenprobe nicht bestanden“.
+
+  | Spalte | Inhalt |
+  |------------|--------------------|
+  | `open_string_decay_active` | 1, solange eine verlassene leere Saite im Abklingfenster über dem Rauschen klingt |
+  | `detected_fopen_hz` | ihre Frequenz in Hz (leer, wenn nicht aktiv) |
+  | `detected_fsum_hz` | die Summenfrequenz der letzten Suche in Hz (nur während der Maske; leer: keine) |
+  | `calculated_ftarget_hz` | f_sum − f_open aus den beiden Spalten davor (leer, wenn eine fehlt) |
+  | `ftarget_confirmed` | 1, wenn f_target die Gegenprobe im Restspektrum bestand |
 
 ::: warum
 Viele Fehler der Erkennung zeigen sich nur live auf der Bühne und lassen sich nicht nachstellen.
