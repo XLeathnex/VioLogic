@@ -60,6 +60,11 @@ public:
         bool  midiOut = false;       ///< MIDI was sent
         bool  audioOut = false;      ///< the audio harmonizer played
         vm::Silent silentWhy = vm::Silent::none;   ///< the latest reason nothing was sent above the In threshold
+        // --- 2.4: the piezo EQ's string / position estimate (Engine::Meter::tone*), the latest
+        int   toneOpen = -1;
+        int   tonePosition = 0;
+        float toneIndex = 0.5f;
+        bool  toneSpectral = false;
     };
 
     /** 2.2: what the audio callback costs, for the performance view. Totals since the device
@@ -249,6 +254,9 @@ private:
 
     // 2.2: the timeline's fields (the flags stay set until the window takes them) and the load
     std::atomic<int>   mNote2 { -1 }, mAudioVoiceCount { 0 };
+    std::atomic<int>   mToneOpen { -1 }, mTonePosition { 0 };   // 2.4
+    std::atomic<float> mToneIndex { 0.5f };
+    std::atomic<bool>  mToneSpectral { false };
     std::atomic<float> mPitch2 { 0.0f };
     std::atomic<float> mAudioVoice[vm::scale::kMaxVoices];
     std::atomic<bool>  mJumpBlocked { false }, mGlissHeld { false };

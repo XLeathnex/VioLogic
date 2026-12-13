@@ -56,6 +56,8 @@ Settings neutralised (const Settings& before) noexcept
     s.mpe = false;
     s.enabled = true;
     s.doubleString = false;   // 2.2: its restrictions (no jump guard, octave voices only) would hide what is measured
+    s.piezoTame = 0.0f;       // 2.4: the adaptive piezo EQ follows the note; the harmonizer is measured without it
+    s.lowPresenceDb = 0.0f;
     return s;
 }
 
@@ -1157,8 +1159,10 @@ Result Analyzer::run (const Inputs& in, Control& ctl, int threadCount)
     for (size_t i = 0; i < count; ++i)
     {
         const Take& t = in.takes[i];
-        // 2.2: the double stops are only recorded for later (no metrics yet)
-        a.forLevels[i] = ! t.skipped && t.audio.size() > (size_t) t.preroll + 256 && t.id.step != Step::doubleStop;
+        // 2.2: the double stops are only recorded for later (no metrics yet); 2.4: the 3rd-position takes
+        // are only for the tone fingerprints (analyseTone)
+        a.forLevels[i] = ! t.skipped && t.audio.size() > (size_t) t.preroll + 256 && t.id.step != Step::doubleStop
+                      && t.id.step != Step::thirdPosition;
         a.forPassB[i] = a.forLevels[i] && ! t.interrupted && t.lostSamples == 0;
     }
 
@@ -1980,6 +1984,19 @@ Result Analyzer::run (const Inputs& in, Control& ctl, int threadCount)
     // 2.2: the level per string belongs to the Geigen-Preset: the profile carries the measured curve,
     // so saving the detection values never writes the old one back
     r.detectionAfter.levelCurve = r.soundAfter.level;
+
+    // 2.4: the open strings' pitch and decay and the tone fingerprints (the Geigen-Preset's string data)
+    {
+        detail::ToneInputs ti;
+        ti.in = &in;
+        ti.rows = &a.rows;
+        ti.usable = &a.forLevels;
+        ti.noiseDb0 = a.n0;
+        ti.threads = a.threads;
+        ti.cancel = &ctl.cancel;
+        detail::analyseTone (ti, r);
+        if (a.cancelled()) { r.cancelled = true; return r; }
+    }
 
     ctl.phase.store (2);
     a.progress (1.0f);

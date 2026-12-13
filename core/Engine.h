@@ -13,7 +13,9 @@
 #include "NoteTracker.h"
 #include "OctaveShifter.h"  // 2.2
 #include "OutputStage.h"
+#include "PiezoEq.h"         // 2.4
 #include "PitchDetector.h"
+#include "StringTone.h"      // 2.4
 #include "SpscRing.h"
 #include "Types.h"
 
@@ -63,6 +65,12 @@ public:
         bool  midiOut = false;
         bool  audioOut = false;
         Silent silentWhy = Silent::none;
+        // 2.4: the string and position the note is played on (StringToneEstimator; only while the audio
+        // harmonizer runs) and the string-brightness index the piezo EQ follows
+        int   toneOpen = -1;        ///< open note of the estimated string, -1 = none
+        int   tonePosition = 0;     ///< 1, 3 or 5 (higher); 0 = none
+        float toneIndex = 0.5f;     ///< 0 low string / warm .. 1 E string / sharp
+        bool  toneSpectral = false; ///< decided with both calibrated fingerprints (else from pitch and context)
     };
 
     /** One row per analysis hop, for tests, offline analysis and the calibration's telemetry
@@ -170,6 +178,9 @@ public:
     const DoubleString& doubleString() const noexcept        { return doubles; }
     /** 2.3: the open-string bleed suppression (Settings::bleedSuppression; for tests and tools). */
     const BleedGuard& bleedGuard() const noexcept            { return bleed; }
+    /** 2.4: the string / position estimate and the piezo EQ on the audio output (for tests and tools). */
+    const StringToneEstimator& stringTone() const noexcept   { return toneEst; }
+    const PiezoEq& piezoEq() const noexcept                  { return piezo; }
 
 private:
     void configure (const Settings& s);
@@ -244,6 +255,12 @@ private:
     void  tapHop (const Settings& s, int offset, bool audio, bool octaveAudio) noexcept;   // 2.3: the diagnosis recording
     HopTap* hopTap = nullptr;                             // 2.3
     void  crossfadeModes (const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept;
+    // 2.4: the audio voices and the dry violin through the piezo EQ (in chunks of eqBuffer); the detection
+    // keeps the raw input. toneEst follows the raw input while the audio harmonizer runs.
+    void  renderVoices (bool octaveAudio, const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept;
+    StringToneEstimator toneEst;
+    PiezoEq piezo;
+    std::vector<float> eqBuffer;
     int   audioRoot = -1;
     int   audioCount = 0;
     int   audioNotes[scale::kMaxVoices] = {};

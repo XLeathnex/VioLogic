@@ -109,6 +109,10 @@ AudioHost::Meters AudioHost::takeMeters() noexcept
     for (int i = 0; i < m.audioVoiceCount; ++i)
         m.audioVoice[i] = mAudioVoice[i].load();
     m.harmonyClip = mHarmonyClip.exchange (false);   // 2.2: the clip lamp
+    m.toneOpen = mToneOpen.load();                   // 2.4: the piezo EQ's string / position
+    m.tonePosition = mTonePosition.load();
+    m.toneIndex = mToneIndex.load();
+    m.toneSpectral = mToneSpectral.load();
     return m;
 }
 
@@ -414,6 +418,10 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
     mAudioVoiceCount.store (voices);
     if (meter.harmonyClip)   // 2.2: the clip lamp, latched until takeMeters()
         mHarmonyClip.store (true);
+    mToneOpen.store (meter.toneOpen);   // 2.4
+    mTonePosition.store (meter.tonePosition);
+    mToneIndex.store (meter.toneIndex);
+    mToneSpectral.store (meter.toneSpectral);
 
     // 2.2: the load. A callback longer than the audio it carries, or one that comes so late that
     // at least one is missing, is a dropout (not in the first half second, while the device settles).

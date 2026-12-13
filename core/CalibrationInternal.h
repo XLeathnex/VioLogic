@@ -119,6 +119,32 @@ struct SoundInputs
     wetMinusDryDb, the sound changes and findings (and the Profimodus extras). */
 void analyseSound (const SoundInputs&, Result&);
 
+//==============================================================================
+// 2.4: the string data (CalibrationTone.cpp)
+
+struct ToneInputs
+{
+    const Inputs* in = nullptr;
+    const std::vector<std::vector<MeasureRow>>* rows = nullptr;   ///< per take (pass A; empty where not measured)
+    const std::vector<bool>* usable = nullptr;                    ///< per take: pass A measured it
+    float noiseDb0 = -120.0f;
+    int threads = 1;
+    const std::atomic<bool>* cancel = nullptr;
+};
+
+/** Per string: the open string's exact pitch (step 1, else 2) and its decay after the bow leaves it
+    (time to fall 40 dB, from the slope; steps 1 and 2), and the tone fingerprints of the 1st position
+    (step 5, else 4, 6, 1) and the 3rd position (2.4's step, on E step 7). Fills Result::strings and
+    detectionAfter.stringCal / stringTone where measured (what is not measured keeps the value before),
+    and a Profimodus finding. */
+void analyseTone (const ToneInputs&, Result&);
+
+/** One decay of a level envelope (dB per hop at times t), from the sustained level `sustainDb` at
+    or before index `from` up to index `to`: T40 in ms, or -1. `extrapolated`: the level did not fall
+    40 dB within the span. For the tests. */
+float decayT40Ms (const std::vector<double>& t, const std::vector<float>& levelDb, size_t from, size_t to,
+                  float sustainDb, float floorDb, bool& extrapolated);
+
 /** Voices of the measured voicing at note 69 in the key of `s` (unison excluded, at least 1). */
 int voicesAt69 (const Settings& s) noexcept;
 
@@ -174,16 +200,21 @@ public:
     bool complete() const noexcept;
 
     int current() const noexcept          { return cur; }          ///< -1: none records (waiting for "Weiter")
-    int step() const noexcept             { return reached; }      ///< 0 the quiet take .. 7
+    /** 2.4: the steps count in playing order (stepOrder): 0 the quiet take .. stages() - 1. */
+    int step() const noexcept             { return reached; }
     State state (int index) const noexcept;
     int size() const noexcept             { return (int) takes.size(); }
-    int stepOf (int index) const noexcept;
+    int stepOf (int index) const noexcept;                         ///< 2.4: the take's step in playing order
+    int stages() const noexcept           { return (int) order.size(); }   ///< 2.4: with the quiet take
+    Step stepAt (int stage) const noexcept;                        ///< 2.4: the Step of a number on the page
 
 private:
     void advance();
 
     std::vector<TakeId> takes;
     std::vector<State> states;
+    std::vector<Step> order;   // 2.4
+    std::vector<int> stageOf;  // 2.4: per take
     int cur = -1, reached = 0;
 };
 

@@ -34,13 +34,17 @@ struct ProfileValues
     float deadZone = 0.06f;            ///< CameraSettings::pad.deadZone
     Curve levelCurve = curve::defaultLevel();   ///< 2.2: Settings::harmonyLevelCurve ("Pegel je Saite"), filled by the calibration
     bool  bleedSuppression = false;    ///< 2.3: Settings::bleedSuppression ("Leersaiten-D\xc3\xa4mpfung"); a profile of 2.2 has none: off
+    // 2.4: what the calibration measured per string (index 0 = the lowest string); not table fields: a
+    // profile of 2.3 has none (0 = not measured). Settings::stringCal and Settings::stringTone.
+    StringCal   stringCal[kMaxStrings];
+    tone::Print stringTone[kMaxStrings][tone::kPositions];
 
     static constexpr float kMinDeadZone = 0.03f, kMaxDeadZone = 0.25f;
     static constexpr float kLegacyMaxDeadZone = 0.15f;   ///< = CameraSettings::kLegacyMaxDeadZone: 2.0 clamps to this
 
     static ProfileValues of (const Settings&, float deadZone) noexcept;
-    void applyTo (Settings&) const noexcept;             ///< the 14 engine fields and the level curve; the dead zone is the caller's
-    ProfileValues clamped() const noexcept;              ///< the ranges of the settings table, Out <= In, the curve sanitised
+    void applyTo (Settings&) const noexcept;             ///< the 14 engine fields, the level curve and (2.4) the string data; the dead zone is the caller's
+    ProfileValues clamped() const noexcept;              ///< the ranges of the settings table, Out <= In, the curve sanitised (2.4: implausible string data dropped)
 };
 
 /** Key (settings file, presets, profile JSON) and German label of each value; the first 14 are
@@ -58,8 +62,11 @@ int stringsForLowestNote (int lowestNote) noexcept;
 /** The lowest note a string count sets: the open note of its lowest string (G3, C3, F2, B-flat 1). */
 int lowestNoteForStrings (int strings) noexcept;
 
-/** Floats within 1e-4. */
+/** Floats within 1e-4 (2.4: the string data within 1e-3). */
 bool sameProfileValues (const ProfileValues&, const ProfileValues&) noexcept;
+
+/** 2.4: the string data of the calibration (stringCal, stringTone) are the same. */
+bool sameStringData (const ProfileValues&, const ProfileValues&) noexcept;
 
 /** Indices into kProfileFields where `outside` (the plain keys) differs from `profile`. A dead zone
     that is just the profile's clamped to 2.0's maximum does not count. */

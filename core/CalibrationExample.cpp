@@ -133,6 +133,15 @@ ExamplePlan examplePlan (const TakeId& id, const Instrument& in)
         case Step::runStaccato:     // the same run, every note short
             strokes (p, scaleOn (open), 0.09, 0.22, kMezzo, 0.006f, 0.03f, false);
             break;
+        case Step::thirdPosition:   // 2.4: the 3rd position (fourth .. octave), once up and down, one bow per note
+        {
+            const std::vector<int> up { open + 5, open + 7, open + 9, open + 10, open + 12 };
+            std::vector<int> run (up);
+            for (size_t i = up.size() - 1; i-- > 0;)
+                run.push_back (up[i]);
+            strokes (p, run, 0.32, 0.36, kMezzo, 0.03f, 0.04f, false);
+            break;
+        }
         case Step::eHigh:           // A5 to E6 in the 3rd position, up and down twice, as the variant asks
         {
             const std::vector<int> run = twice ({ 81, 83, 85, 86, 88 });

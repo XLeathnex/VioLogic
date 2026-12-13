@@ -185,7 +185,9 @@ void calib22Protocol()
     const auto in = cal::Instrument::withStrings (4);
     const auto normal = cal::protocol (in);
     const auto pro = cal::protocol (in, true);
-    check (pro.size() == normal.size() + 3 && cal::lastStep (normal) == 7 && cal::lastStep (pro) == 8,
+    // 2.4: the 3rd position (Step value 9) is step 8 on the page, the double stops step 9
+    check (pro.size() == normal.size() + 3 && cal::lastStep (normal) == 9 && cal::lastStep (pro) == 9
+           && cal::stepCount (normal) == 8 && cal::stepCount (pro) == 9,
            "Profimodus: three double-stop takes, step 8 (%zu vs %zu)", pro.size(), normal.size());
     check (cal::takeName (pro.back(), in) == "s8-doppel-terz-sexte" && cal::takeName (pro[pro.size() - 3], in) == "s8-doppel-quinte",
            "double-stop names");
@@ -207,7 +209,7 @@ void calib22Protocol()
             if (! f.complete() && f.next())
                 ++steps;
         }
-        check (f.complete() && steps == (mode == 1 ? 8 : 7), "mode %d: complete after %d steps", mode, steps);
+        check (f.complete() && steps == (mode == 1 ? 9 : 8), "mode %d: complete after %d steps", mode, steps);   // 2.4: + the 3rd position
     }
 
     // the live counter: a double stop counts as a steady tone, whatever note the detector follows

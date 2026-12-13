@@ -344,7 +344,8 @@ void calibInstrument()
     {
         const auto in = cal::Instrument::withStrings (n);
         const auto p = cal::protocol (in);
-        check ((int) p.size() == 1 + 6 * n + 3, "%d strings: %d takes, expected %d", n, (int) p.size(), 1 + 6 * n + 3);
+        // 2.4: + the 3rd position on every string below E
+        check ((int) p.size() == 1 + 6 * n + 3 + (n - 1), "%d strings: %d takes, expected %d", n, (int) p.size(), 1 + 6 * n + 3 + (n - 1));
         check (p.front().step == cal::Step::silence, "the quiet take comes first");
         // steps in order, lowest string first; step 7 three times on the E string
         int lastStep = 0;
@@ -360,7 +361,9 @@ void calibInstrument()
         }
         check (ordered, "%d strings: protocol order", n);
         check (names.size() == p.size() - 1, "%d strings: take names are unique", n);
-        check (p.back().step == cal::Step::eHigh && p.back().variant == 2 && p.back().string == n - 1, "step 7c on the E string");
+        const auto& e7c = p[p.size() - (size_t) n];   // 2.4: the 3rd-position takes follow step 7
+        check (e7c.step == cal::Step::eHigh && e7c.variant == 2 && e7c.string == n - 1, "step 7c on the E string");
+        check (p.back().step == cal::Step::thirdPosition && p.back().string == n - 2, "2.4: the 3rd position last, up to the A string");
     }
 
     const auto five = cal::Instrument::withStrings (5);
@@ -417,11 +420,11 @@ void calibInstrument()
         check (f.redo (1) && f.state (5) == S::open && f.current() == 1, "re-recording step 1's G sets the current take back to open");
         f.finishCurrent();
         check (f.current() == 5, "then back to the open take of step 2");
-        for (int step = 2; step <= 7; ++step)
+        for (int step = 2; step <= 8; ++step)   // 2.4: step 8, the 3rd position
         {
             while (f.current() >= 0)
                 f.finishCurrent();
-            if (step < 7)
+            if (step < 8)
                 check (f.next(), "step %d -> %d", step, step + 1);
         }
         check (f.complete() && ! f.next(), "the protocol is complete; Weiter starts the analysis");

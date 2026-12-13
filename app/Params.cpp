@@ -130,6 +130,8 @@ namespace
         list.push_back (toggle ("dropVoicing", "Drop-Voicing (Audio)", &E::dropVoicing));
         list.push_back (range ("ensemble", "Ensemble-Entkopplung", &E::ensemble, 0.0, 1.0, 0.01));
         list.push_back (range ("harmonyPitchSmoothing", "Tonh\xc3\xb6hen-Gl\xc3\xa4ttung (Audio)", &E::harmonyPitchSmoothing, 0.0, 1.0, 0.01));   // 2.3
+        list.push_back (range ("piezoTame", "Piezo Harshness Tame (Audio)", &E::piezoTame, 0.0, 1.0, 0.01));        // 2.4
+        list.push_back (range ("lowPresenceDb", "Low-String Presence (Audio)", &E::lowPresenceDb, 0.0, 6.0, 0.5)); // 2.4
         list.push_back (toggle ("dryKill", "Nur Harmoniestimmen (Wet)", &E::dryKill));   // id of 1.5 ("Dry-Kill")
         list.push_back (toggle ("freezeSolo", "Freeze Solo", &E::freezeSolo));
         list.push_back (toggle ("freezeHarmony", "Freeze Harmonie", &E::freezeHarmony));   // an/aus as up to 2.2 (latching switches)

@@ -28,7 +28,7 @@ namespace
 
     // Two columns: the curves on the left, everything else on the right (2.0's, 102 px lower).
     constexpr int kShift = 102;
-    constexpr int kColumnsY = 76 + kShift, kColumnsBottom = AudioPanel::kHeight - kMargin;   // 178 .. 626
+    constexpr int kColumnsY = 76 + kShift, kColumnsBottom = 700 - kMargin;   // 178 .. 684 (2.4: the EQ band below)
     constexpr int kLeftW = 440, kColumnGap = 24;
     constexpr int kRightX = kMargin + kLeftW + kColumnGap;             // 480
     constexpr int kRightW = AudioPanel::kWidth - kMargin - kRightX;   // 264
@@ -50,7 +50,14 @@ namespace
     constexpr int kApplyY = kSep2Y + 10;                 // the name line; the button 574 .. 600
     constexpr int kApplyW = 264, kApplyH = 26;
     constexpr int kLampSize = 10, kLampX = kRightX + 192;   // the clip lamp on the trim's name line
-    static_assert (kApplyY + kRowOffset + kApplyH <= AudioPanel::kHeight - kMargin, "the last control ends inside the margin");
+    static_assert (kApplyY + kRowOffset + kApplyH <= kColumnsBottom, "the last control ends inside the columns");
+
+    // 2.4: the piezo EQ band under the columns: two sliders on the left, the string / position on the right
+    constexpr int kEqSepY = kColumnsBottom + 8;           // 692
+    constexpr int kEqNameY = kEqSepY + 10;                // 702; the sliders 722 .. 746
+    constexpr int kEqBlockW = (kLeftW - kColumnGap) / 2;  // 208
+    constexpr int kEqBlockX[] = { kMargin, kMargin + kEqBlockW + kColumnGap };
+    static_assert (kEqNameY + kSliderOffset + kSliderH <= AudioPanel::kHeight - kMargin, "the EQ band ends inside the margin");
     static_assert (kBlockY[0] + kSliderOffset + kSliderH < kSep1Y && kDropY + kRowOffset + 26 < kBlockY[2],
                    "trim, level and drop-voicing do not touch");
 
@@ -140,6 +147,39 @@ namespace
         "selbst; die Korrektur zur temperierten Stimmung (nach der Vibrato-Kopplung) wird hier gegl\xc3\xa4ttet "
         "(bis 150 ms bei 100 %). Kleines Zittern der Erkennung verschwindet, das Vibrato klingt nat\xc3\xbcrlicher mit, "
         "die Intonation wird weiter korrigiert. Neue T\xc3\xb6ne werden sofort \xc3\xbc" "bernommen. 0 % = wie bisher. Geh\xc3\xb6rt zum Sound-Preset.";
+    // 2.4
+    const char* const kPiezoTameTip =
+        "Piezo Harshness Tame: Ein mitlaufender Glockenfilter senkt die schrillen Piezo-Resonanzen zwischen 2,8 und "
+        "4,2 kHz \xe2\x80\x93 je heller Saite und Bogenstrich, desto mehr (bei 100 % bis \xe2\x88\x92" "9 dB auf der E-Saite). Auf hohen, "
+        "obertonreichen T\xc3\xb6nen senkt er au\xc3\x9f" "erdem sanft die H\xc3\xb6hen ab 6,5 kHz (bis \xe2\x88\x92" "6 dB); die tiefen Saiten "
+        "bleiben unber\xc3\xbchrt. Wirkt nur auf den Audio-Ausgang (Geige und Harmoniestimmen), nie auf die Tonerkennung. "
+        "0 % = aus. Standard 65 %. Geh\xc3\xb6rt zum Sound-Preset. Doppelklick: Standard.";
+    const char* const kPresenceTip =
+        "Low-String Presence: hebt auf den tiefen Saiten (G, C, F, B) den Bereich 1,8 bis 2,8 kHz an, bis zu diesem Wert, "
+        "damit sie neben den hellen Saiten nicht dumpf klingen; auf den hohen Saiten wirkt es nicht. Nur Audio-Ausgang. "
+        "0 dB = aus. Standard +2 dB. Geh\xc3\xb6rt zum Sound-Preset. Doppelklick: Standard.";
+    const char* const kEstimateTip =
+        "Gesch\xc3\xa4tzte Saite und Lage des gespielten Tons, nach der sich der Piezo-EQ richtet: Derselbe Ton klingt in "
+        "der 3. Lage auf der tieferen Saite w\xc3\xa4rmer als in der 1. Lage auf der n\xc3\xa4" "chsth\xc3\xb6heren. Mit dem "
+        "Klang-Fingerabdruck aus dem Einmessen (1. und 3. Lage) vergleicht VioLogic den Klang, sonst sch\xc3\xa4tzt es aus "
+        "der Tonh\xc3\xb6he und den letzten T\xc3\xb6nen. Nur bei eingeschaltetem Harmonizer.";
+
+    /** "D-Saite" for an open note, as the calibration names the strings (B = B-flat). */
+    juce::String stringNameOf (int open)
+    {
+        switch (open)
+        {
+            case 76: return "E-Saite";
+            case 69: return "A-Saite";
+            case 62: return "D-Saite";
+            case 55: return "G-Saite";
+            case 48: return "C-Saite";
+            case 41: return "F-Saite";
+            case 34: return "B-Saite";
+            default: return {};
+        }
+    }
+
     const char* const kSpreadTip =
         "Stereo-Panorama: verteilt die Harmoniestimmen abwechselnd nach links und rechts, jede an ihren eigenen Platz; "
         "die Geige bleibt in der Mitte. 35 %: Die \xc3\xa4u\xc3\x9f" "eren Stimmen liegen bei 35 % links und rechts. "
@@ -329,6 +369,14 @@ AudioPanel::AudioPanel (const Values& v, const juce::String& info)
     blocks[4].slider.setValue (current.stereoSpread * 100.0, juce::dontSendNotification);
     blocks[5].slider.setValue (current.pitchSmoothing * 100.0, juce::dontSendNotification);   // 2.3
 
+    // 2.4: the piezo EQ
+    setupBlock (eqBlocks[0], U ("Piezo Harshness Tame"), percent, 0.0, 100.0, 1.0, 65.0, U (kPiezoTameTip));
+    setupBlock (eqBlocks[1], U ("Low-String Presence"), decibel, 0.0, 6.0, 0.5, 2.0, U (kPresenceTip));
+    eqBlocks[0].slider.setValue (current.piezoTame * 100.0, juce::dontSendNotification);
+    eqBlocks[1].slider.setValue (current.lowPresenceDb, juce::dontSendNotification);
+    estimateTip.setTooltip (U (kEstimateTip));
+    addAndMakeVisible (estimateTip);
+
     clipLamp.setTooltip (U (kClipTip));
     addAndMakeVisible (clipLamp);
 
@@ -385,6 +433,26 @@ void AudioPanel::setPlayhead (float midiNote)
 void AudioPanel::setClip (bool clipped)
 {
     clipLamp.set (clipped);
+}
+
+// 2.4
+void AudioPanel::setStringEstimate (int openNote, int position, bool compared)
+{
+    if (openNote == estimateOpen && position == estimatePosition && compared == estimateCompared)
+        return;
+    estimateOpen = openNote;
+    estimatePosition = position;
+    estimateCompared = compared;
+    repaint (kRightX, kEqNameY, kRightW, kSliderOffset + kSliderH);
+}
+
+juce::String AudioPanel::estimateText() const
+{
+    const auto name = stringNameOf (estimateOpen);
+    if (name.isEmpty() || estimatePosition <= 0)
+        return U ("\xe2\x80\x93");
+    const juce::String position = estimatePosition == 1 ? U ("1. Lage") : (estimatePosition == 3 ? U ("3. Lage") : U ("hohe Lage"));
+    return name + " / " + position;
 }
 
 //==============================================================================
@@ -453,6 +521,8 @@ void AudioPanel::setValues (const Values& v)
     blocks[3].slider.setValue (v.vibratoCoupling * 100.0, juce::dontSendNotification);
     blocks[4].slider.setValue (v.stereoSpread * 100.0, juce::dontSendNotification);
     blocks[5].slider.setValue (v.pitchSmoothing * 100.0, juce::dontSendNotification);   // 2.3
+    eqBlocks[0].slider.setValue (v.piezoTame * 100.0, juce::dontSendNotification);   // 2.4
+    eqBlocks[1].slider.setValue (v.lowPresenceDb, juce::dontSendNotification);
 
     current = v;
     current.formant = formantEditor.getCurve();
@@ -474,6 +544,8 @@ void AudioPanel::showEnabledState()
     applyAllButton.setEnabled (on);
     for (auto& b : blocks)
         b.slider.setEnabled (on);
+    for (auto& b : eqBlocks)   // 2.4
+        b.slider.setEnabled (on);
 }
 
 void AudioPanel::changed()
@@ -489,6 +561,8 @@ void AudioPanel::changed()
     current.vibratoCoupling = (float) (blocks[3].slider.getValue() / 100.0);
     current.stereoSpread = (float) (blocks[4].slider.getValue() / 100.0);
     current.pitchSmoothing = (float) (blocks[5].slider.getValue() / 100.0);   // 2.3
+    current.piezoTame = (float) (eqBlocks[0].slider.getValue() / 100.0);       // 2.4
+    current.lowPresenceDb = (float) eqBlocks[1].slider.getValue();
     current.dryKill = dryKillSwitch.isOn();
 
     showEnabledState();
@@ -686,6 +760,9 @@ void AudioPanel::resized()
     for (size_t i = 0; i < blocks.size(); ++i)
         blocks[i].slider.setBounds (kRightX, kBlockY[i] + kSliderOffset, kRightW, kSliderH);
     applyAllButton.setBounds (kRightX, kApplyY + kRowOffset, kApplyW, kApplyH);
+    for (size_t i = 0; i < eqBlocks.size(); ++i)   // 2.4
+        eqBlocks[i].slider.setBounds (kEqBlockX[i], kEqNameY + kSliderOffset, kEqBlockW, kSliderH);
+    estimateTip.setBounds (kRightX, kEqNameY, kRightW, kSliderOffset + kSliderH);
 }
 
 void AudioPanel::paint (juce::Graphics& g)
@@ -714,6 +791,7 @@ void AudioPanel::paint (juce::Graphics& g)
     g.fillRect (kMargin + kLeftW + kColumnGap / 2, kColumnsY, 1, kColumnsBottom - kColumnsY);
     g.fillRect (kRightX, kSep1Y, kRightW, 1);
     g.fillRect (kRightX, kSep2Y, kRightW, 1);
+    g.fillRect (kMargin, kEqSepY, kContentW, 1);   // 2.4: the piezo EQ band
 
     // the names of the routing band, never dimmed
     g.setFont (font (12.5f));
@@ -745,4 +823,22 @@ void AudioPanel::paint (juce::Graphics& g)
     for (size_t i = 0; i < blocks.size(); ++i)
         nameLine (blocks[i].label, valueText (blocks[i]), kBlockY[i]);
     nameLine ("Kurven und Pegel", {}, kApplyY);
+
+    // 2.4: the piezo EQ band: the two sliders' name lines, and the string / position the EQ follows
+    for (size_t i = 0; i < eqBlocks.size(); ++i)
+    {
+        const juce::Rectangle<int> line (kEqBlockX[i], kEqNameY, kEqBlockW, kNameH);
+        g.setFont (font (12.5f));
+        g.setColour (colour::secondary.withMultipliedAlpha (alpha));
+        g.drawText (eqBlocks[i].label, line, juce::Justification::centredLeft, false);
+        g.setColour (colour::silver.withMultipliedAlpha (alpha));
+        g.drawText (valueText (eqBlocks[i]), line, juce::Justification::centredRight, false);
+    }
+    const bool known = current.on && estimateOpen >= 0 && estimatePosition > 0;
+    nameLine (U ("Saite / Lage (gesch\xc3\xa4tzt)"), known ? (estimateCompared ? U ("Klangvergleich") : U ("nach Tonh\xc3\xb6he")) : juce::String(),
+              kEqNameY);
+    g.setFont (font (14.0f, true));
+    g.setColour ((known ? colour::text : colour::secondary).withMultipliedAlpha (alpha));
+    g.drawText (known ? estimateText() : U ("\xe2\x80\x93"), juce::Rectangle<int> (kRightX, kEqNameY + kSliderOffset, kRightW, kSliderH),
+                juce::Justification::centredLeft, true);
 }

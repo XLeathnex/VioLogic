@@ -706,9 +706,10 @@ void CalibrationWizard::refresh()
         const int listStep = juce::jmax (shown, 1);   // the quiet take shows the strings ahead
         std::vector<int> indices;
         for (int i = 0; i < (int) protocol.size(); ++i)
-            if ((int) protocol[(size_t) i].step == listStep)
+            if (session.flow.stepOf (i) == listStep)   // 2.4: steps in playing order
                 indices.push_back (i);
-        if (listStep != (int) calib::Step::eHigh && listStep != (int) calib::Step::doubleStop)
+        const auto listed = session.flow.stepAt (listStep);
+        if (listed != calib::Step::eHigh && listed != calib::Step::doubleStop)
             std::reverse (indices.begin(), indices.end());   // E at the top
 
         std::vector<TakeList::Row> rows;
@@ -1139,13 +1140,14 @@ void CalibrationWizard::paintHeader (juce::Graphics& g, Page p)
     {
         case Page::intro:
             title = U ("Automatisch einmessen");
-            right = session.stepCount() > calib::kSteps ? U ("8 Schritte \xc2\xb7 etwa 11 Minuten")
-                                                        : U ("7 Schritte \xc2\xb7 etwa 10 Minuten");
+            // 2.4: + the 3rd position (about a minute)
+            right = session.stepCount() > 8 ? U ("9 Schritte \xc2\xb7 etwa 12 Minuten")
+                                            : U ("8 Schritte \xc2\xb7 etwa 11 Minuten");
             break;
         case Page::step:
         {
             const int step = session.shownStep();
-            title = step == 0 ? U ("Ruhe-Messung") : U (calib::stepTitle ((calib::Step) step));
+            title = step == 0 ? U ("Ruhe-Messung") : U (calib::stepTitle (session.flow.stepAt (step)));   // 2.4
             right = step == 0 ? U ("Vorbereitung") : "Schritt " + juce::String (step) + " von " + juce::String (session.stepCount());
             break;
         }
@@ -1323,7 +1325,7 @@ void CalibrationWizard::paintStep (juce::Graphics& g)
         {
             title = "Schritt " + juce::String (step) + U (" geschafft");
             text = U ("Alle Saiten sind aufgenommen. \xe2\x80\x9eWeiter\xe2\x80\x9c startet Schritt ") + juce::String (step + 1) + ": "
-                 + U (calib::stepTitle ((calib::Step) (step + 1))) + ".";
+                 + U (calib::stepTitle (session.flow.stepAt (step + 1))) + ".";   // 2.4: steps in playing order
         }
         else
         {

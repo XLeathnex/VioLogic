@@ -17,6 +17,10 @@
 // and the level of the voices (the output).
 //
 // 2.3: "Tonhöhen-Glättung" (Settings::harmonyPitchSmoothing) under the vibrato coupling.
+//
+// 2.4: a band at the bottom for the position-adaptive piezo EQ: "Piezo Harshness Tame"
+// (Settings::piezoTame), "Low-String Presence" (Settings::lowPresenceDb) and the live
+// estimate of the string and position the note is played on.
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -47,9 +51,11 @@ public:
         vm::Curve level = vm::curve::defaultLevel();   // dB per played pitch on top of harmonyGainDb, -24 .. +12
         int       lowestNote = 55;          // the profile's lowest note: which strings the curves show (not changed here)
         float     pitchSmoothing = 0.0f;    // 2.3: Tonhöhen-Glättung 0 .. 1 (Settings::harmonyPitchSmoothing), shown as %
+        float     piezoTame = 0.65f;        // 2.4: Piezo Harshness Tame 0 .. 1, shown as %
+        float     lowPresenceDb = 2.0f;     // 2.4: Low-String Presence 0 .. +6 dB
     };
 
-    static constexpr int kWidth = 760, kHeight = 700;   // 2.3: 58 px more for the pitch smoothing
+    static constexpr int kWidth = 760, kHeight = 772;   // 2.3: 58 px more for the pitch smoothing; 2.4: 72 px for the piezo EQ
 
     AudioPanel (const Values&, const juce::String& outputInfo);
 
@@ -72,6 +78,11 @@ public:
     /** 2.2: the harmonizer's input clipped since the last call (AudioHost::Meters::harmonyClip). The
         lamp stays red for a moment. Cheap at the display rate. */
     void setClip (bool clipped);
+
+    /** 2.4: the string and position the engine estimates for the note (open note -1: none; position 1,
+        3 or 5; `compared`: with the calibrated fingerprints, else from pitch and the last notes).
+        Repaints only when it changes. */
+    void setStringEstimate (int openNote, int position, bool compared);
 
     //==========================================================================
     // 2.1: the harmonizer output, chosen in this window
@@ -161,6 +172,13 @@ private:
     juce::TextButton applyAllButton;
     CurveEditor formantEditor, hiCutEditor, levelEditor;   // 2.2: the level per string
     std::array<Block, 6> blocks;   // 2.2: trim, level (the output), ensemble, vibrato coupling, stereo spread; 2.3: pitch smoothing
+    std::array<Block, 2> eqBlocks; // 2.4: piezo harshness tame, low-string presence
+    /** 2.4: carries the tooltip of the string / position line (painted by the panel). */
+    struct TipArea final : public juce::Component, public juce::SettableTooltipClient {};
+    TipArea estimateTip;
+    int estimateOpen = -1, estimatePosition = 0;   // 2.4: what the status line shows
+    bool estimateCompared = false;
+    juce::String estimateText() const;
 
     /** 2.2: the clip lamp of the trim. */
     class ClipLamp final : public juce::Component,

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace vm
 {
@@ -106,6 +107,10 @@ ProfileValues ProfileValues::of (const Settings& s, float zone) noexcept
     v.lowestNote = s.lowestNote;                 v.deadZone = zone;
     v.levelCurve = s.harmonyLevelCurve;
     v.bleedSuppression = s.bleedSuppression;     // 2.3
+    std::copy (std::begin (s.stringCal), std::end (s.stringCal), std::begin (v.stringCal));   // 2.4
+    for (int i = 0; i < kMaxStrings; ++i)
+        for (int k = 0; k < tone::kPositions; ++k)
+            v.stringTone[i][k] = s.stringTone[i][k];
     return v;
 }
 
@@ -119,6 +124,10 @@ void ProfileValues::applyTo (Settings& s) const noexcept
     s.lowestNote = lowestNote;
     s.harmonyLevelCurve = levelCurve;
     s.bleedSuppression = bleedSuppression;       // 2.3
+    std::copy (std::begin (stringCal), std::end (stringCal), std::begin (s.stringCal));   // 2.4
+    for (int i = 0; i < kMaxStrings; ++i)
+        for (int k = 0; k < tone::kPositions; ++k)
+            s.stringTone[i][k] = stringTone[i][k];
 }
 
 ProfileValues ProfileValues::clamped() const noexcept
@@ -136,7 +145,46 @@ ProfileValues ProfileValues::clamped() const noexcept
     v.lowestNote = clampTo (v.lowestNote, kAbsLowestNote, 60);
     v.deadZone = clampTo (v.deadZone, kMinDeadZone, kMaxDeadZone);
     v.levelCurve = curve::sanitised (v.levelCurve, curve::kLevelLowDb, curve::kLevelHighDb, curve::defaultLevel());
+    // 2.4: implausible measurements count as not measured
+    for (auto& c : v.stringCal)
+    {
+        if (! (std::isfinite (c.openHz) && c.openHz >= 20.0f && c.openHz <= 2000.0f))
+            c.openHz = 0.0f;
+        if (! (std::isfinite (c.decayMs) && c.decayMs >= 10.0f && c.decayMs <= 60000.0f))
+            c.decayMs = 0.0f;
+    }
+    for (auto& string : v.stringTone)
+        for (auto& p : string)
+        {
+            bool ok = std::isfinite (p.f0Hz) && p.f0Hz >= 20.0f && p.f0Hz <= 5000.0f && std::isfinite (p.centroidHz)
+                   && std::isfinite (p.hfRatioDb);
+            for (float h : p.harmonicDb)
+                ok = ok && std::isfinite (h);
+            if (! ok)
+                p = tone::Print();
+            else
+            {
+                p.centroidHz = clampTo (p.centroidHz, 0.0f, 50000.0f);
+                p.hfRatioDb = clampTo (p.hfRatioDb, -100.0f, 100.0f);
+                for (float& h : p.harmonicDb)
+                    h = clampTo (h, tone::kFloorDb, 60.0f);
+            }
+        }
     return v;
+}
+
+bool sameStringData (const ProfileValues& a, const ProfileValues& b) noexcept
+{
+    for (int i = 0; i < kMaxStrings; ++i)
+    {
+        if (std::abs (a.stringCal[i].openHz - b.stringCal[i].openHz) >= 1.0e-3f
+            || std::abs (a.stringCal[i].decayMs - b.stringCal[i].decayMs) >= 1.0e-3f)
+            return false;
+        for (int k = 0; k < tone::kPositions; ++k)
+            if (! tone::samePrint (a.stringTone[i][k], b.stringTone[i][k]))
+                return false;
+    }
+    return true;
 }
 
 bool sameProfileValues (const ProfileValues& a, const ProfileValues& b) noexcept
@@ -144,7 +192,7 @@ bool sameProfileValues (const ProfileValues& a, const ProfileValues& b) noexcept
     for (int i = 0; i < kProfileFieldCount; ++i)
         if (differs (a, b, i))
             return false;
-    return true;
+    return sameStringData (a, b);   // 2.4
 }
 
 std::vector<int> outsideChanges (const ProfileValues& outside, const ProfileValues& profile)

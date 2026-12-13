@@ -49,6 +49,14 @@ std::vector<TakeId> protocol (const Instrument& in, bool professional)
         id.variant = variant;
         list.push_back (id);
     }
+    // 2.4: the 3rd position on every string below E (the E string's is step 7), lowest first
+    for (int s = 0; s + 1 < in.strings; ++s)
+    {
+        TakeId id;
+        id.step = Step::thirdPosition;
+        id.string = s;
+        list.push_back (id);
+    }
     // 2.2: the double stops, Profimodus only
     if (professional)
         for (int variant = 0; variant < kDoubleStopVariants; ++variant)
@@ -68,6 +76,20 @@ int lastStep (const std::vector<TakeId>& takes) noexcept
     for (const TakeId& t : takes)
         last = std::max (last, (int) t.step);
     return last;
+}
+
+std::vector<Step> stepOrder (const std::vector<TakeId>& takes)
+{
+    std::vector<Step> order { Step::silence };
+    for (const TakeId& t : takes)
+        if (std::find (order.begin(), order.end(), t.step) == order.end())
+            order.push_back (t.step);
+    return order;
+}
+
+int stepCount (const std::vector<TakeId>& takes)
+{
+    return (int) stepOrder (takes).size() - 1;
 }
 
 DoubleStop doubleStopOf (const TakeId& id, const Instrument& in) noexcept
@@ -117,6 +139,8 @@ Goal goalFor (const TakeId& id, const Instrument& in) noexcept
         case Step::runLegato:
         case Step::runDetache:   g.lowNote = o - 1.0f; g.highNote = o + 10.0f; g.notes = 12; break;
         case Step::runStaccato:  g.lowNote = o - 1.0f; g.highNote = o + 10.0f; g.notes = 12; g.separated = true; break;
+        // 2.4: one run up and down in the 3rd position (G to D on the D string), a low first finger allowed
+        case Step::thirdPosition: g.lowNote = o + 3.5f; g.highNote = o + 13.5f; g.notes = 8; break;
         case Step::eHigh:        g.lowNote = 79.0f; g.highNote = 90.0f; g.notes = 10; g.separated = id.variant == 2; break;
         case Step::doubleStop:
         {
@@ -168,6 +192,11 @@ void TakeFlow::reset (const std::vector<TakeId>& protocol)
 {
     takes = protocol;
     states.assign (takes.size(), State::open);
+    // 2.4: the steps in playing order; a take's step is its index there (Step values are not consecutive)
+    order = stepOrder (takes);
+    stageOf.assign (takes.size(), 0);
+    for (size_t i = 0; i < takes.size(); ++i)
+        stageOf[i] = (int) (std::find (order.begin(), order.end(), takes[i].step) - order.begin());
     cur = -1;
     reached = 0;
 }
@@ -182,7 +211,12 @@ void TakeFlow::start()
 
 int TakeFlow::stepOf (int index) const noexcept
 {
-    return index >= 0 && index < (int) takes.size() ? (int) takes[(size_t) index].step : -1;
+    return index >= 0 && index < (int) stageOf.size() ? stageOf[(size_t) index] : -1;
+}
+
+Step TakeFlow::stepAt (int stage) const noexcept
+{
+    return stage >= 0 && stage < (int) order.size() ? order[(size_t) stage] : Step::silence;
 }
 
 TakeFlow::State TakeFlow::state (int index) const noexcept
@@ -194,7 +228,7 @@ void TakeFlow::advance()
 {
     cur = -1;
     for (size_t i = 0; i < takes.size(); ++i)
-        if (states[i] == State::open && (int) takes[i].step <= reached)
+        if (states[i] == State::open && stageOf[i] <= reached)
         {
             cur = (int) i;
             states[i] = State::current;
@@ -237,19 +271,19 @@ bool TakeFlow::canGoOn() const noexcept
     if (cur >= 0 || takes.empty())
         return false;
     for (size_t i = 0; i < takes.size(); ++i)
-        if ((int) takes[i].step == reached && states[i] != State::done && states[i] != State::skipped)
+        if (stageOf[i] == reached && states[i] != State::done && states[i] != State::skipped)
             return false;
     return true;
 }
 
 bool TakeFlow::complete() const noexcept
 {
-    return reached >= lastStep (takes) && canGoOn();
+    return reached >= stages() - 1 && canGoOn();
 }
 
 bool TakeFlow::next()
 {
-    if (! canGoOn() || reached >= lastStep (takes))
+    if (! canGoOn() || reached >= stages() - 1)
         return false;
     ++reached;
     advance();

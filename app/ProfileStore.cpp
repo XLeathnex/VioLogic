@@ -415,6 +415,41 @@ juce::StringArray ProfileStore::selfTest()
                 "2.2: a profile of 2.1 opens with 0 dB per string and no outside change");
     }
 
+    // 2.4: the measured open strings and tone prints belong to the profile; a profile of 2.3 has none.
+    {
+        vm::Settings engine;
+        engine.stringCal[1] = { 293.9f, 3600.0f };
+        engine.stringTone[1][1].f0Hz = 440.0f;
+        engine.stringTone[1][1].centroidHz = 1500.0f;
+        engine.stringTone[1][1].hfRatioDb = -12.5f;
+        engine.stringTone[1][1].harmonicDb[0] = -4.0f;
+        float zone = 0.06f;
+        ProfileStore store;
+        store.open ({}, engine, zone, {}, "2.4.0");
+        const auto text = store.toJson();
+
+        vm::Settings other;
+        float otherZone = 0.06f;
+        ProfileStore again;
+        again.open (text, other, otherZone, "2.4.0", "2.4.0");
+        expect (near (other.stringCal[1].openHz, 293.9f) && near (other.stringCal[1].decayMs, 3600.0f)
+                    && vm::tone::samePrint (other.stringTone[1][1], engine.stringTone[1][1]) && ! other.stringTone[0][0].measured(),
+                "2.4: the string data comes back with the profile");
+
+        auto old = juce::JSON::parse (text);
+        if (auto* values = old[kKeyProfiles][0][kKeyValues].getDynamicObject())
+        {
+            values->removeProperty (vm::settingsfile::kStringCal);
+            values->removeProperty (vm::settingsfile::kStringTone);
+        }
+        vm::Settings from23;
+        float zone23 = 0.06f;
+        ProfileStore store23;
+        const auto opened = store23.open (juce::JSON::toString (old, true), from23, zone23, "2.3.1", "2.4.0");
+        expect (! (from23.stringCal[1].openHz > 0.0f) && ! from23.stringTone[1][1].measured() && ! opened.outside && ! opened.created,
+                "2.4: a profile of 2.3 opens without string data (not measured) and no outside change");
+    }
+
     // Files: a preset load keeps the profile; the settings file carries the profiles.
     {
         struct Folder

@@ -1925,6 +1925,8 @@ AudioPanel::Values MainComponent::audioPanelValues() const
     values.level = e.harmonyLevelCurve;
     values.lowestNote = e.lowestNote;
     values.pitchSmoothing = e.harmonyPitchSmoothing;   // 2.3
+    values.piezoTame = e.piezoTame;                    // 2.4
+    values.lowPresenceDb = e.lowPresenceDb;
     return values;
 }
 
@@ -1964,6 +1966,8 @@ void MainComponent::showAudioPanel()
         engine.harmonyTrimDb = v.harmonyTrimDb;      // 2.2
         engine.harmonyLevelCurve = v.level;          // 2.2: the profile's, saved with it
         engine.harmonyPitchSmoothing = v.pitchSmoothing;   // 2.3
+        engine.piezoTame = v.piezoTame;                    // 2.4
+        engine.lowPresenceDb = v.lowPresenceDb;
         safeThis->pushSettings();
 
         if (safePanel != nullptr)
@@ -3681,6 +3685,10 @@ void MainComponent::timerCallback()
     f.audioOut = m.audioOut;
     f.silentWhy = m.silentWhy;
     f.mainOut = f.active && e.midiMain && m.midiOut;   // 2.3: the main note goes out as MIDI (orange bar)
+    f.toneOpen = e.enabled && e.audioHarmony ? m.toneOpen : -1;   // 2.4: the piezo EQ's string / position
+    f.tonePosition = f.toneOpen >= 0 ? m.tonePosition : 0;
+    f.toneIndex = m.toneIndex;
+    f.toneSpectral = m.toneSpectral;
     f.keyTonic = m.keyTonic;
 
     showChord (m, f);
@@ -3732,6 +3740,7 @@ void MainComponent::timerCallback()
             if ((uiTicks & 1u) == 0)
                 panel->setPlayhead (f.heard ? f.pitch : (f.active ? f.outputPitch : -1.0f));
             panel->setClip (m.harmonyClip);   // 2.2: the trim's clip lamp, every tick (takeMeters() clears the flag)
+            panel->setStringEstimate (f.toneOpen, f.tonePosition, f.toneSpectral);   // 2.4: string / position of the piezo EQ
         }
 
     // the level as a number; a change of a whole dB is enough to read it

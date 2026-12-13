@@ -45,6 +45,12 @@ struct LiveFrame
     bool  audioOut = false;    ///< green: the audio harmonizer plays
     vm::Silent silentWhy = vm::Silent::none;   ///< red: nothing sent although the level is above In
     bool  mainOut = false;     ///< 2.3: the main note(s) go out as MIDI ("MIDI-Hauptstimme"): orange bars
+
+    // 2.4: the string and position the piezo EQ follows (Engine::Meter::tone*), while the audio harmonizer runs
+    int   toneOpen = -1;       ///< open note of the estimated string, -1 = none
+    int   tonePosition = 0;    ///< 1, 3 or 5 (higher)
+    float toneIndex = 0.5f;    ///< string-brightness index 0 .. 1
+    bool  toneSpectral = false;///< decided with the calibrated fingerprints
 };
 
 /** 2.3: the display's history, a ring of the newest frames. Age 0 is the newest; an age older than

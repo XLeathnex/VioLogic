@@ -57,9 +57,11 @@ struct Instrument
 };
 
 enum class Step : int { silence = 0, openLong = 1, openShort, openStaccato, runLegato, runDetache, runStaccato, eHigh,
-                        doubleStop };   ///< 2.2: Profimodus only, recorded for later analysis (no metrics yet)
-constexpr int kSteps = 7;      ///< the protocol's steps; the quiet take comes before step 1
+                        doubleStop,       ///< 2.2: Profimodus only, recorded for later analysis (no metrics yet)
+                        thirdPosition };  ///< 2.4: the 3rd position on every string below E (E: eHigh), for the tone fingerprints
+constexpr int kSteps = 7;      ///< the protocol's steps of 2.1; the quiet take comes before step 1
 constexpr int kStepsPro = 8;   ///< 2.2: Profimodus adds the double stops
+constexpr int kStepMax = 9;    ///< 2.4: the highest Step value (takes.tsv); the steps are shown in playing order (stepOrder)
 constexpr int kDoubleStopVariants = 3;   ///< 2.2: open fifth, octave, third and sixth
 
 /** 2.2: the open notes of a double-stop example (variant 0 .. 2), both pairs of variant 2. */
@@ -75,11 +77,16 @@ struct TakeId
 };
 
 /** The quiet take, then step 1 for every string (lowest first), step 2 ..., step 7 with three
-    variants on the E string: 1 + 6 * strings + 3 takes. 2.2: `professional` adds step 8, three
-    double-stop takes. */
+    variants on the E string: 1 + 6 * strings + 3 takes. 2.4: then the 3rd position on every string
+    below E (strings - 1 takes). 2.2: `professional` adds the double stops, three takes, at the end. */
 std::vector<TakeId> protocol (const Instrument&, bool professional = false);
-/** 2.2: the last step of a protocol (7, or 8 with the double stops). */
+/** 2.2: the last step of a protocol (the highest Step value in it). */
 int lastStep (const std::vector<TakeId>&) noexcept;
+/** 2.4: the steps of a protocol in playing order, the quiet take first: the number of a step on the
+    page is its index here (step 8 is the 3rd position, step 9 the Profimodus double stops). */
+std::vector<Step> stepOrder (const std::vector<TakeId>&);
+/** 2.4: the steps after the quiet take (8, 9 in Profimodus). */
+int stepCount (const std::vector<TakeId>&);
 /** 2.2: the notes of a double-stop take (the upper strings of the instrument). */
 DoubleStop doubleStopOf (const TakeId&, const Instrument&) noexcept;
 
@@ -226,6 +233,10 @@ struct StringReport
           bridgeGapP95Ms = 0, wetMinusDryDb = 0;
     float harmonyLevelDb = 0;   ///< 2.2: the point of the harmony level curve at the open note
     Metrics before, after;
+    // 2.4: the open string (0 = not measured) and the tone fingerprints of the 1st / 3rd position
+    float openHz = 0, decayMs = 0;
+    bool  decayExtrapolated = false;   ///< the take ended before the string fell 40 dB: from the slope
+    tone::Print tone[tone::kPositions];
 };
 
 struct Finding
