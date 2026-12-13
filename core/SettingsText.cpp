@@ -176,7 +176,7 @@ const std::vector<Field>& table()
         number ("ensemble",      &E::ensemble, 0.0, 1.0),
         flag   ("voicingEdited", &E::voicingEdited),
         // since 2.1 (unknown to 2.0, which keeps the fixed key and its own filters)
-        choice ("harmonySource", &E::harmonySource, 2),
+        choice ("harmonySource", &E::harmonySource, 3),   // 2.4: 2 = Auto-Scale (2.3 reads it as 1, Externe Chords)
         choice ("chordMode",     &E::chordMode, 4),
         flag   ("pentaFilter",   &E::pentaFilter),
         number ("hybridLockMs",  &E::hybridLockMs, 150.0, 1000.0),
@@ -194,7 +194,10 @@ const std::vector<Field>& table()
         // since 2.4: the open-string suppression's options (missing: the defaults, which behave as 2.3)
         number ("bleedStrength",  &E::bleedStrength, 0.0, 1.0),
         number ("bleedWindowMs",  &E::bleedWindowMs, 100.0, 2500.0),
-        whole  ("bleedRetrigger", &E::bleedRetrigger, 0, 2)
+        whole  ("bleedRetrigger", &E::bleedRetrigger, 0, 2),
+        // since 2.4 (S): Auto-Scale, per Sound-Preset (missing: the defaults); "Lock Scale" is not stored
+        number ("autoScaleConfidence", &E::autoScaleConfidence, 0.3, 0.95),
+        whole  ("autoScaleNotes", &E::autoScaleNotes, 8, 16)
     };
     return list;
 }

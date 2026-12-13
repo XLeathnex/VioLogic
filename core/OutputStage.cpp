@@ -376,6 +376,7 @@ void OutputStage::process (const MidiEvent* in, int numIn, float levelDb, const 
     }
 
     applySettings (settings, offset, out);
+    keyWithNote = false;   // 2.4: R5e, this call only
 
     if (newChord && chordsOn())
         applyChordChange (offset, out);                // R9c
@@ -661,7 +662,10 @@ void OutputStage::applySettings (const Settings& s, int offset, MidiEventList& o
     }
 
     // On a channel change the tracker ends its note in this very hop: no new harmony for it.
-    if (cur.note >= 0 && ! channelChanged)
+    // 2.4 (R5e): a key change by Auto-Scale with a note starting in this hop leaves the sounding
+    // harmony to end with its note.
+    const bool keyOnly = keyChanged && ! triadChanged && ! channelChanged;
+    if (cur.note >= 0 && ! channelChanged && ! (keyOnly && keyWithNote && harmActive))
     {
         if (! cfg.triad)
         {

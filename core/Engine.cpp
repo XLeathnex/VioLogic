@@ -89,6 +89,8 @@ void Engine::prepare (double sampleRate)
     stage.prepare (fs / (double) hop);
     chords.prepare (fs / (double) hop);   // timing only: the chord and its key stay
     tuner.prepare (fs / (double) hop);    // 2.4
+    autoKey.prepare (fs / (double) hop);  // 2.4: the key found stays
+    autoKey.forgetNote();
     lastRevoices = stage.revoiceCount();
     harmonizer.prepare (fsIn);
     harmonizerSec = 0.0;   // 2.2
@@ -132,6 +134,7 @@ void Engine::reset()
     lastRevoices = stage.revoiceCount();
     doubles.reset();   // 2.2
     tuner.reset();     // 2.4
+    autoKey.forgetNote();   // 2.4: the key found stays
     hopFill = 0;
     decimPhase = 0;
     currentMeter = Meter();
@@ -727,6 +730,7 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
         currentMeter.levelDb = (float) (10.0 * std::log10 (detector.meanSquare (window) + 1.0e-12));
         fillChordMeter();
         tuner.reset();   // 2.4: no detection, no intonation
+        fillAutoMeter (s);   // 2.4
         return;
     }
     wasEnabled = true;
@@ -844,7 +848,8 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
     // 2.2: the glissando lock watches what the tracker plays (OutputStage R4g)
     stage.setGlide (tracker.isActive() ? tracker.note() : -1, tracker.trackedPitch());
     stage.setSecondNote (s.doubleString ? doubles.note2() : -1, 0);   // 2.2 beta: R10, the stage sends it
-    stage.process (hopEvents.data(), (int) hopEvents.size(), levelDb, s, offset, out);
+    autoScaleHop (s, levelDb);   // 2.4: before the key filter
+    stage.process (hopEvents.data(), (int) hopEvents.size(), levelDb, keyed (s), offset, out);
 
     currentMeter.levelDb = levelDb;
     currentMeter.clarity = r.clarity;
@@ -871,6 +876,7 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
     currentMeter.bleedTargetOk = bleedDecided && bleed.targetConfirmed();
     fillChordMeter();
     tuneHop (s, in.voiced, in.pitch, levelDb);   // 2.4
+    fillAutoMeter (s);   // 2.4
 
     // 2.2 beta: the second string; while doubleString is off nothing of it runs
     if (s.doubleString)
@@ -946,13 +952,56 @@ void Engine::tuneHop (const Settings& s, bool voiced, float pitch, float levelDb
 Intonation::Key Engine::intonationKey (const Settings& s) const noexcept
 {
     // External chords: the chord's scale (its root is the tonic the just intervals count from).
-    // 2.4 (integrator): with AutoScale, the key area S detects; until then the fixed key.
+    // Auto-Scale: the key the harmony uses now (found or locked); before it runs, the fixed key.
+    if (s.harmonySource == HarmonySource::AutoScale && autoOn)
+        return Intonation::keyOf (autoKey.root(), autoKey.mode());
     if (s.harmonySource == HarmonySource::ExternalChords)
     {
         const chord::Context& c = chords.context();
         return Intonation::keyOf (c.scaleRoot, c.scaleSteps, 7);
     }
     return Intonation::keyOf (s.keyRoot, s.scaleMode);
+}
+
+// 2.4: Auto-Scale. Off (another harmony source, or double-string mode) nothing of it runs. Switched
+// on, and at every new choice of the fixed key, it starts from that key with an empty window.
+void Engine::autoScaleHop (const Settings& s, float levelDb) noexcept
+{
+    const bool on = s.harmonySource == HarmonySource::AutoScale;
+    if (on && (! autoOn || s.keyRoot != autoStartRoot || s.scaleMode != autoStartMode))
+    {
+        autoKey.reset (s.keyRoot, s.scaleMode);
+        autoStartRoot = s.keyRoot;
+        autoStartMode = s.scaleMode;
+    }
+    autoOn = on;
+    // A key change that comes with a note starting in this hop: the outgoing harmony ends with its
+    // note, the new note's harmony is built in the new key (OutputStage R5e).
+    if (on && autoKey.hop (hopEvents.data(), (int) hopEvents.size(), levelDb, AutoScale::configFor (s)) && autoKey.changedWithNote())
+        stage.keyFollowsNote();
+}
+
+// 2.4: what the output stage works with: with Auto-Scale the key found instead of keyRoot / scaleMode.
+// The key filter and the pentatonic filter therefore use that key too (as with external chords the
+// chord's scale); the chord tracker and everything else keep the user's settings.
+const Settings& Engine::keyed (const Settings& s) noexcept
+{
+    if (s.harmonySource != HarmonySource::AutoScale || ! autoOn)
+        return s;
+    keyedSettings = s;
+    keyedSettings.keyRoot = autoKey.root();
+    keyedSettings.scaleMode = autoKey.mode();
+    return keyedSettings;
+}
+
+void Engine::fillAutoMeter (const Settings& s) noexcept
+{
+    const bool on = autoOn && s.harmonySource == HarmonySource::AutoScale;
+    currentMeter.autoRoot = on ? autoKey.root() : -1;
+    currentMeter.autoMode = on ? autoKey.mode() : 0;
+    currentMeter.autoConfidence = on ? autoKey.confidence() : 0.0f;
+    currentMeter.autoLocked = on && s.autoScaleLock;
+    currentMeter.autoNotes = on ? autoKey.notes() : 0;
 }
 
 void Engine::fillChordMeter() noexcept
@@ -997,7 +1046,7 @@ void Engine::shutdown (MidiEventList& out)
     const size_t midiFrom = out.size();   // 2.2
     hopEvents.clear();
     tracker.shutdown (0, hopEvents);
-    stage.process (hopEvents.data(), (int) hopEvents.size(), -120.0f, lastSettings, 0, out);
+    stage.process (hopEvents.data(), (int) hopEvents.size(), -120.0f, keyed (lastSettings), 0, out);   // 2.4: keyed
     stage.releaseAll (0, out);
     doubles.forget();   // 2.2: the stage ended the second note (R10)
     currentMeter.note2 = -1;
@@ -1013,7 +1062,7 @@ void Engine::silenceOutput (const Settings& s, int offset, MidiEventList& out)
 {
     hopEvents.clear();
     tracker.shutdown (offset, hopEvents);
-    stage.process (hopEvents.data(), (int) hopEvents.size(), -120.0f, s, offset, out);
+    stage.process (hopEvents.data(), (int) hopEvents.size(), -120.0f, keyed (s), offset, out);   // 2.4: keyed
     stage.releaseAll (offset, out);
     doubles.forget();   // 2.2: the stage ended the second note (R10)
 

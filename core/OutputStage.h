@@ -118,6 +118,13 @@
 //     d) mpe: everything on the solo track ends on the channels it was started
 //        on, bends there return to the centre, and the note the tracker still
 //        has starts again by R3.
+//     e) 2.4, Auto-Scale (harmonySource == AutoScale): the Engine hands over the
+//        key it found as keyRoot / scaleMode, and the stage works as with
+//        FixedKey; a key change by Auto-Scale is a key change of (a). When the
+//        Engine calls keyFollowsNote() before process() (the key changed with a
+//        note that starts in this hop), the sounding harmony is not exchanged
+//        by (a): it ends with its note (R4d) and the new note's harmony is
+//        built in the new key - no harmony of zero length.
 //
 // R6  MPE (mpe on). The main voice does not use midiChannel: every note-on
 //     takes the next of the member channels 2..16 in turn, skipping channels
@@ -223,7 +230,7 @@
 //        never delayed. If the note ends meanwhile, or the harmony is switched
 //        off or the main channel changes (R5), nothing starts; a change of the
 //        harmony settings decides again (R5b; with FixedKey it starts at once).
-//     f) With harmonySource == FixedKey the context is ignored and everything
+//     f) With harmonySource == FixedKey (2.4: or AutoScale, R5e) the context is ignored and everything
 //        is as in 2.0, apart from the two filter changes of 2.1: pentaFilter
 //        ("Nur Pentatonik-Toene", the pentatonic of the key) and pentaSustain
 //        ("Ton halten") for every filter (R1, R1c).
@@ -343,6 +350,9 @@ public:
         shortMs = std::max (0.0, ms);
         shortHops = (int) std::lround (shortMs * 0.001 * hopRate);
     }
+
+    /** R5e (2.4): the key change of the next process() call comes with a note that starts in it. */
+    void keyFollowsNote() noexcept                       { keyWithNote = true; }
 
     /** R4h (2.2): the voicing template as the stage uses it (rootInHarmony, doubleString). */
     static uint64_t harmonyMask (const Settings&) noexcept;
@@ -535,6 +545,7 @@ private:
     int   secondHarm[scale::kMaxVoices] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
     int   secondHarmCount = 0;
     int   secondHarmChan = 0;
+    bool  keyWithNote = false;     // 2.4: R5e, for this process() call
 };
 
 } // namespace vm

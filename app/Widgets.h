@@ -49,6 +49,10 @@ struct LiveFrame
     // 2.4: the intonation display (IntonationView.h)
     uint64_t tune = 0;         ///< vm::Intonation::pack() of the engine's reading, 0 = none
     bool  tuneShown = false;   ///< it is shown: the big note is its target while it measures
+    // 2.4: Auto-Scale, the key the harmony uses (root -1: not in use)
+    int   autoRoot = -1, autoMode = 0;
+    float autoConfidence = 0.0f;
+    bool  autoLocked = false;
 };
 
 /** 2.3: the display's history, a ring of the newest frames. Age 0 is the newest; an age older than

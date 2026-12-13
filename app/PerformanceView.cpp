@@ -565,7 +565,9 @@ void PerformanceView::paintExternal (juce::Graphics& g, juce::Rectangle<int> are
 
     g.setFont (font (16.0f));
     g.setColour (external.problem ? colour::problem : (external.used ? colour::silver : colour::tertiary));
-    g.drawText (external.used ? external.state : text ("Harmonie-Quelle: Feste Tonart"), detail, juce::Justification::centredLeft, true);
+    const auto source = external.autoScale.isNotEmpty() ? text ("Harmonie-Quelle: Auto-Scale \xc2\xb7 ") + external.autoScale   // 2.4
+                                                        : text ("Harmonie-Quelle: Feste Tonart");
+    g.drawText (external.used ? external.state : source, detail, juce::Justification::centredLeft, true);
 }
 
 void PerformanceView::paintCpu (juce::Graphics& g, juce::Rectangle<int> area)

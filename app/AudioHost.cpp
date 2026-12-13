@@ -110,6 +110,14 @@ AudioHost::Meters AudioHost::takeMeters() noexcept
     for (int i = 0; i < m.audioVoiceCount; ++i)
         m.audioVoice[i] = mAudioVoice[i].load();
     m.harmonyClip = mHarmonyClip.exchange (false);   // 2.2: the clip lamp
+    {
+        // 2.4: Auto-Scale, root (4 bits, 15 = none) | mode << 4 | confidence in % << 8 | locked << 16
+        const uint32_t k = mAutoKey.load();
+        m.autoRoot = (k & 15u) < 12u ? (int) (k & 15u) : -1;
+        m.autoMode = (int) ((k >> 4) & 15u);
+        m.autoConfidence = (float) ((k >> 8) & 127u) * 0.01f;
+        m.autoLocked = ((k >> 16) & 1u) != 0;
+    }
     return m;
 }
 
@@ -416,6 +424,10 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
     mAudioVoiceCount.store (voices);
     if (meter.harmonyClip)   // 2.2: the clip lamp, latched until takeMeters()
         mHarmonyClip.store (true);
+    mAutoKey.store ((meter.autoRoot >= 0 && meter.autoRoot < 12 ? (uint32_t) meter.autoRoot : 15u)   // 2.4: Auto-Scale
+                    | ((uint32_t) juce::jlimit (0, 15, meter.autoMode) << 4)
+                    | ((uint32_t) juce::jlimit (0, 100, juce::roundToInt (meter.autoConfidence * 100.0f)) << 8)
+                    | ((meter.autoLocked ? 1u : 0u) << 16));
 
     // 2.2: the load. A callback longer than the audio it carries, or one that comes so late that
     // at least one is missing, is a dropout (not in the first half second, while the device settles).

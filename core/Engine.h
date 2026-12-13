@@ -5,6 +5,7 @@
 #pragma once
 
 #include "AudioGuards.h"    // 2.3
+#include "AutoScale.h"      // 2.4
 #include "Biquad.h"
 #include "BleedGuard.h"     // 2.3
 #include "ChordTracker.h"
@@ -72,6 +73,11 @@ public:
         bool  bleedTargetOk = false;   ///< ... passed the cross-check
         // 2.4: the intonation display (target note, vibrato-free deviation), Intonation::pack(); 0 = none
         uint64_t tune = 0;
+        // 2.4: Auto-Scale (harmonySource == AutoScale): the key the harmony uses now; root -1 = not in use
+        int   autoRoot = -1, autoMode = 0;   ///< 0 = C .. 11; scale::kScales index
+        float autoConfidence = 0.0f;         ///< 0 .. 1
+        bool  autoLocked = false;            ///< "Lock Scale"
+        int   autoNotes = 0;                 ///< notes in the analysis window
     };
 
     /** One row per analysis hop, for tests, offline analysis and the calibration's telemetry
@@ -183,6 +189,8 @@ public:
     const Intonation& intonation() const noexcept            { return tuner; }
     /** 2.4: the key the intonation display's just targets are counted in (Settings::harmonySource). */
     Intonation::Key intonationKey (const Settings& s) const noexcept;
+    /** 2.4: Auto-Scale (for tests and tools). */
+    const AutoScale& autoScale() const noexcept              { return autoKey; }
 
 private:
     void configure (const Settings& s);
@@ -195,6 +203,15 @@ private:
     void tuneHop (const Settings& s, bool voiced, float pitch, float levelDb) noexcept;   // 2.4
     // 2.2 beta: the second string, after the output stage (DoubleString)
     void doubleHop (const Settings& s);
+    // 2.4: Auto-Scale. It hears the tracker's notes before the key filter; the output stage (and
+    // through its chord the audio voices) gets the key it found as keyRoot / scaleMode.
+    void autoScaleHop (const Settings& s, float levelDb) noexcept;
+    const Settings& keyed (const Settings& s) noexcept;
+    void fillAutoMeter (const Settings& s) noexcept;
+    AutoScale autoKey;
+    Settings keyedSettings;
+    bool autoOn = false;
+    int  autoStartRoot = -1, autoStartMode = -1;   // the start key it began from
 
     double fsIn = 48000.0, fs = 48000.0;
     int decim = 1, decimPhase = 0;

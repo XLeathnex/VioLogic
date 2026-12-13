@@ -90,7 +90,7 @@ inline void settingsTable21()
     };
     const auto& table = sf::table();
     const size_t n = std::size (old);
-    const size_t added24 = 3;   // 2.4: bleedStrength, bleedWindowMs, bleedRetrigger
+    const size_t added24 = 3 + 2;   // 2.4: bleedStrength, bleedWindowMs, bleedRetrigger (O); autoScaleConfidence, autoScaleNotes (S)
     check (table.size() == n + 4 + 6 + 3 + added24, "table: %d rows, expected %d (2.0) + 4 (2.1) + 6 (2.2) + 3 (2.3: doubleChannel, bleedSuppression, harmonyPitchSmoothing) + %d (2.4)", (int) table.size(), (int) n, (int) added24);
     for (size_t i = 0; i < n && i < table.size(); ++i)
     {
@@ -138,7 +138,7 @@ inline void settingsTable21()
 
     vm::Settings clamped;
     check (sf::fromText ("harmonySource=5\nchordMode=-3\nhybridLockMs=5000\npentaFilter=true\n", clamped), "out-of-range values read");
-    check (clamped.harmonySource == vm::HarmonySource::ExternalChords && clamped.chordMode == vm::ChordMode::Pentatonic
+    check (clamped.harmonySource == vm::HarmonySource::AutoScale && clamped.chordMode == vm::ChordMode::Pentatonic   // 2.4: 3 sources
                && std::abs (clamped.hybridLockMs - 1000.0f) < 1.0e-6f && clamped.pentaFilter,
            "2.1 fields are clamped: source %d, mode %d, lock %g", (int) clamped.harmonySource, (int) clamped.chordMode, (double) clamped.hybridLockMs);
 

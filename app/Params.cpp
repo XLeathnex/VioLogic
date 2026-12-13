@@ -88,14 +88,26 @@ namespace
         list.push_back (choice ("scaleMode", "Skala", &E::scaleMode, 0, vm::scale::kScaleCount));
         {
             // The foot switch between the two sources: on = the chords of the keyboard.
+            // 2.4: the id keeps this meaning for the bindings of 2.3 (a controller at 127 must not pick
+            // Auto-Scale); off leaves Externe Chords for the fixed key and does not end Auto-Scale.
             Param p;
             p.id = "harmonySource";
             p.name = "Externe Chords";
             p.kind = Param::Kind::Toggle;
             p.get = [] (const AppSettings& s) { return s.engine.harmonySource == vm::HarmonySource::ExternalChords ? 1.0 : 0.0; };
-            p.set = [] (AppSettings& s, double v) { s.engine.harmonySource = v >= 0.5 ? vm::HarmonySource::ExternalChords : vm::HarmonySource::FixedKey; };
+            p.set = [] (AppSettings& s, double v)
+            {
+                if (v >= 0.5)
+                    s.engine.harmonySource = vm::HarmonySource::ExternalChords;
+                else if (s.engine.harmonySource == vm::HarmonySource::ExternalChords)
+                    s.engine.harmonySource = vm::HarmonySource::FixedKey;
+            };
             list.push_back (p);
         }
+        // 2.4: the three sources as one choice (Feste Tonart, Externe Chords, Auto-Scale; a note steps through
+        // them, a controller spreads 0..127 over them) and Auto-Scale's lock
+        list.push_back (enumChoice ("harmonySourceChoice", "Harmonie-Quelle (Fest / Extern / Auto-Scale)", &E::harmonySource, 3));
+        list.push_back (toggle ("autoScaleLock", "Lock Scale (Auto-Scale)", &E::autoScaleLock));
         list.push_back (toggle ("pentaSustain", "Ton halten", &E::pentaSustain));   // id of 1.3 ("Pentatonik-Ton halten")
         list.push_back (toggle ("triad", "Harmonie", &E::triad));
         {

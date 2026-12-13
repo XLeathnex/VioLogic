@@ -44,6 +44,7 @@ public:
         juce::String symbol;             ///< empty: none yet
         juce::String state;              ///< how the keyboard is connected, in words
         bool problem = false;
+        juce::String autoScale;          ///< 2.4: with Auto-Scale the key found ("D-Dur, 82 %" with a middle dot), else empty
     };
 
     /** The device as the driver reports it (message thread). */
