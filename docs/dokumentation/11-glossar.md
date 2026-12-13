@@ -2,7 +2,7 @@
 
 | Begriff | Bedeutung |
 |---|---|
-| **Abklingfenster** | `bleedWindowMs` (2.4): wie lange nach dem Verlassen einer leeren Saite sie höchstens unterdrückt wird. |
+| **Abklingfenster** | `bleedWindowMs` (2.4): wie lange nach dem Verlassen einer leeren Saite sie als bekannte Störfrequenz gilt und die Summenfrequenz gesucht wird. Es begrenzt nicht die Dämpfung von 2.3; diese läuft, bis die Saite verklungen ist. |
 | **Ansprache** | `Settings::response`: Schnell, Normal, Sicher, Ganz sicher – Abwägung Latenz gegen Sicherheit. |
 | **Anstreich-Schutz** | Wartet am Tonbeginn bis zu `octaveAttackMs`, wenn der Detector Oktavzweifel meldet (Oktav-„Pfeifen“). |
 | **Audio-Harmonizer** | `vm::Harmonizer`: die Harmoniestimmen als Klang aus dem Signal der Geige (TD-PSOLA). |
@@ -39,7 +39,7 @@
 | **Lage (1., 3.)** | Stellung der linken Hand: Die 1. Lage reicht von der leeren Saite bis zur Quinte, die 3. von der Quarte bis zur Oktave. Derselbe Ton klingt in der 3. Lage auf der tieferen Saite wärmer. |
 | **Leersaiten-Dämpfung** | `BleedGuard`: rechnet eine nachklingende leere Saite per Kammfilter heraus (2.3; 2.4 mit Stärke, Abklingfenster, Re-Trigger, Summenfrequenz). |
 | **Legato-Wechsel** | Tonwechsel ohne neuen Bogen: Note-on neu, dann Note-off alt, weiche Anschlagstärke. |
-| **Lock Scale** | `autoScaleLock`: Auto-Scale behält die gefundene Tonart; nicht gespeichert. |
+| **Lock Scale** | `autoScaleLock`: Auto-Scale behält die gefundene Tonart; nicht gespeichert, bleibt wie die Freezes beim Laden eines Sound-Presets erhalten. |
 | **Low-String Presence** | `lowPresenceDb` (2.4): Anhebung 1,8–2,8 kHz auf den tiefen Saiten durch den Piezo-EQ, 0 bis +6 dB. |
 | **MainStage** | Apples Live-Software, die die MIDI-Noten mit Instrumenten spielt. |
 | **Marke** | Punkt des Phasenrasters im Abstand einer Periode, um den ein Grain zentriert wird. |

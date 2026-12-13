@@ -146,7 +146,8 @@ Saite (Kapitel 5.1). Neuer Test für feste Harmonien (FV) mit ausgeschalteten MI
 **2.4.0 (13.12.2026)** – Stand dieser Dokumentation (Kapitel 8).
 
 - **Leersaiten-Unterdrückung** erweitert (`BleedGuard`, neu `core/Fft.h`): eingemessene Saiten mit
-  ±15 Cent, „Stärke“, „Abklingfenster“, „Re-Trigger“, Summenfrequenz mit Gegenprobe, vier
+  ±15 Cent, „Stärke“, „Abklingfenster“ (begrenzt nur den neuen Teil; die Dämpfung von 2.3 läuft
+  bis zum Verklingen), „Re-Trigger“, Summenfrequenz mit Gegenprobe, vier
   Protokollwerte und fünf neue Spalten in `tracking.csv`; die drei Optionen gehören wie der
   Schalter zum Geigen-Preset. Mit nicht eingemessenen Saiten klingt sie wie 2.3 (Einmess-Aufnahmen
   mit den Einstellungen des Geigers: weiter 41 Fehltöne auf den Leersaiten-Aufnahmen).
@@ -163,9 +164,11 @@ Saite (Kapitel 5.1). Neuer Test für feste Harmonien (FV) mit ausgeschalteten MI
 - **Programmdokumentation** als PDF (`docs/dokumentation/`, `tools/build-docs.sh`).
 - Kompatibilität: Mit den Werkseinstellungen ist die MIDI-Ausgabe aller 46 Einmess-Aufnahmen
   byte-gleich mit 2.3.1; Leersaiten-Dämpfung und Audio-Harmonizer sind ab Werk aus. Der Piezo-EQ
-  ändert nie die Noten, aber er startet auch in alten Presets mit 65 % und +2 dB: Mit
-  eingeschaltetem Audio-Harmonizer klingt 2.4 deshalb anders als 2.3; auf 0 % und 0 dB ist der
-  Audio-Ausgang bitgleich mit dem Stand ohne EQ.
+  ändert nie die Noten, startet aber mit den Werkswerten, die die Spezifikation festlegt (65 % und
+  +2 dB), auch in alten Presets. Das ist eine bewusste, von der Spezifikation verlangte Ausnahme
+  von der Regel „neue Funktionen starten mit dem alten Verhalten“: Mit eingeschaltetem
+  Audio-Harmonizer klingt 2.4 anders als 2.3; auf 0 % und 0 dB ist der Audio-Ausgang bitgleich mit
+  dem Stand ohne EQ.
   Alte Dateien laden die Voreinstellungen der neuen Felder, ein Geigen-Preset von 2.3 gilt als
   nicht eingemessen; 2.3 liest die Harmonie-Quelle „Auto-Scale“ als „Externe Chords“. Die
   Intonationsanzeige ist ab Werk eingeschaltet – sie ändert nichts am Klang.
@@ -178,7 +181,7 @@ Saite (Kapitel 5.1). Neuer Test für feste Harmonien (FV) mit ausgeschalteten MI
 | Kern ohne Abhängigkeiten, Engine-Schnittstelle `process(input, n, settings, out)` | 1.0 | Testbarkeit, gleiche Engine in App und Werkzeugen |
 | Einstellungs-Schlüssel bleiben, neue kommen dazu; alte Dateien laden mit altem Verhalten | 1.3 | jede Version muss zu jeder anderen wechseln können |
 | Indizes von Skalen und Voicings | 1.4 | stehen in Presets |
-| Neue Funktionen starten „aus“ bzw. mit dem alten Verhalten | 2.1 | ein Update ändert nie unbemerkt den Klang |
+| Neue Funktionen starten „aus“ bzw. mit dem alten Verhalten (Ausnahme in 2.4: der Piezo-EQ, dessen Werkswerte die Spezifikation festlegt) | 2.1 | ein Update ändert nie unbemerkt den Klang |
 
 ::: warum
 **Warum so konsequent abwärtskompatibel?** Weil Musiker Versionen wechseln – vor einem Auftritt

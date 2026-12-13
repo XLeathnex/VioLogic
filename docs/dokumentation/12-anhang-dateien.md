@@ -20,7 +20,7 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `AudioGuards.h` | 106 | 2.3: two small decisions of the audio path, kept apart so they can be tested. |
 | `AutoScale.h/cpp` | 536 | Auto-Scale (2.4): the key and scale of the notes just played, for the harmony voices (Settings::harmonySource == HarmonySource::AutoScale). |
 | `Biquad.h` | 55 | second-order filter section (RBJ cookbook formulas). |
-| `BleedGuard.h/cpp` | 757 | 2.3 open-string bleed suppression ("Leersaiten-Dämpfung", Settings::bleedSuppression). |
+| `BleedGuard.h/cpp` | 780 | 2.3 open-string bleed suppression ("Leersaiten-Dämpfung", Settings::bleedSuppression). |
 | `Calibration.h` | 333 | automatic calibration (2.1, "Automatisches Einmessen"). |
 | `CalibrationAnalysis.cpp` | 2008 | calibration: the passes over the takes, the reference notes, the metrics, the detection values, the dead zone and the orchestration of the analysis (see Calibration.h). |
 | `CalibrationExample.h/cpp` | 327 | calibration (2.2): the sound examples of the wizard. |
@@ -37,14 +37,14 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `DiagExport.h` | 414 | 2.3: writes a diagnosis snapshot (DiagRing.h) to a folder. |
 | `DiagRing.h` | 612 | 2.3: the diagnosis recording ("Diagnose-Aufnahme"). |
 | `DoubleString.h/cpp` | 811 | two strings at once (2.2 beta, Settings::doubleString). |
-| `Engine.h/cpp` | 1675 | audio in, MIDI out. Engine::process() is real-time safe after prepare(): no allocation, no locks, provided the output list has enough capacity reserved (see … |
+| `Engine.h/cpp` | 1685 | audio in, MIDI out. Engine::process() is real-time safe after prepare(): no allocation, no locks, provided the output list has enough capacity reserved (see … |
 | `Fft.h` | 84 | 2.4: a small in-place radix-2 FFT (complex, power-of-two sizes). |
 | `GlissDetector.h` | 172 | tells a slide on the string from a finger step (2.2, the glissando lock). |
 | `Harmonizer.h/cpp` | 1708 | the harmony as sound. The harmony voices that go out as MIDI can also be played with the violin's own tone: this class shifts the pitch of the incoming sound, one … |
-| `Intonation.h/cpp` | 419 | 2.4: the intonation meter ("Zielton- & Intonationsanzeige"). |
+| `Intonation.h/cpp` | 433 | 2.4: the intonation meter ("Zielton- & Intonationsanzeige"). |
 | `NoteTracker.h/cpp` | 1565 | turns the per-hop pitch/level stream into MIDI. |
 | `OctaveShifter.h/cpp` | 546 | whole octaves of everything played (2.2 beta, double-string mode). |
-| `OutputStage.h/cpp` | 2274 | the last stage before the MIDI port. |
+| `OutputStage.h/cpp` | 2290 | the last stage before the MIDI port. |
 | `PiezoEq.h/cpp` | 230 | 2.4: the position-adaptive piezo EQ (spec 2.2). |
 | `PitchDetector.h/cpp` | 883 | monophonic period detector. |
 | `Profiles.h/cpp` | 520 | instrument profiles (2.1). |
@@ -61,7 +61,7 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | Datei | Zeilen | Kopfkommentar der Datei (Original, gekürzt) |
 |--------------|----|-------------------------------|
 | `AboutPanel.h/cpp` | 281 | The window "Ueber VioLogic" (About): the emblem large, the word mark, the version, what the app does and its earlier names, the licence and the project's address. |
-| `AudioHost.h/cpp` | 875 | Connects the audio interface to the engine and the engine to the virtual MIDI port. |
+| `AudioHost.h/cpp` | 876 | Connects the audio interface to the engine and the engine to the virtual MIDI port. |
 | `AudioHostParts.h` | 133 | The parts of AudioHost that decide something, as plain C++ without JUCE, so the tests can check them (2.1): the chord meter packed into one word, the level's lowest … |
 | `AudioPanel.h/cpp` | 1045 | The audio harmonizer (the harmony voices made from the violin's own sound), the content of its own window "Audio-Harmonizer". |
 | `AutoScalePanel.h/cpp` | 311 | The callout of "Auto-Scale" (2.4, the "..." next to "Harmonie-Quelle" while Auto-Scale is chosen): the confidence threshold, the analysis window, "Lock Scale" and the … |
@@ -83,7 +83,7 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `Diagnosis.h/cpp` | 472 | 2.3: the diagnosis recording ("Diagnose-Aufnahme (10 min)"), the app's side of core/DiagRing.h: switches the rings on and off, sizes them for the device's rate, hands … |
 | `DiagnosisPage.h` | 26 | 2.3: the "Diagnose" page of the settings window (Diagnosis.cpp). |
 | `FreezeBadge.h/cpp` | 99 | The "CHORD FREEZE" pill over the live display (2.1): visible while the harmony is frozen, whatever froze it (button, MIDI, nod, the scroll flick), and flashing for a … |
-| `IntonationView.h/cpp` | 408 | 2.4: the intonation display ("Intonationsanzeige"), a calm stage view of how in tune the note is. |
+| `IntonationView.h/cpp` | 410 | 2.4: the intonation display ("Intonationsanzeige"), a calm stage view of how in tune the note is. |
 | `LayoutCheck.h/cpp` | 915 | "ViolinMIDI --layout-check" (2.1, also the first part of --selftest): lays out the real main window in every configuration that matters - the window with Feste Tonart … |
 | `Main.cpp` | 446 | VioLogic (formerly Archet, first ViolinMIDI) - plays virtual instruments from the pitch of a violin. |
 | `MainComponent.h/cpp` | 5449 | The main window: the emblem and the presets across the top, the live display below them, the settings in columns (in the order the signal takes), one status line at … |
@@ -94,7 +94,7 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `Params.h/cpp` | 433 | Every setting that can be changed from outside the window, in one list: the MIDI mapping table shows exactly these, in this order. |
 | `PerformanceView.h/cpp` | 770 | 2.2: the performance view ("Performance-Ansicht"): a calm stage view over the main window. |
 | `PresetBar.h/cpp` | 594 | The preset selector in the header of the main window: previous / name / next, save, save as and a menu for rename, delete and the folder. |
-| `PresetStore.h/cpp` | 399 | Presets as readable JSON files in one folder: one file per preset, slot 1..128 (slot n answers program change n - 1). |
+| `PresetStore.h/cpp` | 400 | Presets as readable JSON files in one folder: one file per preset, slot 1..128 (slot n answers program change n - 1). |
 | `ProfileBar.h/cpp` | 251 | The instrument profile in the main window (2.1, "Eingang" item 1 "Instrument"): a box with the profiles and a "..." menu - new, rename, delete, calibrate, and … |
 | `ProfileStore.h/cpp` | 580 | The instrument profiles in the settings file (2.1): one JSON text under the key "instrumentProfiles", written together with the plain keys in one save, so the two can … |
 | `SelfTest.h/cpp` | 635 | "ViolinMIDI --selftest": checks on the real machine what cannot be checked anywhere else - that the engine works inside the app binary and that the virtual MIDI port … |
@@ -103,7 +103,7 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `SettingsStore.h/cpp` | 317 | Everything the app remembers between runs, in one file shared by all versions: going forward or back keeps the settings. |
 | `SplashOverlay.h/cpp` | 866 | The start animation. It covers the whole main window while the audio engine, the MIDI ports and the camera come up, then fades away and reveals the app. |
 | `Theme.h/cpp` | 345 | The look of every standard control: buttons, menus, sliders, lists. |
-| `TrackingPanel.h/cpp` | 414 | The tracking filters of the pitch detection, for a CallOutBox: attack guard, octave-jump lock, jump guard for stray neighbour strings, and the bridge (hold time) over … |
+| `TrackingPanel.h/cpp` | 415 | The tracking filters of the pitch detection, for a CallOutBox: attack guard, octave-jump lock, jump guard for stray neighbour strings, and the bridge (hold time) over … |
 | `UpdateManager.h/cpp` | 395 | Runs the slow update steps (looking up versions, downloading, unpacking, and in 2.1 putting a version that started well into the Programs folder) on a background … |
 | `UpdatePolicy.h/cpp` | 311 | Which version runs at start-up, and when a downloaded version replaces the installed app (2.1: no fallback to an old version). |
 | `Updater.h/cpp` | 1207 | Updates and version switching. |
@@ -119,12 +119,12 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `Harness.h` | 263 | Runs the engine over a signal and decodes the MIDI it produced. |
 | `Synth.h` | 209 | Test signal generator: a simple bowed/plucked string model with known pitch. |
 | `test_24e.h` | 652 | Tests for 2.4 area E: the open strings and tone fingerprints of the calibration (step 8, the 3rd position), the string-brightness index (StringToneEstimator) and the … |
-| `test_24s.h` | 500 | tests of 2.4 (S): Auto-Scale, the live key finder for the harmonies (core/AutoScale.h), its way through the Engine into the output stage (R5e) and the audio voices, … |
-| `test_24t.h` | 379 | Tests for 2.4, area T: the target-note and intonation display (core/Intonation, the engine's meter). |
+| `test_24s.h` | 542 | tests of 2.4 (S): Auto-Scale, the live key finder for the harmonies (core/AutoScale.h), its way through the Engine into the output stage (R5e) and the audio voices, … |
+| `test_24t.h` | 402 | Tests for 2.4, area T: the target-note and intonation display (core/Intonation, the engine's meter). |
 | `test_audio23.h` | 465 | Tests for 2.3, area A: the audio harmonizer's input pitch while the jump guard holds a leap (AudioPitchGuard), the harmonizer's octave filter keeping the intervals of … |
 | `test_audio231.h` | 528 | Tests for 2.3.1, from the violinist's diagnosis of 2.3.0: 1. |
-| `test_bleed23.h` | 310 | tests for the 2.3 open-string bleed suppression (core/BleedGuard.h, Settings::bleedSuppression, "Leersaiten-Dämpfung"). |
-| `test_bleed24.h` | 297 | tests for the 2.4 open-string suppression (core/BleedGuard.h: calibrated open strings, strength, decay window, re-trigger sensitivity, sum frequency, diagnosis values). |
+| `test_bleed23.h` | 311 | tests for the 2.3 open-string bleed suppression (core/BleedGuard.h, Settings::bleedSuppression, "Leersaiten-Dämpfung"). |
+| `test_bleed24.h` | 348 | tests for the 2.4 open-string suppression (core/BleedGuard.h: calibrated open strings, strength, decay window, re-trigger sensitivity, sum frequency, diagnosis values). |
 | `test_bow.h` | 440 | tests for the bow hand on the camera side (2.1, app/CameraBow.h): announced windows around the reversals of synthetic strokes at 15 and 30 frames per second, no … |
 | `test_bowcue.h` | 1389 | tests for the engine's 2.1 hooks on the audio thread: the camera's bow cue in the note tracker (rules B1 - B7: a softer dip is a new stroke while the camera announces … |
 | `test_calibration.h` | 1621 | tests for the automatic calibration (2.1, core/Calibration.h, core/CalibrationReport.h): the protocol, the live counter, every derived value on synthetic sessions … |
@@ -141,7 +141,7 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `test_harmonizer.h` | 1153 | tests for the Harmonizer (the harmony voices played with the violin's own sound). |
 | `test_harmonizer22.h` | 463 | Tests for the 2.2 harmonizer: loop level ramp, tone per voice, the root in the harmony, freeze crossfade, soft limiter, trim and clip LED, level curve, and the … |
 | `test_integration22.h` | 390 | Tests for the 2.2 audio harmony next to the MIDI harmony (Engine::updateHarmonizerFrame and Engine::process): one glissando-lock decision for both, no bend jumps … |
-| `test_main.cpp` | 1446 | automated tests for the pitch-to-MIDI core. |
+| `test_main.cpp` | 1447 | automated tests for the pitch-to-MIDI core. |
 | `test_marker.h` | 315 | tests for the colour marker on the scroll (2.1, app/CameraMarker.h): HSV, the pipette on synthetic frames (and its warnings), and the finder in camera frames, with … |
 | `test_midiout22.h` | 268 | tests for the MIDI output switches of 2.2 (Settings::midiMain "MIDI-Hauptstimme", midiHarmony "MIDI-Harmonien"; Engine::filterMidiOutputs): a switched-off output … |
 | `test_octavefreeze22.h` | 230 | Tests for the double-string harmony freeze (OctaveShifter, 2.2 review fixes): the freeze follows the stage (armed before the note, mode switch, panic), a re-freeze … |

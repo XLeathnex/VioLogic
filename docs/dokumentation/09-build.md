@@ -30,7 +30,7 @@ warnungsfrei übersetzt. Mindestziel ist macOS 11.0, die App ist ein Universal B
 `violinmidi_tests` ist ein eigener, kleiner Harness ohne Test-Framework
 (`tests/test_main.cpp`, `tests/Harness.h`): eine Tabelle `kTests` mit Name und Funktion, `check()`
 zählt Fehler pro Gruppe, am Ende „N test group(s) run, M failed“. Auf dem Stand vom 13.12.2026
-(2.4 mit allen vier Teilen) laufen **232 Testgruppen**
+(2.4 mit allen vier Teilen) laufen **233 Testgruppen**
 fehlerfrei (Linux, Release-Build, im Rahmen dieser Dokumentation geprüft).
 
 **Prinzip:** Jeder Test erzeugt ein geigenähnliches Signal mit bekannter Tonhöhe
@@ -47,7 +47,7 @@ Sprünge in der zweiten Ableitung, Pegel, Tonhöhe der Stimmen).
 | `test_stage*.h`, `test_chordstage.h` | Ausgabestufe R0–R10 |
 | `test_chord.h`, `test_chordfreeze23.h` | Akkord-Erkennung, Kontext, Freeze-Taster |
 | `test_harmonizer*.h`, `test_audio23*.h`, `test_octavefreeze22.h` | Harmonizer, Schleifen, Knackser, Ganz sicher, Ringing Hold |
-| `test_bleed23.h`, `test_bleed24.h`, `test_doublestring*.h` | Leersaiten-Dämpfung (2.4: eingemessene Saiten, Stärke, Fenster, Re-Trigger, Summenfrequenz, Diagnose-Werte), Double-String |
+| `test_bleed23.h`, `test_bleed24.h`, `test_doublestring*.h` | Leersaiten-Dämpfung (2.4: eingemessene Saiten, Stärke, Fenster, lange gehaltener Ton über klingender Saite, Re-Trigger, Summenfrequenz, Diagnose-Werte), Double-String |
 | `test_24s.h`, `test_24t.h` | 2.4: Auto-Scale (Skalen, Modulation, Lock, R5e, Engine, Einstellungen, Kosten); Intonationsmessung (Vibrato, Tonwechsel, rein, Kammerton, Engine, Kosten) |
 | `test_24e.h` | 2.4: Fingerabdruck-Fenster, Ausklingzeit aus der Steigung, Einmessen der leeren Saiten und Fingerabdrücke, Saite und Lage; Piezo-EQ (Bänder, wandernder Index, Engine ohne MIDI-Änderung); Saitendaten in Dateien und Geigen-Preset |
 | `test_calibration*.h`, `test_profiles.h`, `test_settings21.h` | Einmessen, Profile, Einstellungs-Text |

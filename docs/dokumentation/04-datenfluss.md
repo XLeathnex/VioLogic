@@ -104,7 +104,7 @@ Re-Trigger, eingemessene Saiten; ohne Änderung nur ein Vergleich). Dann pro Hop
 |-|--------------|----------|----------|
 | 1 | Hop in die Historie des Detectors | `detector.push` | Ringpuffer der letzten ~40 ms |
 | 2 | Akkord-Keyboard fortschreiben, Akkord an die Ausgabestufe | `chords.advance`, `stage.setChord` | läuft auch bei ausgeschalteter Erkennung, damit der Akkord sofort da ist |
-| 3 | Hauptschalter aus? → einmal alles beenden, dann nur Pegel messen | `silenceOutput` | Tracker beendet, Ausgabestufe entlassen, CC123; 2.4: Intonationsmessung zurückgesetzt |
+| 3 | Hauptschalter aus? → einmal alles beenden, dann nur Pegel messen | `silenceOutput` | Tracker beendet, Ausgabestufe entlassen, CC123; 2.4: Intonationsmessung zurückgesetzt, Auto-Scale vergisst die laufende Note (Tonart bleibt) |
 | 4 | Hinweis-Periode aus der klingenden Note | `tracker.trackedPitch()` | Hint für den Detector |
 | 5 | Leerlauf-Prüfung: kein Ton und Kurzpegel < In-Schwelle − 18 dB → Analyse überspringen | `kIdleSkipDb` | spart Rechenzeit |
 | 6 | Leersaiten-Dämpfung: Hop in den Kammfilter | `bleed.push` | nur wenn eingeschaltet |
