@@ -35,9 +35,11 @@
 //    40 dB * strength (g = 1 - 10^(-2 strength)); the rest's share a replacement needs scales with it
 //    (75 %: as 2.3) and so does the sum-frequency cross-check. 0: nothing is masked.
 //  * Decay window (Settings::bleedWindowMs, 100..2500 ms): after the tracker has left the open string the
-//    guard stays armed at most this long, scaled per string by its calibrated ring time against the
-//    mean of the measured strings (0.5x .. 2x). While it rings within the window and above the noise
-//    (1 % of the energy, and 20 dB under Out) the open string is a known interferer: decayActive().
+//    2.4 part runs at most this long, scaled per string by its calibrated ring time against the mean of
+//    the measured strings (0.5x .. 2x). While it rings within the window and above the noise (1 % of the
+//    energy, and 20 dB under Out) the open string is a known interferer: decayActive(), and the
+//    sum-frequency search runs. The 2.3 masking does not end with the window: the guard stays armed
+//    until the string has died away, as in 2.3.
 //  * Re-trigger sensitivity (Settings::bleedRetrigger): a new isolated stroke on the open string itself
 //    lifts the mask when the whole rises 9 / 6 / 4 dB within 40 ms, 6 / 4 / 2.5 dB more than the rest
 //    (Low / Medium = 2.3 / High).
