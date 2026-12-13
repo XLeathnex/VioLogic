@@ -94,10 +94,11 @@ public:
     long long maskedHops() const noexcept   { return maskHopsTotal; }
 
     // 2.4, per hop (the diagnosis ring's OpenStringDecayActive, DetectedFOpen, DetectedFSum, CalculatedFTarget)
-    /** The open string was left for another note and still rings, within its decay window. */
-    bool  decayActive() const noexcept      { return decay; }
-    /** Its frequency (Hz) while decayActive(), else 0. */
-    float detectedOpenHz() const noexcept   { return decay && period > 0.0f ? (float) (fs / (double) period) : 0.0f; }
+    /** The open string is a known interferer: it was left for another note and still rings within its
+        decay window, or a new note is masking it right now (the tracker may not have left it yet). */
+    bool  decayActive() const noexcept      { return decay || mask; }
+    /** Its frequency (Hz) while decayActive(), else 0: the f_open of every sum-frequency search. */
+    float detectedOpenHz() const noexcept   { return decayActive() && period > 0.0f ? (float) (fs / (double) period) : 0.0f; }
     /** The sum frequency of the last spectral search while masking (Hz, 0 = none) and the target it gives. */
     float detectedSumHz() const noexcept    { return sumHz; }
     float calculatedTargetHz() const noexcept { return targetHz; }

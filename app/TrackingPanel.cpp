@@ -120,19 +120,19 @@ TrackingPanel::TrackingPanel (const Values& v)
 
     // 2.4: the open-string suppression's options
     setupSlider (strengthSlider, 0.0, 100.0, 1.0, 75.0,
-                 U ("StÃ¤rke der Leersaiten-UnterdrÃ¼" "ckung: wie tief der Kammfilter die klingende leere Saite samt "
-                    "ObertÃ¶nen absenkt und wie schnell der neue Ton sie ersetzt. 0 % = keine UnterdrÃ¼" "ckung, "
-                    "75 % = wie in 2.3."));
+                 U ("Stärke der Leersaiten-Unterdrü" "ckung: wie tief der Kammfilter die klingende leere Saite samt "
+                    "Obertönen absenkt und wie schnell der neue Ton sie ersetzt. 0 % = keine Unterdrü" "ckung, "
+                    "75 % = etwa wie in 2.3."));
     setupSlider (decaySlider, 100.0, 2500.0, 10.0, 900.0,
-                 U ("Abklingfenster: so lange nach dem Verlassen einer leeren Saite wird sie hÃ¶" "chstens unterdrÃ¼" "ckt. "
+                 U ("Abklingfenster: so lange nach dem Verlassen einer leeren Saite wird sie hö" "chstens unterdrü" "ckt. "
                     "Mit eingemessenen Saiten wird es je Saite nach ihrer gemessenen Abklingzeit skaliert (tiefe Saiten "
-                    "klingen lÃ¤nger)."));
+                    "klingen länger)."));
     strengthSlider.setValue (current.bleedStrength * 100.0, juce::dontSendNotification);
     decaySlider.setValue (current.bleedWindowMs, juce::dontSendNotification);
     {
         const char* const names[3] = { "Niedrig", "Mittel", "Hoch" };
         const juce::String tip = U ("Re-Trigger-Empfindlichkeit: wie leise ein neuer Strich auf derselben leeren Saite sein darf, "
-                                    "damit die UnterdrÃ¼" "ckung sofort endet. Hoch: schon ein leiser Neuansatz; "
+                                    "damit die Unterdrü" "ckung sofort endet. Hoch: schon ein leiser Neuansatz; "
                                     "Niedrig: nur ein deutlicher. Mittel = wie in 2.3.");
         for (int i = 0; i < 3; ++i)
         {
@@ -314,7 +314,7 @@ void TrackingPanel::paint (juce::Graphics& g)
                 g.drawText (value, juce::Rectangle<int> (kSubValueX, top, kSubValueW, kSubRowH), juce::Justification::centredRight, false);
             }
         };
-        bleedRow (U ("StÃ¤rke"), juce::String (juce::roundToInt (strengthSlider.getValue())) + " %", kBleedRow1Y);
+        bleedRow (U ("Stärke"), juce::String (juce::roundToInt (strengthSlider.getValue())) + " %", kBleedRow1Y);
         bleedRow (U ("Abklingfenster"), juce::String (juce::roundToInt (decaySlider.getValue())) + " ms", kBleedRow1Y + kSubRowPitch);
         bleedRow (U ("Re-Trigger"), {}, kBleedRow1Y + 2 * kSubRowPitch);
     }

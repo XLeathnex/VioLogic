@@ -175,7 +175,7 @@ void bleed24Retrigger()
     `extra` is added from 0.4 s on. Returns what decide() made of a main estimate that stays on A. */
 struct Bleed24Sum
 {
-    int   hops = 0, confirmed = 0, sumReplaced = 0, decayHops = 0, masked = 0, replaced = 0;
+    int   hops = 0, confirmed = 0, sumReplaced = 0, decayHops = 0, sumWithoutOpen = 0, masked = 0, replaced = 0;
     float lastTarget = 0.0f, lastSum = 0.0f, lastOpen = 0.0f;
     float replacedNote = 0.0f;   ///< the note of the last replacement
 };
@@ -232,6 +232,8 @@ inline Bleed24Sum bleed24SumRun (Extra&& extra, bool withNoise)
             ++o.confirmed;
         if (guard.decayActive())
             ++o.decayHops;
+        if (guard.detectedSumHz() > 0.0f && ! (guard.detectedOpenHz() > 0.0f))
+            ++o.sumWithoutOpen;
         if (guard.detectedSumHz() > 0.0f)
         {
             o.lastSum = guard.detectedSumHz();
@@ -273,7 +275,10 @@ void bleed24SumFrequency()
     check (noisy.sumReplaced == 0, "not periodic enough at the target: no replacement (%d)", noisy.sumReplaced);
     check (sumOnly.confirmed == 0 && sumOnly.sumReplaced == 0, "no target in the rest spectrum: rejected (%d, %d)",
            sumOnly.confirmed, sumOnly.sumReplaced);
-    check (noisy.decayHops == 0, "the tracker stays on the open string here: no decay window yet (%d)", noisy.decayHops);
+    // The tracker stays on the open string here, but while the new note masks it the open string is a known
+    // interferer: every search logs its f_open, so tracking.csv can give f_target = f_sum - f_open.
+    check (noisy.decayHops > 0 && noisy.sumWithoutOpen == 0, "f_open is logged with every sum search (%d hops active, %d without)",
+           noisy.decayHops, noisy.sumWithoutOpen);
 }
 
 // The diagnosis ring carries the four values (HopRow::bleedOpen / bleedSum) and tracking.csv
