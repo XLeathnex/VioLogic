@@ -582,6 +582,7 @@ void AudioHost::audioDeviceStopped()
     mVoiced.store (false);
     mNote.store (-1);
     mLevelDb.store (-120.0f);
+    mTune.store (0);   // 2.4: no frozen intonation reading
 }
 
 void AudioHost::audioDeviceError (const juce::String& errorMessage)

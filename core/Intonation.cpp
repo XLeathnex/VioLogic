@@ -153,6 +153,7 @@ const Intonation::Reading& Intonation::update (const Input& in) noexcept
     gapHops = 0;
 
     const float pitch = in.pitch;
+    bool stray = false;
     if (! out.active)
     {
         restart ((int) std::lround (pitch), pitch);   // a new note: its name at once
@@ -182,6 +183,8 @@ const Intonation::Reading& Intonation::update (const Input& in) noexcept
                 leapRun = away > kLeapSemis ? leapRun + 1 : 0;
                 if (awayHops >= stepHops || leapRun >= leapHops)
                     restart (candidate, pitch);
+                else
+                    stray = away > kStraySemis;
             }
             else
             {
@@ -192,11 +195,21 @@ const Intonation::Reading& Intonation::update (const Input& in) noexcept
         }
     }
 
-    // the slow mean: the first average until it holds a whole period, then the second over it
+    // A stray hop (an octave or period error of the detector, a few ms) is kept out of the mean and the
+    // vibrato: it only counts towards a new note above. A vibrato's peaks stay well within kStraySemis.
+    if (stray)
+    {
+        finish (in);
+        return out;
+    }
+
+    // the slow mean: the first average until it holds a whole period, then the second over it. The
+    // verdict waits for the second: before it a slow vibrato (4.5 to 6 Hz) still moves the mean by up to
+    // a third of its width.
     const float a = boxA.push (pitch - ref);
     const float mean = ref + (boxA.full() ? boxB.push (a) : a);
     out.meanPitch = mean;
-    out.settled = boxA.full();
+    out.settled = boxB.full();
 
     // a glide: the target follows the mean once it is far enough (no restart: the needle goes on)
     if (std::abs (mean - (float) out.note) > kDriftSemis)

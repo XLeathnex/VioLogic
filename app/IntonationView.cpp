@@ -156,6 +156,8 @@ juce::String IntonationMeter::referenceText (Reference r, const vm::Intonation::
 {
     if (r == Reference::Tempered)
         return text ("Temperiert");
+    if (reading.note < 0)
+        return text ("Rein (Tonart)");   // no reading yet: the key is named with the first note
     if (reading.keyRoot < 0)
         return text ("Rein: keine Tonart");
     if (! reading.inScale)

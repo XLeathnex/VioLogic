@@ -233,8 +233,9 @@ der Ton vom Zielton entfernt ist, von −50 bis +50 Cent. Die große Note darüb
 dieser Zielton mit Oktave. Gemessen wird der gleitende Mittelwert der Tonhöhe ohne das Vibrato;
 das helle Band um die Nadel ist die Breite des Vibratos. Innerhalb von ±5 Cent ist die Nadel ruhig
 grün („● sauber“), sonst bernsteinfarben mit „▲ zu hoch“ oder „▼ zu tief“ und der Abweichung in
-großen Zahlen. In den ersten Zehntelsekunden eines Tons bleibt sie grau, bis ein Vibrato-Zyklus
-gemessen ist. Der Notenname wechselt bei einem neuen Anschlag sofort, bei einem gebundenen
+großen Zahlen. In den ersten knapp 0,4 Sekunden eines Tons bleibt sie grau, bis zwei Vibrato-Zyklen
+gemessen sind; einzelne Fehlmessungen (Oktav- oder Periodenfehler über wenige Millisekunden)
+bewegen weder die Nadel noch die Vibrato-Breite. Der Notenname wechselt bei einem neuen Anschlag sofort, bei einem gebundenen
 Wechsel nach 20 bis 50 ms; ein weites Vibrato an der Halbtongrenze lässt ihn stehen.
 
 Ein Klick auf die Anzeige wählt den **Bezug**: „Temperiert“ (gleichstufig vom Kammerton aus) oder

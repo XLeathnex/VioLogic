@@ -115,6 +115,7 @@ public:
     static constexpr double kLeapSec = 0.020;      ///< ...that lasts this long is a new note
     static constexpr float  kStepSemis = 0.70f;    ///< a step this far...
     static constexpr double kStepSec = 0.050;      ///< ...that lasts this long is a new note
+    static constexpr float  kStraySemis = 1.5f;    ///< a hop this far from the target that starts nothing is a stray (octave, period error): not averaged
     static constexpr float  kDriftSemis = 0.62f;   ///< the mean this far away (a glide): the target follows
     static constexpr double kHoldSec = 0.12;       ///< the pitch may vanish this long within a note
     static constexpr double kVibratoSec = 0.25;    ///< the vibrato width's smoothing

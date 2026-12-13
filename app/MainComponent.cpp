@@ -3844,7 +3844,7 @@ void MainComponent::timerCallback()
     f.toneIndex = m.toneIndex;
     f.toneSpectral = m.toneSpectral;
     f.keyTonic = m.keyTonic;
-    f.tune = e.enabled ? m.tune : 0;   // 2.4
+    f.tune = e.enabled && m.running ? m.tune : 0;   // 2.4
     f.tuneShown = settings.intonationShow;
     f.autoRoot = m.autoRoot;   // 2.4: Auto-Scale
     f.autoMode = m.autoMode;

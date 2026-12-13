@@ -56,7 +56,7 @@ void intonation24Steady()
         t24Feed (meter, 0.0, 1.0, [&] (double) { return pitch; }, [&] (double t, const vm::Intonation::Reading& r)
         {
             wrongNote += r.note != 62 ? 1 : 0;
-            if (t >= 0.2)
+            if (t >= 0.4)   // both averages full (1/6 + 1/4.8 s)
             {
                 unsettled += r.settled ? 0 : 1;
                 wrongState += r.state != c.expected ? 1 : 0;
@@ -91,7 +91,7 @@ void intonation24Vibrato()
     {
         vm::Intonation meter;
         meter.prepare (kT24Hops);
-        int noteChanges = 0, last = -1, outOfTune = 0;
+        int noteChanges = 0, last = -1, outOfTune = 0, settledOff = 0;
         float worst = 0.0f, widthSeen = 0.0f;
         unsigned serialAfterStart = 0;
         t24Feed (meter, 0.0, 4.0, [&] (double t) { return 69.0 + c.centre + c.width * std::sin (2.0 * kPi * c.rate * t); },
@@ -102,6 +102,9 @@ void intonation24Vibrato()
             last = r.note;
             if (t < 0.01)
                 serialAfterStart = r.serial;
+            // from the first settled hop on: a verdict is never shown that the vibrato still moves
+            if (r.settled && r.state != vm::Intonation::State::InTune)
+                ++settledOff;
             if (t >= 0.5)
             {
                 outOfTune += r.state != vm::Intonation::State::InTune ? 1 : 0;
@@ -114,7 +117,11 @@ void intonation24Vibrato()
                noteChanges, meter.reading().note);
         check (worst < 3.0f, "%.1f Hz +-%.0f ct around %+.0f ct: the mean strays %.2f ct", c.rate, c.width * 100.0, c.centre * 100.0, worst);
         if (c.inTune)
+        {
             check (outOfTune == 0, "%.1f Hz +-%.0f ct around %+.0f ct: %d hops not in tune", c.rate, c.width * 100.0, c.centre * 100.0, outOfTune);
+            check (settledOff == 0, "%.1f Hz +-%.0f ct around %+.0f ct: %d settled hops not in tune right after the start", c.rate,
+                   c.width * 100.0, c.centre * 100.0, settledOff);
+        }
         check (std::abs (widthSeen - (float) (c.width * 100.0)) < 0.15f * (float) (c.width * 100.0),
                "%.1f Hz: vibrato width %.1f ct, played %.0f", c.rate, widthSeen, c.width * 100.0);
         if (gVerbose)
@@ -167,15 +174,31 @@ void intonation24Changes()
         if (gVerbose)
             info ("step 60 -> %.2f: name after %.1f ms", st.to, ms);
     }
-    // a short octave error (12 ms) changes nothing
-    {
-        vm::Intonation meter;
-        meter.prepare (kT24Hops);
-        int changes = 0, last = -1;
-        t24Feed (meter, 0.0, 1.0, [] (double t) { return t > 0.5 && t < 0.512 ? 81.0 : 69.0; },
-                 [&] (double, const vm::Intonation::Reading& r) { changes += last >= 0 && r.note != last ? 1 : 0; last = r.note; });
-        check (changes == 0, "a 12 ms octave error moved the target %d times", changes);
-    }
+    // short detector errors (an octave up, a period error down; 1 hop to 15 ms) change nothing: not the
+    // target, not the needle, not the vibrato width
+    for (const double errorTo : { 81.02, 57.02, 50.0 })
+        for (const double errorMs : { 1.4, 4.0, 12.0, 15.0 })
+        {
+            vm::Intonation meter;
+            meter.prepare (kT24Hops);
+            int changes = 0, last = -1;
+            float worstCents = 0.0f, worstVibrato = 0.0f;
+            const double until = 0.5 + errorMs * 0.001;
+            t24Feed (meter, 0.0, 1.0, [&] (double t) { return t > 0.5 && t < until ? errorTo : 69.02; },
+                     [&] (double t, const vm::Intonation::Reading& r)
+            {
+                changes += last >= 0 && r.note != last ? 1 : 0;
+                last = r.note;
+                if (t > 0.45)
+                {
+                    worstCents = std::max (worstCents, std::abs (r.cents - 2.0f));
+                    worstVibrato = std::max (worstVibrato, r.vibrato);
+                }
+            });
+            check (changes == 0 && worstCents < 1.0f && worstVibrato < 5.0f,
+                   "a %.1f ms error to %.2f: the target moved %d times, the needle %.2f ct, vibrato %.1f ct", errorMs, errorTo,
+                   changes, worstCents, worstVibrato);
+        }
     // gaps: a short one keeps the reading, a pause ends it, the next note is there at once
     {
         vm::Intonation meter;
