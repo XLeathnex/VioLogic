@@ -115,6 +115,7 @@ void Engine::prepare (double sampleRate)
     eqBuffer.assign (512, 0.0f);
     fadeL.assign (512, 0.0f);   // 2.2: the double-string mode crossfade
     fadeR.assign (512, 0.0f);
+    fadeIn.assign (512, 0.0f);   // 2.4: the outgoing processor's input, through its own copy of the piezo EQ
     modeFadePos = modeFadeLen = 0;
     midiOutputsReset();   // 2.2
     hopEvents.clear();
@@ -258,6 +259,7 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
         }
         frame = Harmonizer::Frame();
         fadeFromOctaves = octaveOn;
+        fadeEq = piezo;   // 2.4: the outgoing processor goes on getting the EQ'd input (else a click)
         modeFadePos = 0;
         modeFadeLen = audio && audioBefore ? std::max (1, (int) std::lround (kModeFadeMs * 0.001 * fsIn)) : 0;
         octaveOn = octaveAudio;
@@ -426,10 +428,11 @@ void Engine::crossfadeModes (const float* input, float* left, float* right, int 
     for (int start = 0; start < numSamples && modeFadePos < modeFadeLen;)
     {
         const int n = std::min ({ chunk, numSamples - start, modeFadeLen - modeFadePos });
+        fadeEq.process (input + start, fadeIn.data(), n, toneEst.index(), s);
         if (fadeFromOctaves)
-            octaves.process (input + start, fadeL.data(), fadeR.data(), n, s);
+            octaves.process (fadeIn.data(), fadeL.data(), fadeR.data(), n, s);
         else
-            harmonizer.process (input + start, fadeL.data(), fadeR.data(), n, s);
+            harmonizer.process (fadeIn.data(), fadeL.data(), fadeR.data(), n, s);
         for (int k = 0; k < n; ++k)
         {
             const float in = (float) (modeFadePos + k + 1) / (float) modeFadeLen;

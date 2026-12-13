@@ -250,8 +250,9 @@ void tone24Calibration()
             }
             check (m3 < m1 - 2.0, "string %d: the darker 3rd position shows (overtones %.1f against %.1f dB)", s, m3, m1);
         }
-        check (r.detectionAfter.stringCal[s].openHz == sr.openHz && r.detectionAfter.stringCal[s].decayMs == sr.decayMs
-                   && vm::tone::samePrint (r.detectionAfter.stringTone[s][0], p1) && vm::tone::samePrint (r.detectionAfter.stringTone[s][1], p3),
+        const int at = cal::kMaxStrings - in.strings + s;   // kept per absolute string
+        check (r.detectionAfter.stringCal[at].openHz == sr.openHz && r.detectionAfter.stringCal[at].decayMs == sr.decayMs
+                   && vm::tone::samePrint (r.detectionAfter.stringTone[at][0], p1) && vm::tone::samePrint (r.detectionAfter.stringTone[at][1], p3),
                "string %d: the values go into the Geigen-Preset", s);
         if (gVerbose)
             info ("string %d: %.3f Hz, %.0f ms%s; 1st %.0f Hz c %.0f hf %.1f; 3rd %.0f Hz c %.0f hf %.1f", s, sr.openHz, sr.decayMs,
@@ -269,7 +270,7 @@ void tone24Calibration()
             oldInputs.takes[i] = e24RenderTake (oldInputs.takes[i].id, in, old, 7u + (unsigned) i, decay);
     const auto ro = calRun (oldInputs);
     check (ro.ok && ro.strings.size() >= 2 && ro.strings[1].openHz > 0.0f && ! ro.strings[1].tone[1].measured()
-               && ro.strings[0].openHz == 0.0f && ro.detectionAfter.stringCal[0].openHz == 0.0f,
+               && ro.strings[0].openHz == 0.0f && ro.detectionAfter.stringCal[cal::kMaxStrings - 4].openHz == 0.0f,
            "an old session analyses: the open string it has, no prints");
 }
 
@@ -647,6 +648,81 @@ void stringData24Files()
                && c.stringCal[0].openHz == 58.27f,
            "implausible string data is dropped by clamped()");
     check (! vm::ProfileValues().stringTone[0][0].measured() && vm::ProfileValues().stringCal[0].openHz == 0.0f, "a new profile: not measured");
+}
+
+// review 2.4: the string data is stored per absolute string (index 0 = B-flat 1 .. 6 = E5), so a 5-string whose
+// C string was skipped in the calibration (it then runs as a 4-string) still finds each value at its own string
+void stringData24Absolute()
+{
+    const auto in = cal::Instrument::fromLowestNote (48);
+    CalOptions o;
+    o.detuneCents[0] = 0.0; o.detuneCents[1] = -20.0; o.detuneCents[2] = 5.0; o.detuneCents[3] = 0.0; o.detuneCents[4] = 0.0;
+    o.steps = { cal::Step::silence, cal::Step::openLong, cal::Step::runDetache, cal::Step::eHigh, cal::Step::thirdPosition };
+    o.strings = { 1, 2, 3, 4 };
+    const double decay[cal::kMaxStrings] = { 10.0, 15.0, 25.0, 30.0, 30.0 };
+    vm::Settings before;
+    before.lowestNote = 48;
+    cal::Inputs inputs = calSession (in, o, before);
+    for (size_t i = 0; i < inputs.takes.size(); ++i)
+        if (! inputs.takes[i].skipped)
+            inputs.takes[i] = e24RenderTake (inputs.takes[i].id, in, o, o.seed * 1000u + (unsigned) i * 17u + 3u, decay);
+    const auto r = calRun (inputs);
+    check (r.ok, "runs");
+    const auto live = cal::Instrument::fromLowestNote (r.detectionAfter.lowestNote);
+    check (live.strings == 4, "the skipped C string makes it a 4-string (%d)", live.strings);
+    for (int i = 0; i < live.strings; ++i)
+    {
+        const int at = cal::kMaxStrings - live.strings + i;
+        const auto& c = r.detectionAfter.stringCal[at];
+        const double nominal = vmtest::noteToHz (live.open[i]);
+        check (c.openHz > 0.0f && std::abs (1200.0 * std::log2 (c.openHz / nominal)) < 100.0,
+               "string %d (%d) reads %.2f Hz", i, live.open[i], c.openHz);
+        const auto& p = r.detectionAfter.stringTone[at][0];
+        check (! p.measured() || std::abs (12.0 * std::log2 (p.f0Hz / nominal)) < 8.0, "print of string %d near its range (%.1f Hz)", i, p.f0Hz);
+    }
+    check (r.detectionAfter.stringCal[cal::kMaxStrings - 5].openHz == 0.0f, "the skipped C string has no value");
+}
+
+// review 2.4: switching double-string mode cross-fades the outgoing processor; it goes on getting the EQ'd input,
+// so the fade has no step in it with the piezo EQ on
+void piezoEq24ModeFade()
+{
+    const double fs = 48000.0;
+    Synth synth (fs, 4);
+    Timbre bright;
+    bright.rolloff = 0.7;
+    const Signal sig = synth.render ({ rest (0.2), tone (81, 1.6), rest (0.2) }, bright, -80.0);
+    const size_t toggleAt = (size_t) (0.9 * fs) / 64 * 64;
+    for (int dir = 0; dir < 2; ++dir)
+        for (int pass = 0; pass < 3; ++pass)
+        {
+            const float tame = pass == 0 ? 0.0f : (pass == 1 ? 0.65f : 1.0f);
+            const float pres = pass == 0 ? 0.0f : (pass == 1 ? 2.0f : 6.0f);
+            vm::Settings s = baseSettings();
+            s.audioHarmony = true;
+            s.piezoTame = tame;
+            s.lowPresenceDb = pres;
+            vm::Engine engine;
+            engine.prepare (fs);
+            vm::MidiEventList ev;
+            ev.reserve ((size_t) engine.maxEventsFor (64));
+            std::vector<float> out, l (64), r (64);
+            for (size_t pos = 0; pos + 64 <= sig.samples.size(); pos += 64)
+            {
+                ev.clear();
+                s.doubleString = dir == 0 ? pos >= toggleAt : pos < toggleAt;
+                engine.process (sig.samples.data() + pos, 64, s, ev, l.data(), r.data());
+                out.insert (out.end(), l.begin(), l.end());
+            }
+            double before = 0.0, at = 0.0;
+            for (size_t i = toggleAt - (size_t) (0.05 * fs); i < toggleAt - 1; ++i)
+                before = std::max (before, (double) std::abs (out[i + 1] - out[i]));
+            for (size_t i = toggleAt - 1; i < toggleAt + 4; ++i)
+                at = std::max (at, (double) std::abs (out[i + 1] - out[i]));
+            info ("%s, tame %.2f presence %.1f: largest step before %.4f, at the switch %.4f", dir == 0 ? "on" : "off", tame, pres, before, at);
+            check (before > 0.0 && at <= 1.3 * before, "no step at the switch (%s, tame %.2f): %.4f against %.4f",
+                   dir == 0 ? "on" : "off", tame, at, before);
+        }
 }
 
 } // namespace

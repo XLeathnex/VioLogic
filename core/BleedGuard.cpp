@@ -147,12 +147,13 @@ void BleedGuard::setOptions (const Settings& s) noexcept
     int decayCount = 0;
     for (int i = 0; i < strings; ++i)
     {
+        const StringCal& c = cal[kMaxStrings - strings + i];   // kept per absolute string (index 0 = B-flat 1)
         const float nominal = openFreq[i];
-        const float hz = cal[i].openHz;
+        const float hz = c.openHz;
         calHz[i] = hz > 0.0f && nominal > 0.0f && std::abs (12.0f * std::log2 (hz / nominal)) <= kCalPlausible ? hz : 0.0f;
-        if (cal[i].decayMs > 0.0f)
+        if (c.decayMs > 0.0f)
         {
-            decaySum += (double) cal[i].decayMs;
+            decaySum += (double) c.decayMs;
             ++decayCount;
         }
     }
@@ -160,8 +161,9 @@ void BleedGuard::setOptions (const Settings& s) noexcept
     for (int i = 0; i < kMaxStrings; ++i)
     {
         double scale = 1.0;
-        if (i < strings && meanDecay > 0.0 && cal[i].decayMs > 0.0f)
-            scale = std::min (2.0, std::max (0.5, (double) cal[i].decayMs / meanDecay));
+        const float ms = i < strings ? cal[kMaxStrings - strings + i].decayMs : 0.0f;
+        if (i < strings && meanDecay > 0.0 && ms > 0.0f)
+            scale = std::min (2.0, std::max (0.5, (double) ms / meanDecay));
         windowHopsOf[i] = std::max (1, (int) std::lround ((double) windowMs * scale * 0.001 * fs / (double) hop));
     }
 }

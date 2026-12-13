@@ -30,8 +30,8 @@ namespace
 
     juce::Colour stateColour (State s, bool settled)
     {
-        if (! settled)
-            return colour::silver;
+        if (! settled || s == State::None)
+            return colour::silver;   // no verdict (yet)
         switch (s)
         {
             case State::InTune: return colour::emerald.brighter (0.25f);
@@ -87,7 +87,7 @@ void IntonationMeter::show (uint64_t packedReading, float a4Hz, bool detectionOn
     reading = vm::Intonation::unpack (packedReading);
     a4 = a4Hz > 0.0f ? a4Hz : 440.0f;
     enabled = detectionOn;
-    state = enabled && reading.active ? vm::Intonation::classify (reading.centsFor (ref), state) : State::None;
+    state = enabled && reading.active ? vm::Intonation::classify (reading.centsFor (ref), state, reading.slack()) : State::None;
     update();
 }
 
@@ -109,7 +109,7 @@ void IntonationMeter::setReference (Reference r)
     ref = r;
     state = State::None;   // the hysteresis starts again on the new deviation
     if (enabled && reading.active)
-        state = vm::Intonation::classify (reading.centsFor (ref), state);
+        state = vm::Intonation::classify (reading.centsFor (ref), state, reading.slack());
     update();
 }
 

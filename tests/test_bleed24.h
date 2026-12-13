@@ -74,7 +74,7 @@ void bleed24Defaults()
         const auto cal = bleed24Run (sc, 55, [] (vm::Settings& s) {
             const double open[4] = { 55.0, 62.0, 69.0, 76.0 };
             for (int i = 0; i < 4; ++i)
-                s.stringCal[i] = { (float) bleed24Hz (open[i]), 2000.0f };
+                s.stringCal[3 + i] = { (float) bleed24Hz (open[i]), 2000.0f };
         });
         const auto none = bleed24Run (sc, 55, [] (vm::Settings& s) { s.bleedStrength = 0.0f; });
         const auto off = bleed23Run (sc, false, 55);
@@ -102,12 +102,12 @@ void bleed24CalibratedTolerance()
         const auto tuned = bleed24Run (sc, 55, [] (vm::Settings& s) {
             const double open[4] = { 55.0, 62.0, 69.25, 76.0 };
             for (int i = 0; i < 4; ++i)
-                s.stringCal[i] = { (float) bleed24Hz (open[i]), 0.0f };
+                s.stringCal[3 + i] = { (float) bleed24Hz (open[i]), 0.0f };
         });
         const auto nominal = bleed24Run (sc, 55, [] (vm::Settings& s) {
             const double open[4] = { 55.0, 62.0, 69.0, 76.0 };
             for (int i = 0; i < 4; ++i)
-                s.stringCal[i] = { (float) bleed24Hz (open[i]), 0.0f };
+                s.stringCal[3 + i] = { (float) bleed24Hz (open[i]), 0.0f };
         });
         if (gVerbose)
             info ("seed %u: calibrated where it is: masked %lld, open after %.0f ms | calibrated 25 cents off: masked %lld",
@@ -133,7 +133,7 @@ void bleed24DecayWindow()
         const float decay[4] = { 1000.0f, 1000.0f, 4000.0f, 1000.0f };   // the A string rings longest: x2 (capped)
         const double open[4] = { 55.0, 62.0, 69.0, 76.0 };
         for (int i = 0; i < 4; ++i)
-            s.stringCal[i] = { (float) bleed24Hz (open[i]), decay[i] };
+            s.stringCal[3 + i] = { (float) bleed24Hz (open[i]), decay[i] };
     });
     if (gVerbose)
         info ("2.4 hops (masked hops): window 100 ms %lld (%lld), 2500 ms %lld (%lld), 100 ms on a long-ringing string %lld (%lld)",
@@ -175,7 +175,7 @@ void bleed24LongRing()
                         const double open[4] = { 55.0, 62.0, 69.0, 76.0 };
                         const float ms[4] = { 1500.0f, 3600.0f, 2000.0f, 1900.0f };   // the violinist's ring times
                         for (int i = 0; i < 4; ++i)
-                            s.stringCal[i] = { (float) bleed24Hz (open[i]), ms[i] };
+                            s.stringCal[3 + i] = { (float) bleed24Hz (open[i]), ms[i] };
                     });
                     checkProtocol (o.run, "long ring");
                     if (gVerbose)

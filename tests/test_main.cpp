@@ -1413,6 +1413,8 @@ const TestCase kTests[] = {
     { "piezo EQ 2.4: moving index", piezoEq24Moving },
     { "piezo EQ 2.4: engine, MIDI unchanged", piezoEq24Engine },
     { "string data 2.4: files and Geigen-Preset", stringData24Files },
+    { "string data 2.4: per absolute string (a skipped low string)", stringData24Absolute },
+    { "piezo EQ 2.4: no step when double-string mode switches", piezoEq24ModeFade },
 };
 
 } // namespace

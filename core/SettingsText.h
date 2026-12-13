@@ -60,7 +60,7 @@ namespace settingsfile
     constexpr const char* kFormantCurve    = "formantCurve";     ///< since 2.0, "note:value" pairs, e.g. "55.00:0.0500 69.00:0.2000"
     constexpr const char* kHiCutCurve      = "hiCutCurve";       ///< since 2.0, "note:Hz" pairs
     constexpr const char* kHarmonyLevelCurve = "harmonyLevelCurve"; ///< since 2.2, "note:dB" pairs
-    constexpr const char* kStringCal       = "stringCal";        ///< 2.4, Geigen-Preset: "Hz:ms" per string, lowest first ("0:0" = not measured)
+    constexpr const char* kStringCal       = "stringCal";        ///< 2.4, Geigen-Preset: "Hz:ms" per string, index 0 = B-flat 1 .. 6 = E5 ("0:0" = not measured)
     constexpr const char* kStringTone      = "stringTone";       ///< 2.4, Geigen-Preset: "string/position:f0,centroid,hf,h2..h8" per measured print
 
     /** 2.4: the calibration's string data as the two texts above, and back (bad entries are skipped;

@@ -307,6 +307,7 @@ void StringToneEstimator::endNote() noexcept
 
 void StringToneEstimator::analyse (const Settings& s, float pitch) noexcept
 {
+    const int kAbs = 7 - strings;   // the calibration keeps the string data per absolute string (index 0 = B-flat 1)
     const double a4 = std::min (std::max ((double) s.a4Hz, (double) kMinA4Hz), (double) kMaxA4Hz);
     const double f0 = a4 * std::pow (2.0, ((double) pitch - 69.0) / 12.0);
     const int n = std::min (tone::windowLength (fs, f0), (int) ring.size());
@@ -323,8 +324,8 @@ void StringToneEstimator::analyse (const Settings& s, float pitch) noexcept
     // the A/B matrix: 1st position on the higher string against 3rd position on the lower one
     if (loString >= 0)
     {
-        const tone::Print& high = s.stringTone[hiString][0];
-        const tone::Print& low = s.stringTone[loString][1];
+        const tone::Print& high = s.stringTone[kAbs + hiString][0];   // kept per absolute string
+        const tone::Print& low = s.stringTone[kAbs + loString][1];
         if (high.measured() && low.measured())
         {
             const float llr = 2.0f * (tone::distance (last, low) - tone::distance (last, high));
@@ -343,7 +344,7 @@ void StringToneEstimator::analyse (const Settings& s, float pitch) noexcept
     // the stroke: brighter or darker than the fingerprint of that string and position
     if (chosen >= 0)
     {
-        const tone::Print& ref = s.stringTone[chosen][pos3 == 1 ? 0 : 1];
+        const tone::Print& ref = s.stringTone[kAbs + chosen][pos3 == 1 ? 0 : 1];
         if (ref.measured())
         {
             hfDevSum += (double) tone::clampF (last.hfRatioDb - ref.hfRatioDb, -24.0f, 24.0f);

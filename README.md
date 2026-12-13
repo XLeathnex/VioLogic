@@ -233,8 +233,10 @@ der Ton vom Zielton entfernt ist, von −50 bis +50 Cent. Die große Note darüb
 dieser Zielton mit Oktave. Gemessen wird der gleitende Mittelwert der Tonhöhe ohne das Vibrato;
 das helle Band um die Nadel ist die Breite des Vibratos. Innerhalb von ±5 Cent ist die Nadel ruhig
 grün („● sauber“), sonst bernsteinfarben mit „▲ zu hoch“ oder „▼ zu tief“ und der Abweichung in
-großen Zahlen. In den ersten knapp 0,4 Sekunden eines Tons bleibt sie grau, bis zwei Vibrato-Zyklen
-gemessen sind; einzelne Fehlmessungen (Oktav- oder Periodenfehler über wenige Millisekunden)
+großen Zahlen. Das Urteil (Farbe und Pfeil) kommt nach etwa 0,17 Sekunden, sobald der erste
+Mittelwert steht; davor ist die Nadel grau. Ist das Vibrato breit und der Ton nah an der
+±5-Cent-Grenze, bleibt sie grau, bis das Urteil eindeutig ist, spätestens nach knapp 0,4 Sekunden,
+wenn auch der zweite Mittelwert das Vibrato herausgerechnet hat. Einzelne Fehlmessungen (Oktav- oder Periodenfehler über wenige Millisekunden)
 bewegen weder die Nadel noch die Vibrato-Breite. Der Notenname wechselt bei einem neuen Anschlag sofort, bei einem gebundenen
 Wechsel nach 20 bis 50 ms; ein weites Vibrato an der Halbtongrenze lässt ihn stehen.
 
@@ -502,7 +504,9 @@ Neben „Harmonie-Quelle“ steht die erkannte Tonart mit ihrer Sicherheit, etwa
 Klick darauf hält sie fest (**Lock Scale**, dann „D-Dur · Lock“), ein zweiter Klick gibt sie frei.
 „…“ neben der Harmonie-Quelle öffnet die Einstellungen: Confidence-Schwelle (30–95 %, Standard
 60 %), Analysefenster (8–16 Töne, Standard 12) und Lock Scale. Schwelle und Fenster werden im
-Sound-Preset gespeichert, Lock Scale nicht. Per MIDI: „Harmonie-Quelle (Fest / Extern /
+Sound-Preset gespeichert, Lock Scale nicht: Beim Wechsel des Presets bleibt die festgehaltene
+Tonart nur, wenn auch das neue Preset Auto-Scale mit derselben Start-Tonart nutzt; wer die
+Harmonie-Quelle von Auto-Scale wegstellt, gibt sie frei. Per MIDI: „Harmonie-Quelle (Fest / Extern /
 Auto-Scale)“ und „Lock Scale (Auto-Scale)“. Mit der Double-String-Erkennung ist Auto-Scale aus,
 wie die externen Chords.
 
@@ -540,7 +544,9 @@ mittendrin lässt den gespeicherten Stand, wie er war.
 - Der **Pegel je Saite** (die Harmonien aller Saiten gleich laut) geht ins Geigen-Preset.
 - Die **Saitendaten** (2.4: Tonhöhe und Ausklingzeit jeder leeren Saite, Klang-Fingerabdruck der 1.
   und 3. Lage) gehen ins Geigen-Preset. Leersaiten-Dämpfung und Piezo-EQ richten sich danach; ein
-  Geigen-Preset aus 2.3 gilt als nicht eingemessen, bis man neu einmisst.
+  Geigen-Preset aus 2.3 gilt als nicht eingemessen, bis man neu einmisst. Gespeichert wird je
+  Saite (B♭1 bis E5): Wird beim Einmessen einer Fünfsaiter die C-Saite übersprungen und die Geige
+  danach als Viersaiter gespielt, hat jede Saite trotzdem ihre eigenen Werte.
 - **Audio-Harmonizer** (Formant- und High-Cut-Kurve, Harmonie-Pegel) geht ins aktuelle Preset;
   mit „Auf alle Presets anwenden“ in jedes, der Pegel dabei angepasst an die Zahl der Stimmen
   des Presets.

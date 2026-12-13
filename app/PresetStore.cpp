@@ -155,9 +155,14 @@ bool PresetStore::load (int slot, vm::Settings& into, juce::var* camera) const
     loaded.freezeSolo = into.freezeSolo;
     loaded.freezeHarmony = into.freezeHarmony;
     loaded.freezeHarmonyStep = into.freezeHarmonyStep;   // 2.3: a preset is no step of the Chord Freeze
-    loaded.autoScaleLock = into.autoScaleLock;           // 2.4: a performance state, like the freezes
 
     fields::fromVar (settings, loaded);
+    // 2.4: Lock Scale is a performance state, like the freezes. It stays while the preset keeps
+    // Auto-Scale from the same start key; a preset with another source or start key releases it (else
+    // the harmony would be locked to the preset's start key, not to the key the player locked).
+    loaded.autoScaleLock = into.autoScaleLock && into.harmonySource == vm::HarmonySource::AutoScale
+                        && loaded.harmonySource == vm::HarmonySource::AutoScale
+                        && loaded.keyRoot == into.keyRoot && loaded.scaleMode == into.scaleMode;
     into = loaded;
 
     if (camera != nullptr)   // 2.2

@@ -326,24 +326,25 @@ void analyseTone (const ToneInputs& ti, Result& r)
     {
         const Out& out = outs[(size_t) s];
         StringReport& sr = r.strings[(size_t) s];
+        const int at = kMaxStrings - inst.strings + s;   // the string data are kept per absolute string (index 0 = B-flat 1)
         sr.open = inst.open[s];
         if (out.cal.openHz > 0.0f)
         {
             sr.openHz = out.cal.openHz;
-            r.detectionAfter.stringCal[s].openHz = out.cal.openHz;
+            r.detectionAfter.stringCal[at].openHz = out.cal.openHz;
             ++opens;
         }
         if (out.cal.decayMs > 0.0f)
         {
             sr.decayMs = out.cal.decayMs;
             sr.decayExtrapolated = out.extrapolated;
-            r.detectionAfter.stringCal[s].decayMs = out.cal.decayMs;
+            r.detectionAfter.stringCal[at].decayMs = out.cal.decayMs;
         }
         for (int k = 0; k < tone::kPositions; ++k)
             if (out.prints[k].measured())
             {
                 sr.tone[k] = out.prints[k];
-                r.detectionAfter.stringTone[s][k] = out.prints[k];
+                r.detectionAfter.stringTone[at][k] = out.prints[k];
                 ++prints[k];
             }
         if (out.cal.openHz > 0.0f || out.cal.decayMs > 0.0f)

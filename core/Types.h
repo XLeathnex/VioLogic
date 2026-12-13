@@ -199,7 +199,7 @@ struct Settings
     float        bleedStrength  = 0.75f;    ///< "Open-String Suppression Strength", 0 .. 1: depth of the comb on the open string and weight of the sum-frequency extraction
     float        bleedWindowMs  = 900.0f;   ///< "Open-String Decay Window", 100 .. 2500 ms, scaled per string by stringCal[].decayMs
     int          bleedRetrigger = 1;        ///< "Re-Trigger Sensitivity": 0 Low, 1 Medium, 2 High (how soft a new stroke on the open string itself may be to lift the suppression)
-    StringCal    stringCal[kMaxStrings];    ///< Geigen-Preset: the open strings as the calibration measured them (none measured: the nominal tuning from a4Hz)
+    StringCal    stringCal[kMaxStrings];    ///< Geigen-Preset: the open strings as the calibration measured them (none measured: the nominal tuning from a4Hz); per absolute string, index 0 = B-flat 1 .. 6 = E5
     tone::Print  stringTone[kMaxStrings][tone::kPositions];   ///< 2.4 Geigen-Preset: the spectral fingerprint per string in the 1st / 3rd position (calibration)
 
     // --- 2.4: adaptive piezo EQ, on the audio output only (dry and harmonizer voices); the detection keeps the raw signal

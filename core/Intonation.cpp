@@ -55,12 +55,15 @@ float Intonation::justOffsetCents (int note, const Key& key) noexcept
     return kJust[interval] - 100.0f * (float) interval;
 }
 
-Intonation::State Intonation::classify (float cents, State previous) noexcept
+Intonation::State Intonation::classify (float cents, State previous, float slack) noexcept
 {
     const float limit = kInTuneCents + (previous == State::InTune ? kStateHysteresisCents : 0.0f);
-    if (std::abs (cents) <= limit)
+    const float away = std::abs (cents), margin = std::max (0.0f, slack);
+    if (away + margin <= limit)
         return State::InTune;
-    return cents > 0.0f ? State::Sharp : State::Flat;
+    if (away - margin > limit)
+        return cents > 0.0f ? State::Sharp : State::Flat;
+    return State::None;   // could still go either way
 }
 
 const char* Intonation::pitchName (int note) noexcept
@@ -145,6 +148,7 @@ const Intonation::Reading& Intonation::update (const Input& in) noexcept
         {
             out.active = false;
             out.settled = false;
+            out.provisional = false;
             out.state = State::None;
             lastState = State::None;
         }
@@ -203,13 +207,14 @@ const Intonation::Reading& Intonation::update (const Input& in) noexcept
         return out;
     }
 
-    // the slow mean: the first average until it holds a whole period, then the second over it. The
-    // verdict waits for the second: before it a slow vibrato (4.5 to 6 Hz) still moves the mean by up to
-    // a third of its width.
+    // the slow mean: the first average until it holds a whole period, then the second over it. Settled
+    // with the first; until the second is full a slow vibrato (4.5 to 6 Hz) may still move the mean by up
+    // to a third of its width, so a verdict that this could change waits (Reading::slack()).
     const float a = boxA.push (pitch - ref);
     const float mean = ref + (boxA.full() ? boxB.push (a) : a);
     out.meanPitch = mean;
-    out.settled = boxB.full();
+    out.settled = boxA.full();
+    out.provisional = boxA.full() && ! boxB.full();
 
     // a glide: the target follows the mean once it is far enough (no restart: the needle goes on)
     if (std::abs (mean - (float) out.note) > kDriftSemis)
@@ -237,7 +242,7 @@ void Intonation::finish (const Input& in) noexcept
     out.inScale = in.key.valid() && ((in.key.mask >> pitchClass (out.note)) & 1u) != 0;
     out.temperedCents = (out.meanPitch - (float) out.note) * 100.0f;
     out.cents = out.centsFor (in.reference);
-    out.state = classify (out.cents, lastState);
+    out.state = classify (out.cents, lastState, out.slack());
     lastState = out.state;
     const float target = (float) out.note + (in.reference == Reference::Just ? out.justOffset * 0.01f : 0.0f);
     out.targetHz = noteHz (target, in.a4Hz > 0.0f ? in.a4Hz : 440.0f);
@@ -253,6 +258,7 @@ uint64_t Intonation::pack (const Reading& r) noexcept
     w |= (uint64_t) (r.settled ? 1 : 0) << 9;
     w |= (uint64_t) (r.inScale ? 1 : 0) << 10;
     w |= (uint64_t) (r.keyRoot >= 0 && r.keyRoot < 12 ? r.keyRoot + 1 : 0) << 11;
+    w |= (uint64_t) (r.provisional ? 1 : 0) << 15;
     w |= (uint64_t) (uint16_t) toCentiCents (r.temperedCents) << 16;
     w |= (uint64_t) (uint16_t) toCentiCents (r.justOffset) << 32;
     const float vib = std::round (r.vibrato * 100.0f);
@@ -271,6 +277,7 @@ Intonation::Reading Intonation::unpack (uint64_t w) noexcept
     r.settled = ((w >> 9) & 1u) != 0;
     r.inScale = ((w >> 10) & 1u) != 0;
     r.keyRoot = (int) ((w >> 11) & 0xF) - 1;
+    r.provisional = ((w >> 15) & 1u) != 0;
     r.temperedCents = (float) (int16_t) (uint16_t) ((w >> 16) & 0xFFFF) * 0.01f;
     r.justOffset = (float) (int16_t) (uint16_t) ((w >> 32) & 0xFFFF) * 0.01f;
     r.vibrato = (float) (uint16_t) ((w >> 48) & 0xFFFF) * 0.01f;

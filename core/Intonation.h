@@ -35,6 +35,7 @@ public:
 
     static constexpr float kInTuneCents = 5.0f;           ///< the spec's tolerance window, +-5 cents
     static constexpr float kStateHysteresisCents = 1.0f;  ///< in tune stays in tune up to 6 cents (no flicker at the edge)
+    static constexpr float kProvisionalShare = 0.4f;      ///< the first average alone leaves up to 0.3 of a 4.5 Hz vibrato's width
 
     /** The key a just target is counted in: its tonic and the pitch classes of its scale. */
     struct Key
@@ -70,6 +71,7 @@ public:
     {
         bool  active = false;      ///< a note is measured (voiced, or a short gap after it)
         bool  settled = false;     ///< the mean covers a whole vibrato period since the target changed
+        bool  provisional = false; ///< settled on the first average only: a slow vibrato may still move the mean (slack())
         int   note = -1;           ///< the target, MIDI note; -1 = none yet
         float meanPitch = 0.0f;    ///< the vibrato-free pitch, fractional MIDI note
         float temperedCents = 0.0f;///< meanPitch - note, in cents
@@ -85,6 +87,9 @@ public:
 
         /** The deviation against the other reference (the engine measures, the window chooses). */
         float centsFor (Reference r) const noexcept   { return temperedCents - (r == Reference::Just ? justOffset : 0.0f); }
+        /** How far a slow vibrato may still move the mean while provisional (cents): a verdict that this could
+            change is not given yet. */
+        float slack() const noexcept   { return provisional ? vibrato * kProvisionalShare : 0.0f; }
     };
 
     void prepare (double hopsPerSecond) noexcept;
@@ -93,8 +98,9 @@ public:
     const Reading& reading() const noexcept   { return out; }
 
     /** Flat / in tune / sharp for a deviation, with hysteresis: `previous` in tune stays in tune up to
-        kInTuneCents + kStateHysteresisCents. */
-    static State classify (float cents, State previous) noexcept;
+        kInTuneCents + kStateHysteresisCents. `slack`: the deviation may still be off by this much; a verdict
+        it could change is None (no verdict yet). */
+    static State classify (float cents, State previous, float slack = 0.0f) noexcept;
 
     /** The reading in one 64-bit word, for the meters between the audio thread and the window
         (note, active, settled, inScale, keyRoot; tempered cents, just offset and vibrato to 0.01 cent).

@@ -56,7 +56,7 @@ void intonation24Steady()
         t24Feed (meter, 0.0, 1.0, [&] (double) { return pitch; }, [&] (double t, const vm::Intonation::Reading& r)
         {
             wrongNote += r.note != 62 ? 1 : 0;
-            if (t >= 0.4)   // both averages full (1/6 + 1/4.8 s)
+            if (t >= 0.2)   // the first average full (1/6 s): without vibrato the verdict is there at once
             {
                 unsettled += r.settled ? 0 : 1;
                 wrongState += r.state != c.expected ? 1 : 0;
@@ -77,6 +77,11 @@ void intonation24Steady()
     check (vm::Intonation::classify (5.6f, S::None) == S::Sharp, "5.6 ct from nothing is sharp");
     check (vm::Intonation::classify (5.6f, S::InTune) == S::InTune, "5.6 ct stays in tune");
     check (vm::Intonation::classify (-6.5f, S::InTune) == S::Flat, "-6.5 ct leaves in tune");
+    // with slack (the first average alone, a vibrato still moving the mean): only verdicts it cannot change
+    check (vm::Intonation::classify (3.0f, S::None, 1.5f) == S::InTune, "3 ct, slack 1.5: in tune");
+    check (vm::Intonation::classify (3.0f, S::None, 4.0f) == S::None, "3 ct, slack 4: no verdict yet");
+    check (vm::Intonation::classify (-20.0f, S::None, 8.0f) == S::Flat, "-20 ct, slack 8: flat");
+    check (vm::Intonation::classify (9.0f, S::None, 5.0f) == S::None, "9 ct, slack 5: no verdict yet");
 }
 
 void intonation24Vibrato()
@@ -102,8 +107,9 @@ void intonation24Vibrato()
             last = r.note;
             if (t < 0.01)
                 serialAfterStart = r.serial;
-            // from the first settled hop on: a verdict is never shown that the vibrato still moves
-            if (r.settled && r.state != vm::Intonation::State::InTune)
+            // from the first settled hop on: never a wrong verdict while the vibrato still moves the mean
+            // (no verdict yet is fine), and in tune once both averages are full
+            if (r.settled && (r.state == vm::Intonation::State::Sharp || r.state == vm::Intonation::State::Flat || (t >= 0.4 && r.state != vm::Intonation::State::InTune)))
                 ++settledOff;
             if (t >= 0.5)
             {

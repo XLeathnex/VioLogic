@@ -295,6 +295,8 @@ private:
     juce::String showAutoScale (const AudioHost::Meters&);   // the value text; updates the open callout
     void toggleScaleLock();
     void showAudioPanel();
+    static AudioPanel* audioPanelIn (juce::Component* dialogContent);   // 2.4: directly or in its fit holder
+    float audioPanelFit() const;
     AudioPanel::Values audioPanelValues() const;
     void showCamera();
     CameraPanel& ensureCameraPanel();          // the one instance, with its callbacks (window or dock)

@@ -1415,13 +1415,18 @@ void MainComponent::pushSettings()
     // The harmonizer's window shows what a preset or a foot switch changed, too,
     // including the output line (switching it on may have just opened an output).
     if (audioDialog != nullptr)
-        if (auto* panel = dynamic_cast<AudioPanel*> (audioDialog->getContentComponent()))
+        if (auto* panel = audioPanelIn (audioDialog->getContentComponent()))
         {
             panel->setValues (audioPanelValues());
             bool problem = false;
             const auto info = audioOutputInfo (problem);
             panel->setOutputInfo (info, problem);
         }
+
+    // 2.4: leaving Auto-Scale releases Lock Scale (chosen again, it starts from the fixed key and follows
+    // the music); the same path as the MIDI control, so its status goes out as well
+    if (e.harmonySource != vm::HarmonySource::AutoScale && e.autoScaleLock)
+        toggleScaleLock();
 
     saveSettings();
 }
@@ -2060,6 +2065,46 @@ AudioPanel::Values MainComponent::audioPanelValues() const
     return values;
 }
 
+// 2.4: the harmonizer window grew to 772 px. On a short screen (1280 x 800 with the Dock at the
+// bottom) the dialog would be cut off at the bottom, where the piezo EQ sits, so there the panel is
+// shown scaled down to fit.
+namespace
+{
+    class FitHolder : public juce::Component
+    {
+    public:
+        FitHolder (juce::Component* inner, float scale)
+        {
+            content.reset (inner);
+            addAndMakeVisible (*content);
+            content->setTransform (juce::AffineTransform::scale (scale));
+            setSize (juce::roundToInt ((float) content->getWidth() * scale), juce::roundToInt ((float) content->getHeight() * scale));
+        }
+        juce::Component* inner() const noexcept   { return content.get(); }
+
+    private:
+        std::unique_ptr<juce::Component> content;
+    };
+}
+
+AudioPanel* MainComponent::audioPanelIn (juce::Component* content)
+{
+    if (auto* holder = dynamic_cast<FitHolder*> (content))
+        content = holder->inner();
+    return dynamic_cast<AudioPanel*> (content);
+}
+
+float MainComponent::audioPanelFit() const
+{
+    const auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds());
+    if (display == nullptr)
+        return 1.0f;
+    const float view = juce::Component::getApproximateScaleFactorForComponent (this);   // fullscreen scales the dialog too
+    const float need = (float) AudioPanel::kHeight * view;
+    const float room = (float) display->userArea.getHeight() - 52.0f;   // the title bar and the 12 px JUCE keeps free around it
+    return need > room && room > 300.0f ? room / need : 1.0f;
+}
+
 void MainComponent::showAudioPanel()
 {
     if (audioDialog != nullptr)
@@ -2120,7 +2165,11 @@ void MainComponent::showAudioPanel()
     };
 
     juce::DialogWindow::LaunchOptions launch;
-    launch.content.setOwned (panel);
+    const float fit = audioPanelFit();
+    if (fit < 1.0f)
+        launch.content.setOwned (new FitHolder (panel, fit));
+    else
+        launch.content.setOwned (panel);
     launch.dialogTitle = "Audio-Harmonizer";
     launch.dialogBackgroundColour = colour::window;
     launch.componentToCentreAround = this;   // over the main window, and scaled with it in fullscreen
@@ -2355,7 +2404,7 @@ void MainComponent::refreshAudioPanelOutput()
 {
     if (! options.openAudio || audioDialog == nullptr)
         return;
-    if (auto* panel = dynamic_cast<AudioPanel*> (audioDialog->getContentComponent()))
+    if (auto* panel = audioPanelIn (audioDialog->getContentComponent()))
         panel->setOutput (harmonizerOutput());
 }
 
@@ -3699,7 +3748,7 @@ AudioHost::Meters MainComponent::demoMeters()
         vm::Intonation::Reading tune;
         tune.note = sliding ? (int) std::lround (pitch) : step.note;
         tune.active = true;
-        tune.settled = ! sliding && t > 0.37;   // both averages full (Intonation::kMeanA + kMeanB)
+        tune.settled = ! sliding && t > 0.17;
         tune.temperedCents = sliding ? (float) (pitch - (double) tune.note) * 100.0f : offsets[index];
         tune.inScale = ((tuneKey.mask >> (tune.note % 12)) & 1u) != 0;
         tune.keyRoot = tuneKey.root;
@@ -3894,7 +3943,7 @@ void MainComponent::timerCallback()
     // The harmonizer's curves show where the played pitch is on them.
     // 2.2: at half the rate (15 per second), and only while that window can be seen
     if (audioDialog != nullptr && audioDialog->isShowing())
-        if (auto* panel = dynamic_cast<AudioPanel*> (audioDialog->getContentComponent()))
+        if (auto* panel = audioPanelIn (audioDialog->getContentComponent()))
         {
             // the pitch the curves are keyed on: what is heard, or while a note rings on
             // without a detected pitch (bow change, bridged gap) the note that sounds

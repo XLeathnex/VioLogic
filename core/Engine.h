@@ -320,6 +320,8 @@ private:
     CertainGate certain;
     bool  certainGating = false;             // the timeline's Silent::uncertain
     std::vector<float> fadeL, fadeR;
+    std::vector<float> fadeIn;               // 2.4: the outgoing processor's input through its own copy of the EQ
+    PiezoEq fadeEq;
     int  modeFadePos = 0, modeFadeLen = 0;   // modeFadePos < modeFadeLen: a crossfade runs
     bool fadeFromOctaves = false;            // the outgoing processor: OctaveShifter (else Harmonizer)
 
