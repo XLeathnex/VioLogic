@@ -5,9 +5,7 @@ Version 2.4 hat vier Schwerpunkte: eine stärkere **Leersaiten-Unterdrückung** 
 Summenfrequenz-Rechnung, ein **Einmessen der 1. und 3. Lage** mit einem lagenabhängigen
 **Piezo-EQ** auf dem Audio-Ausgang, **Auto-Scale** (die Tonart aus den gespielten Noten) und eine
 **Zielton- und Intonationsanzeige**. Dazu kommt diese Dokumentation. Stand dieses Kapitels ist der
-13.12.2026: Drei Teile sind integriert und hier nach dem Code beschrieben. Das Einmessen der 1. und
-3. Lage mit dem Piezo-EQ ist noch nicht integriert; sein Abschnitt beschreibt weiter die
-Spezifikation.
+13.12.2026: Alle vier Teile sind integriert und hier nach dem Code beschrieben.
 :::
 
 ## Überblick und neue Einstellungen
@@ -15,37 +13,46 @@ Spezifikation.
 | Teil | Stand | Code | Tests |
 |------------|------|------------------|----------|
 | Leersaiten-Unterdrückung mit Summenfrequenz (8.2) | integriert | `core/BleedGuard.*`, neu `core/Fft.h`; `core/DiagRing.h`, `core/DiagExport.h`; `app/TrackingPanel.*` | `tests/test_bleed24.h`, 6 Gruppen „bleed 2.4“ |
-| Einmessen 1./3. Lage, Piezo-EQ (8.3) | Spezifikation | nur die Felder in `core/Types.h` | – |
+| Einmessen 1./3. Lage, Piezo-EQ (8.3) | integriert | neu `core/StringTone.*`, `core/PiezoEq.*`, `core/CalibrationTone.cpp`; `core/Calibration*`, `Engine::renderVoices`; `app/AudioPanel.*` | `tests/test_24e.h`, 8 Gruppen „tone 2.4“, „piezo EQ 2.4“, „string data 2.4“ |
 | Auto-Scale (8.4) | integriert | neu `core/AutoScale.*`, `app/AutoScalePanel.*`; Regel R5e in `core/OutputStage.*` | `tests/test_24s.h`, 8 Gruppen „auto-scale 2.4“ |
 | Zielton- und Intonationsanzeige (8.5) | integriert | neu `core/Intonation.*`, `app/IntonationView.*` | `tests/test_24t.h`, 7 Gruppen „intonation 2.4“ |
 
-Alle drei integrierten Teile hängen sich in `Engine::analyseHop` ein (Kapitel 4) und tun nichts,
-solange sie ausgeschaltet sind. Mit ihnen laufen **224 Testgruppen** fehlerfrei (Linux,
-Release-Build, im Rahmen dieser Dokumentation geprüft). Die Werkseinstellungen sollen keine Note
-ändern: Auto-Scale und die Intonationsanzeige lassen die MIDI-Ausgabe aller 46 Einmess-Aufnahmen
-byte-gleich (bei ihrer Entwicklung je für sich gegen die 2.4-Basis gemessen), und die
-Leersaiten-Dämpfung ist ab Werk aus; ausgeschaltet läuft von ihr nichts.
+Leersaiten-Unterdrückung, Auto-Scale und Intonationsmessung hängen sich in `Engine::analyseHop`
+ein, der Saiten-Schätzer und der Piezo-EQ direkt dahinter in `Engine::process` (Kapitel 4). Was
+ausgeschaltet ist, rechnet nicht; Schätzer und EQ laufen nur mit dem Audio-Harmonizer. Mit allen
+vier Teilen laufen **232 Testgruppen** fehlerfrei (Linux, Release-Build, im Rahmen dieser
+Dokumentation geprüft). Die Werkseinstellungen ändern keine Note: Auf dem zusammengeführten Stand
+ist die MIDI-Ausgabe aller 46 Einmess-Aufnahmen mit den Werkseinstellungen byte-gleich mit 2.3.1.
+Leersaiten-Dämpfung und Audio-Harmonizer (und mit ihm der Piezo-EQ) sind ab Werk aus. Den Klang
+eines eingeschalteten Harmonizers ändert 2.4 dagegen: Der Piezo-EQ startet auch in alten Presets mit
+65 % und +2 dB (8.3).
 
 Die neuen Felder und wo sie gespeichert werden:
 
 | Feld | Bereich, Voreinstellung | Gespeichert | Bedeutung |
 |-------------|------------|--------------|--------------------|
-| `bleedStrength` | 0…1, 0,75 | Sound-Preset | „Stärke“: Tiefe des Kammfilters, Ersetzungsschwelle, Gegenprobe (8.2) |
-| `bleedWindowMs` | 100…2500 ms, 900 | Sound-Preset | „Abklingfenster“ nach dem Verlassen der leeren Saite |
-| `bleedRetrigger` | 0/1/2 (Niedrig/Mittel/Hoch), 1 | Sound-Preset | „Re-Trigger“: wie leise ein neuer Strich auf der leeren Saite sein darf |
-| `StringCal { openHz, decayMs }`, `stringCal[7]` | 0 = nicht gemessen | noch nirgends | gemessene Frequenz und Ausklingzeit (−40 dB) jeder leeren Saite; soll das Einmessen der 1. Lage füllen (8.3) |
+| `bleedStrength` | 0…1, 0,75 | Geigen-Preset | „Stärke“: Tiefe des Kammfilters, Ersetzungsschwelle, Gegenprobe (8.2) |
+| `bleedWindowMs` | 100…2500 ms, 900 | Geigen-Preset | „Abklingfenster“ nach dem Verlassen der leeren Saite |
+| `bleedRetrigger` | 0/1/2 (Niedrig/Mittel/Hoch), 1 | Geigen-Preset | „Re-Trigger“: wie leise ein neuer Strich auf der leeren Saite sein darf |
+| `StringCal { openHz, decayMs }`, `stringCal[7]` | 0 = nicht gemessen | Geigen-Preset (eigener Schlüssel) | gemessene Frequenz und Ausklingzeit (−40 dB) jeder leeren Saite; das Einmessen füllt sie (8.3) |
+| `tone::Print`, `stringTone[7][2]` | nicht gemessen | Geigen-Preset (eigener Schlüssel) | Klang-Fingerabdruck jeder Saite in der 1. und 3. Lage (8.3) |
 | `harmonySource` | neu Wert 2 = `AutoScale` | Sound-Preset | dritte „Harmonie-Quelle“; 2.3 liest den Wert 2 als 1 (Externe Chords) |
 | `autoScaleConfidence` | 0,3…0,95, 0,6 | Sound-Preset | „Confidence-Schwelle“ für einen Tonartwechsel |
 | `autoScaleNotes` | 8…16, 12 | Sound-Preset | „Analysefenster“ in Noten |
 | `autoScaleLock` | an/aus | nicht gespeichert | „Lock Scale“ (wie die Freezes) |
 | `intonationShow` | an | App-weit (`AppSettings`) | Intonationsanzeige ein-/ausgeblendet |
 | `intonationReference` | 0 = Temperiert, 1 = Rein (Tonart) | App-weit (`AppSettings`) | „Bezug“ der Anzeige |
-| `piezoTame`, `lowPresenceDb` | 0…1, 0,65 bzw. 0…+6 dB, +2 | noch nirgends | Piezo-EQ (8.3), noch ohne Wirkung |
+| `piezoTame`, `lowPresenceDb` | 0…1, 0,65 bzw. 0…+6 dB, +2 | Sound-Preset | „Piezo Harshness Tame“ und „Low-String Presence“ des Piezo-EQ (8.3) |
 
-Der Schalter „Leersaiten-Dämpfung“ (`bleedSuppression`) gehört seit 2.3 zum Geigen-Preset. Seine
-drei neuen Optionen stehen dagegen in der Feldtabelle von `core/SettingsText.cpp` ohne
-`inProfile` und damit im Sound-Preset; ein Preset-Wechsel kann sie also ändern, den Schalter nicht.
-Alte Dateien ohne die neuen Schlüssel laden die Voreinstellungen, die sich wie 2.3 verhalten.
+Der Schalter „Leersaiten-Dämpfung“ (`bleedSuppression`) gehört seit 2.3 zum Geigen-Preset, seine
+drei neuen Optionen ebenso (`inProfile` in der Feldtabelle von `core/SettingsText.cpp`). Damit hat
+ein Geigen-Preset 19 Werte (`kProfileFieldCount`), davon 17 Tabellenfelder; ein Sound-Preset ändert
+keinen davon. Die Saitendaten des Einmessens (`stringCal`, `stringTone`) gehören ebenfalls zum
+Geigen-Preset, stehen aber außerhalb der Feldtabelle unter eigenen Schlüsseln. Alte Dateien ohne
+die neuen Schlüssel laden die Voreinstellungen, die sich wie 2.3 verhalten. Hat zuletzt eine
+Version vor 2.4 die Einstellungsdatei geschrieben, vergleicht `ProfileStore` beim Start die drei
+Optionen nicht mit den einfachen Schlüsseln – die alte Version kannte sie nicht und kann sie nicht
+geändert haben (wie 2.3 den Schalter nach einer Version vor 2.3).
 
 ## Leersaiten-Unterdrückung mit Summenfrequenz {#v24-leersaiten}
 
@@ -172,13 +179,21 @@ Spalten (Kapitel 5.13): `open_string_decay_active`, `detected_fopen_hz`, `detect
 
 ### Messungen und Grenzen
 
-- **Einmess-Aufnahmen** mit den Einstellungen aus der Diagnose und eingeschalteter
-  Leersaiten-Dämpfung: **Fehltöne 41 (2.3.1) → 39 (2.4)**.
+- **Einmess-Aufnahmen** mit den Einstellungen des Geigers (Leersaiten-Dämpfung an, externe
+  Chords), auf dem zusammengeführten Stand gemessen: Die Fehltöne der Leersaiten-Aufnahmen bleiben
+  bei **41** wie in 2.3.1. 41 der 46 Aufnahmen geben byte-gleiches MIDI, die übrigen 5 weichen nur
+  wenig ab (etwa ein Pitch-Bend-Wert um 0,1 Cent; in `s6-b` kommt ein Notenwechsel 75 ms später,
+  B1 statt C2 wie schon in 2.3.1). Mit den Werkseinstellungen sind alle 46 byte-gleich mit 2.3.1.
+  **Mit nicht eingemessenen Saiten klingt die Leersaiten-Unterdrückung von 2.4 also wie die von
+  2.3.** Neu sind die Optionen, die ±15 Cent mit eingemessenen Saiten und das Protokoll; die
+  Summenfrequenz übernimmt praktisch nie.
 - **Diagnose-Mitschnitt** des Geigers: Die Töne unter B2 bleiben bei **10** (2.3.1 hatte sie von
   18 auf 10 gesenkt).
-- **±15 Cent nur mit Messung:** Nicht eingemessene Saiten behalten die 0,35 Halbtöne von 2.3. Bis
-  das Einmessen der 1. Lage (8.3) integriert ist, füllt kein Programmteil `stringCal`; es gelten
-  also überall die Nennstimmung und ein unskaliertes Abklingfenster.
+- **±15 Cent und skalierte Fenster erst nach dem Einmessen von 2.4:** `stringCal` füllt das
+  Einmessen (Tonhöhe und Ausklingzeit jeder leeren Saite, Kapitel 8.3). Bis dahin – auch mit einem
+  Geigen-Preset von 2.3 oder einer früheren Einmessung – gelten alle Saiten als nicht eingemessen:
+  Nennstimmung mit ±0,35 Halbtönen wie in 2.3 und ein unskaliertes Abklingfenster. Eine Saite ohne
+  brauchbare Messung bleibt auch nach dem Einmessen bei diesem Verfahren.
 - **Das Abklingfenster zählt ab dem Verlassen der leeren Saite**, nicht ab dem Ende des Strichs.
 - **Die Summenfrequenz ersetzt auf echten Daten praktisch nie** (siehe oben). Sie ist eine
   Gegenprobe und ein Protokollwert, kein eigener Erkennungsweg.
@@ -194,49 +209,246 @@ dazugekommen. Die Frage, welcher Weg bei Widerspruch gewinnt, ist damit entschie
 
 ## Einmessen der 1. und 3. Lage und Piezo-EQ {#v24-einmessen}
 
-::: spez
-**Stand: Spezifikation, wird nach der Integration ergänzt.** Dieser Teil von 2.4 ist noch nicht
-integriert. Im Repository stehen bisher nur seine Felder (`stringCal`, `piezoTame`,
-`lowPresenceDb` in `core/Types.h`); der Abschnitt beschreibt die technische Spezifikation.
-Dateinamen, Konstanten und Messwerte folgen nach der Integration.
+**Problem:** Der Piezo am Steg macht die hohen Saiten schrill (Resonanzen etwa zwischen 2,8 und
+4,5 kHz). Ein fester Höhen-Cut hilft dort, macht aber die tiefen Saiten (G, C, F, B♭) dumpf. Dazu
+kommt: Derselbe Ton klingt in der 3. Lage auf der tieferen, dickeren Saite wärmer als in der 1. Lage
+auf der nächsthöheren. Ein EQ, der nur der Tonhöhe folgt, kann beides nicht unterscheiden.
+
+**Umsetzung in drei Teilen:**
+
+| Teil | Code | Aufgabe |
+|----------|--------------------|----------------------|
+| Einmessen | neuer Schritt `Step::thirdPosition`; Auswertung `analyseTone` in neu `core/CalibrationTone.cpp` | pro Saite Tonhöhe und Ausklingzeit der leeren Saite, Klang-Fingerabdruck der 1. und der 3. Lage |
+| Schätzer | neu `core/StringTone.h/.cpp`: `vm::tone`, `StringToneEstimator` | Saite, Lage und String-Brightness-Index des klingenden Tons |
+| Piezo-EQ | neu `core/PiezoEq.h/.cpp`: `PiezoEq`; `Engine::renderVoices` | drei Filter auf dem Audio-Ausgang, gesteuert vom Index |
+
+Die Messwerte stehen im Geigen-Preset, die beiden Regler im Sound-Preset; bedient wird im Fenster
+„Audio-Harmonizer“. Tests: `tests/test_24e.h`, 8 Gruppen („tone 2.4“, „piezo EQ 2.4“,
+„string data 2.4“).
+
+### Der neue Einmess-Schritt „3. Lage auf jeder Saite“
+
+- **Was gespielt wird:** auf jeder Saite außer E, von der tiefsten an, ein Lauf in der 3. Lage
+  einmal hinauf und hinunter, von der Quarte bis zur Oktave über der leeren Saite (o + 5 … o + 12,
+  o = Note der leeren Saite), ein Bogenstrich pro Ton, mittlere Lautstärke. Der Live-Zähler wartet
+  auf 8 Töne zwischen o + 3,5 und o + 13,5; das Hörbeispiel spielt o + 5, 7, 9, 10 und 12. Für die
+  E-Saite dienen die Aufnahmen von Schritt 7 (A5 bis E6) als 3. Lage. Ein 7-Saiter braucht damit
+  sechs Aufnahmen mehr, etwa eine Minute.
+- **Nummer und Reihenfolge:** Im Code ist der Schritt `Step::thirdPosition` mit dem Wert 9, am Ende
+  der Aufzählung hinter den Doppelgriffen (`doubleStop` = 8, seit 2.2); `kStepMax = 9`. Auf der Seite
+  zählt dagegen die Spielreihenfolge (`calib::stepOrder`, `stepCount`; der Ablauf der Aufnahmen
+  rechnet in Stufen, `stageOf` und `stepAt`): Nach Schritt 7 zeigt der Assistent „Schritt 8 von 8“,
+  im Profimodus folgen als Schritt 9 die Doppelgriffe. Die Einleitung nennt „8 Schritte · etwa
+  11 Minuten“ bzw. „9 Schritte · etwa 12 Minuten“.
+- **Schritt 1 geändert:** Die leere Saite etwa 4 Sekunden halten, dann den Bogen abheben und frei
+  ausklingen lassen. Ist die Aufnahme vollständig, nimmt die Sitzung weiter auf, bis die Geige
+  0,4 s still ist – bei Schritt 1 jetzt höchstens 4,5 s lang (`kRingOutLongSec`), sonst wie bisher
+  höchstens 2,5 s. So ist die Ausklingzeit messbar.
+- **Nicht für die Erkennungswerte:** Wie die Doppelgriffe gehen die neuen Aufnahmen weder in die
+  Metriken noch in die Referenz oder die Klangwerte ein; sie dienen nur dem Fingerabdruck.
+
+### Auswertung: Tonhöhe, Ausklingzeit, Klang-Fingerabdruck
+
+`analyseTone` läuft am Ende von `Analyzer::run`, nach den Erkennungs- und Klangwerten, parallel pro
+Saite (`parallelFor`) und abbrechbar. Sie benutzt die Messzeilen des ersten Durchlaufs; die
+Aufnahmen der 3. Lage, die dieser auslässt, misst sie selbst. Pro Saite:
+
+1. **Tonhöhe der leeren Saite** (`openHz`): Median der Tonhöhe aller klaren, lauten Frames von
+   Schritt 1 (Klarheit ≥ 0,8, mindestens 20 dB über dem Grundrauschen, höchstens einen halben
+   Halbton neben der leeren Saite, mindestens 50 Frames), sonst von Schritt 2.
+2. **Ausklingzeit T40** (`decayMs`, `decayT40Ms`): pro Strich von Schritt 1 (nur ohne Ergebnis dort
+   von Schritt 2). Der Pegel des Strichs ist das obere Quartil seiner ersten 300 ms. Der Bogen
+   verlässt die Saite dort, wo der auf etwa 10 ms geglättete Pegel zum letzten Mal höchstens 3 dB
+   darunter liegt. Durch den freien Abfall – von 6 dB unter dem Strich bis 43 dB darunter, bis zum
+   Rauschboden oder bis zu einem neuen Anstieg um 6 dB; mindestens 10 dB und 80 ms – wird eine
+   Ausgleichsgerade gelegt: T40 = 40 dB ÷ Steigung. Endet die Aufnahme vorher (der Abfall erreicht
+   keine 42,5 dB), ist der Wert hochgerechnet (`decayExtrapolated`). Ergebnis ist der Median über
+   die Striche, begrenzt auf 50 ms … 30 s.
+3. **Klang-Fingerabdruck** (`tone::Print`): die 1. Lage aus Schritt 5 (détaché; sonst 4, 6 oder 1)
+   für die Töne o … o + 7, die 3. Lage aus dem neuen Schritt (E-Saite: Schritt 7) für
+   o + 4 … o + 13. Gemessen wird nur auf ruhigen Frames: Klarheit ≥ 0,85, die Tonhöhe seit 30 ms
+   innerhalb eines Viertel-Halbtons gleich und höchstens 0,4 Halbtöne neben einer Note, ein Fenster
+   alle 20 ms. Unter 10 Fenstern gilt die Lage als nicht gemessen.
+
+Ein Fingerabdruck besteht aus (`core/StringTone.h`):
+
+| Wert | Bedeutung |
+|----------|---------------------------|
+| `f0Hz` | Median der gemessenen Tonhöhen; 0 = nicht gemessen |
+| `centroidHz` | spektraler Schwerpunkt der Teiltöne 1…8 (leistungsgewichtetes Mittel der Frequenz) |
+| `hfRatioDb` | „High-Frequency Ratio“: Energie über 2,5 kHz hinter einem Butterworth-Hochpass 4. Ordnung, relativ zum Grundton |
+| `harmonicDb[7]` | Pegel der Teiltöne 2 f0 … 8 f0 relativ zum Grundton (mindestens −80 dB) |
+
+Gemessen wird mit `tone::measureWindow`: ein Hann-Fenster von etwa vier Perioden (23…90 ms),
+Goertzel bei den Teiltönen 1…8, keine Allokation. Der Schätzer beim Spielen benutzt dieselbe
+Funktion; Fingerabdruck und Live-Klang sind deshalb direkt vergleichbar.
+
+**Ergebnis und Bericht:** Was gemessen wurde, ersetzt den Wert des Profils, das Übrige bleibt
+(`detectionAfter.stringCal`, `detectionAfter.stringTone`; Kapitel 5.9). Der neue Befund
+`string-data` (Bereich Klang, Urteil „ok“) nennt Tonhöhe und Ausklingzeit jeder Saite und wie viele
+Saiten einen Fingerabdruck der 1. und der 3. Lage haben. Im Profimodus-Bericht bekommt jeder Eintrag
+unter `measurements.strings` die Schlüssel `openHz`, `decayMs` (`null` = nicht gemessen),
+`decayExtrapolated`, `tone1st` und `tone3rd` (je `f0Hz`, `centroidHz`, `hfRatioDb`, `harmonicsDb`
+oder `null`).
+
+### Saite und Lage beim Spielen: `StringToneEstimator`
+
+- **Eingang:** das Rohsignal, jedes Sample, vor Verstärkung und Filtern (`push`, ein Ring von gut
+  100 ms). Pro Hop ruft die Engine `hop` mit Note, Tonhöhe und Anschlagzähler des Trackers
+  (`tracker.note()`, `trackedPitch()`, `attacks()`) – **nur, solange der Audio-Harmonizer läuft**.
+  Ohne ihn melden die Messwerte keine Saite.
+- **Kandidaten** bei jedem Notenbeginn (neue Note oder neuer Anschlag): die höchste Saite, die den
+  Ton erreicht (1. Lage), und die Saite darunter, wenn der Ton höchstens eine Oktave über deren
+  leerer Saite liegt (ihre 3. Lage bis zum 4. Finger). Die Saitenzahl folgt aus dem tiefsten Ton des
+  Geigen-Presets.
+- **Analyse:** alle 20 ms (`kAnalysisSec`), solange ein Ton klingt, aber nicht in seinen ersten
+  30 ms (`kSettleSec`, der Anschlag): ein Fenster mit `measureWindow` auf der Tonhöhe des Trackers.
+- **Entscheidung (A/B-Matrix):** Für die höhere Saite sprechen ein fester Vorschuss von 0,3
+  (`kBiasHigh`: ohne andere Hinweise die 1. Lage), der Kontext und – wenn beide Fingerabdrücke
+  gemessen sind – das Mittel der Klangvergleiche, je 2 × (Abstand zum Abdruck der 3. Lage der
+  tieferen Saite − Abstand zum Abdruck der 1. Lage der höheren), begrenzt auf ±3. Der Abstand
+  (`tone::distance`) ist die mittlere quadrierte Abweichung in Einheiten der erwarteten Streuung:
+  Teiltöne 6 dB, Hochton-Anteil 5 dB (Gewicht 1,5), Schwerpunkt 0,6 Teiltöne. Aus der Summe wird
+  eine Wahrscheinlichkeit; zur tieferen Saite wechselt die Schätzung erst unter 35 %, zurück erst
+  über 65 %.
+- **Kontext:** die letzten 5 Noten (`kContext`), die jüngste mit Gewicht 1, jede ältere × 0,8. Ein
+  tiefer Ton auf der tieferen Saite (unter deren Quarte) und ein Ton, den nur die höhere Saite
+  erreicht, sprechen für die höhere Saite; ein Ton im gemeinsamen Bereich zählt für die Saite, auf
+  der er geschätzt wurde.
+- **Ohne Fingerabdrücke** (etwa nach einer Einmessung vor 2.4) entscheiden nur Tonbereich und
+  Kontext; die Anzeige sagt dann „nach Tonhöhe“ statt „Klangvergleich“.
+- **Lage:** auf der tieferen Saite die 3.; auf der höheren bis zur Quinte die 1., bis zur Oktave
+  die 3., darüber eine hohe Lage (Wert 5, angezeigt als „hohe Lage“).
+- **String-Brightness-Index** (0…1): der Grundwert der Saite, `stringBase` = (o − 52) ÷ 24 begrenzt
+  auf 0…1 – E 1,0, A 0,71, D 0,42, G 0,13, C, F und B♭ 0 –, plus bis zu ±0,15 aus der Abweichung
+  des Hochton-Anteils vom Fingerabdruck dieser Saite und Lage (0,15 · tanh(Abweichung ÷ 6 dB); ein
+  scharfer Strich ist heller, ein weicher dunkler). Geglättet über etwa 80 ms (`kSmoothSec`).
+- **Echtzeit:** Puffer in `prepare`, keine Allokation. Der Kostentest misst 0,14 % der Echtzeit.
+
+### Der Piezo-EQ: `PiezoEq`
+
+Drei Filter 2. Ordnung (RBJ) hintereinander. Ihre Ziele berechnet `PiezoEq::target` aus dem Index,
+`piezoTame` („Piezo Harshness Tame“, 0…1) und `lowPresenceDb` („Low-String Presence“, 0…+6 dB):
+
+| Filter | Frequenz | Verstärkung | Wann |
+|----------|------------|--------------|------------|
+| Piezo-Harshness-Cut (Glocke, Q 2) | 2,8 kHz bei Index 0 bis 4,2 kHz bei Index 1 | 0 … −9 dB × Index × `piezoTame` | je heller, desto mehr |
+| „Air“ (High-Shelf) | 6,5 kHz | 0 … −6 dB × `piezoTame` | ab Index 0,6, voll bei 1,0 |
+| Low-String Presence (Peak, Q 1) | 1,8 kHz bei Index 0 bis 2,8 kHz bei Index 0,5 | 0 … +`lowPresenceDb`, fällt mit dem Index | nur unter Index 0,5 |
+
+Mit den Werkswerten (65 %, +2 dB) und dem Grundwert der Saite ergibt das (ohne die Abweichung des
+Strichs):
+
+| Saite (Index) | Glocke | High-Shelf | Präsenz |
+|----------|--------------|----------|--------------|
+| E (1,0) | 4,2 kHz, −5,9 dB | −3,9 dB | – |
+| A (0,71) | 3,8 kHz, −4,1 dB | −1,1 dB | – |
+| D (0,42) | 3,4 kHz, −2,4 dB | – | 2,6 kHz, +0,3 dB |
+| G (0,13) | 3,0 kHz, −0,7 dB | – | 2,05 kHz, +1,5 dB |
+| C, F, B♭ (0) | – | – | 1,8 kHz, +2,0 dB |
+
+- **Gleiten:** Die Band-Parameter folgen ihrem Ziel mit einem Tiefpass 1. Ordnung (20 ms,
+  `kGlideSec`) in Unterblöcken von 32 Samples (`kSubBlock`); die Koeffizienten werden nur neu
+  berechnet, solange sich etwas bewegt. Der Test springt den Index alle 50 ms um und findet keinen
+  Knacks (der größte Sprung von Sample zu Sample bleibt unter dem Doppelten des Eingangs).
+- **Aus ist eine Kopie:** Stehen alle drei Bänder bei 0 dB, kopiert `process` nur und löscht die
+  Filterzustände. Mit `piezoTame` = 0 und `lowPresenceDb` = 0 ist der Audio-Ausgang bitgleich mit
+  dem Stand ohne EQ.
+- Keine Latenz, keine Allokation nach `prepare`. Beim Ein- und Ausschalten des Harmonizers wird der
+  EQ zurückgesetzt.
+
+### Wo der EQ im Signalweg liegt
+
+`Engine::renderVoices` (neu) schickt den Eingang in Stücken von 512 Samples durch den EQ in einen
+eigenen Puffer (`eqBuffer`) und gibt diese Kopie an `Harmonizer::process` bzw. – im
+Double-String-Modus – an `OctaveShifter::process` (Kapitel 4). Der EQ sitzt also **vor** dem
+Harmonizer, auf dessen Kopie des Eingangs:
+
+- Die trockene Geige und alle Stimmen bekommen ihn, mit nur einem Mono-EQ.
+- Erkennung und Schätzer lesen weiter das unveränderte Rohsignal; der EQ kann keine Note ändern.
+- Der Limiter des Harmonizers bleibt die letzte Stufe.
+- Die Überblendung von 20 ms beim Wechsel zwischen Harmonizer und OctaveShifter mischt weiter den
+  rohen Eingang (`crossfadeModes`).
+- Das Einmessen misst den Harmonizer mit neutralem EQ (`neutralised()` setzt `piezoTame` und
+  `lowPresenceDb` auf 0), denn der EQ folgt der Note.
+
+::: warum
+**Warum vor dem Harmonizer und nicht hinter ihm?** Die Begründung aus der Integration nennt vier Punkte:
+Geige und Stimmen bekommen den EQ in einem Durchgang; TD-PSOLA verschiebt die Tonhöhe, ohne die
+spektrale Hüllkurve mitzunehmen (Kapitel 5.6), eine Absenkung bei 3,5 kHz bleibt also auch in den
+Stimmen bei 3,5 kHz; der Limiter bleibt die letzte Stufe; und die Analyse behält ihr eigenes Signal,
+wie seit 1.5 der Harmonizer selbst. Ein EQ vor der Erkennung hätte dagegen die Klarheitswerte und
+damit alle eingemessenen Schwellen verschoben.
 :::
 
-**Ziel:** Piezos erzeugen auf den hohen Saiten schrille Resonanzen (2,8–4,5 kHz), während ein
-statischer Höhen-Cut die tiefen Saiten (G, C, F, B♭) dumpf macht. Durch Einmessen der 1. und 3. Lage
-auf allen Saiten soll VioLogic Saite und Lage am Klang erkennen und einen dynamischen EQ steuern.
+### Speichern, Bedienung, Anzeige
 
-**Erweitertes Einmessen:** Pro Saite (4- bis 7-Saiter) 1. Lage (mit leerer Saite) und 3. Lage.
-Gespeichert pro Referenzpunkt:
+- **Geigen-Preset:** `Settings::stringCal[7]` (`openHz`, `decayMs`) und neu
+  `Settings::stringTone[7][2]` (Fingerabdruck pro Saite, 1. und 3. Lage). `ProfileValues` trägt
+  beide (`of`, `applyTo`); sie sind keine Zeilen der Feldtabelle und keine der 19 `kProfileFields`.
+  `clamped()` verwirft Unplausibles (Frequenz außerhalb 20…2000 Hz, Ausklingzeit außerhalb
+  10…60 000 ms, nicht endliche Fingerabdrücke); `sameStringData` vergleicht auf 10⁻³ genau. Im
+  Profil-JSON (`app/SettingsFields.cpp`) und in der Einstellungsdatei stehen sie unter `stringCal`
+  („Hz:ms“ für alle sieben Saiten) und `stringTone` (pro gemessenem Abdruck
+  „Saite/Lage:f0,Schwerpunkt,HF,h2,…,h8“). Ein Sound-Preset ändert sie nicht (`keepOnPresetLoad`).
+  Ein Geigen-Preset von 2.3 hat keinen der beiden Schlüssel; seine Saiten gelten als nicht
+  gemessen, bis neu eingemessen wird.
+- **Sound-Preset:** `piezoTame` (Werk 0,65) und `lowPresenceDb` (Werk +2 dB) sind Zeilen der
+  Feldtabelle; alte Presets laden die Werkswerte.
+- **Fenster „Audio-Harmonizer“** (`app/AudioPanel.*`, 772 statt 700 Pixel hoch): ein neues Band
+  unten mit den Reglern „Piezo Harshness Tame“ (0–100 %) und „Low-String Presence“ (0 bis +6 dB in
+  Schritten von 0,5 dB; Doppelklick stellt jeweils den Werkswert her) und der Zeile „Saite / Lage
+  (geschätzt)“, etwa „D-Saite / 3. Lage“ mit dem Zusatz „Klangvergleich“ oder „nach Tonhöhe“; „–“,
+  wenn nichts klingt oder der Harmonizer aus ist.
+- **Messwerte:** `Engine::Meter` bekommt `toneOpen`, `tonePosition`, `toneIndex` und `toneSpectral`;
+  sie wandern über `AudioHost::Meters` und `LiveFrame` zu `AudioPanel::setStringEstimate`.
+- **MIDI:** „Piezo Harshness Tame (Audio)“ und „Low-String Presence (Audio)“ (Kapitel 6).
 
-- exakte Grundfrequenz f0 und reale Ausklingzeit der leeren Saiten (die Datenbasis für die
-  Leersaiten-Unterdrückung: `stringCal[]`),
-- spektraler Fingerabdruck: Spectral Centroid, High-Frequency Ratio (Energie über 2,5 kHz relativ
-  zum Grundton), Obertonverhältnis 2·f0 bis 8·f0.
+### Messungen und Grenzen
 
-**A/B-Referenzmatrix:** Dieselbe Tonhöhe kommt in der 3. Lage auf einer tieferen, dickeren Saite
-(wärmer, steilerer Obertonabfall) und in der 1. Lage auf der nächsthöheren Saite (heller) vor.
-VioLogic vergleicht Live-Spektrum und Tonhöhenkontext der letzten 3–5 Noten mit beiden Profilen und
-berechnet einen geglätteten **String-Brightness-Index** von 0 (tiefe Saite, warme Lage) bis 1 (hohe
-E-Saite, scharfer Strich).
+- **Tests** (8 Gruppen): Eine synthetische 4-saitige Sitzung mit verstimmten Saiten, Abfällen von
+  10…30 dB/s und dunklerer 3. Lage ergibt die Tonhöhen auf 2 Cent und die Ausklingzeiten auf 15 %
+  genau, das Merkmal „hochgerechnet“ und beide Fingerabdrücke. Ein heller C5 wird der A-Saite in
+  der 1. Lage zugeordnet, ein warmer der D-Saite in der 3. Lage; ein Lauf in der 3. Lage hält einen
+  neutralen C5 auf der D-Saite. Die Engine sendet mit und ohne EQ dasselbe MIDI.
+- **Einmess-Aufnahmen:** Die MIDI-Ausgabe aller 46 Aufnahmen (mit den Einstellungen vor und nach dem
+  Einmessen) und des Diagnose-Mitschnitts bleibt gleich (gegen den Stand vor diesem Teil gemessen). Die Sitzung vom 30.11.2026 kennt den neuen
+  Schritt nicht; ausgewertet ergibt sie:
 
-**Audio-EQ (nur Ausgang):**
+  | Saite | B♭1 | F2 | C3 | G3 | D4 | A4 | E5 |
+  |------|------|------|------|------|------|------|------|
+  | Tonhöhe | 58,3 Hz | 87,1 Hz | 130,9 Hz | 195,4 Hz | 294,6 Hz | 440,2 Hz | 658,1 Hz |
+  | Ausklingzeit T40 | 3,7 s | 3,7 s | 3,8 s | 1,5 s | 3,6 s | 2,0 s | 1,9 s |
 
-| Filter | Bereich | Steuerung |
-|---|---|---|
-| Piezo-Harshness-Cut (Glocke) | 2,8–4,2 kHz, Q ≈ 2, 0 bis −9 dB | proportional zum Brightness-Index × `piezoTame` |
-| High-Shelf („Air“) | ab 6,5 kHz, 0 bis −6 dB | nur bei hohen, obertonreichen Tönen |
-| Low-String Presence (Peak) | 1,8–2,8 kHz, 0 bis +6 dB | invers zum Brightness-Index, `lowPresenceDb` |
+  Alle Ausklingzeiten sind hochgerechnet: Die alte Sitzung nahm nach Schritt 1 höchstens 2,5 s
+  weiter auf, und der Schritt verlangte noch kein freies Ausklingen. Fingerabdrücke der 1. Lage gibt
+  es für alle 7 Saiten, der 3. Lage nur für E (aus Schritt 7). Weil E nie die tiefere von zwei
+  Kandidaten ist, fehlt mit dieser Sitzung für jede A/B-Entscheidung ein Abdruck: Der Schätzer
+  entscheidet „nach Tonhöhe“, die Abweichung des Strichs misst er an den Abdrücken der 1. Lage.
+  Sonst gibt `violinmidi_calibrate` dasselbe aus wie vorher.
+- **Klang:** Gegenüber ausgeschaltetem EQ ändert sich die Energie der Bänder (ganze Aufnahme, mono,
+  in dB):
 
-Dazu eine Live-Anzeige der geschätzten Saite und Lage (etwa „D-Saite / 3. Lage“).
+  | Aufnahme | Einstellung | 100–1000 Hz | 1,8–2,8 kHz | 2,8–4,2 kHz | 4,2–6,5 kHz | 6,5–12 kHz |
+  |----------|----------|------|------|------|------|------|
+  | E-Saite détaché | 65 %, +2 dB | −0,07 | −1,24 | −4,30 | −5,87 | −3,47 |
+  | E-Saite détaché | 100 %, +6 dB | −0,13 | −1,84 | −6,42 | −9,01 | −5,38 |
+  | Lauf D-Saite | 65 %, +2 dB | 0,00 | −0,13 | −1,12 | −1,36 | −0,25 |
+  | Lauf D-Saite | 100 %, +6 dB | +0,02 | +0,28 | −1,20 | −1,70 | −0,21 |
 
-::: inferenz
-Die strikte Trennung „EQ nur auf dem Ausgang“ folgt dem Muster, das der Code seit 1.5 für den
-Harmonizer pflegt: Die Analyse bekommt ihr eigenes, unverändertes Signal (der Harmonizer liest sogar
-das Signal *vor* der Verstärkung, Kapitel 4). Ein EQ vor der Erkennung würde die Klarheitswerte und
-damit alle eingemessenen Schwellen verschieben. Der EQ wird also hinter `Harmonizer::process` bzw. im
-trockenen Pfad liegen; die Filterkoeffizienten müssen ohne Allokation und mit geglätteten Parametern
-(gegen Zipper-Geräusche) im Audio-Thread nachgeführt werden, wie die High-Cut-Kurve (25 ms).
-:::
+  Auf der E-Saite liegt die Glocke nahe 4,2 kHz, darum verliert das Band 4,2–6,5 kHz am meisten. Auf
+  der D-Saite ist der Schnitt mäßig und die Präsenz fast null: Ihr Index 0,42 liegt nahe der Grenze
+  0,5; die Präsenz ist für G, C, F und B♭ gedacht. Die Latenz der Stimmen bleibt bei 5 Samples.
+- **Kosten:** 0,111 s ohne und 0,115 s mit EQ und Schätzer für 14 s Audio, also +0,03 % der
+  Echtzeit.
+- **Ab Werk aktiv:** Anders als die übrigen neuen Funktionen hat der Piezo-EQ Werkswerte ungleich
+  null (65 %, +2 dB), und Presets ohne die neuen Schlüssel laden sie. Wer den Audio-Harmonizer
+  benutzt, hört nach dem Update also einen anderen Klang; den von 2.3 ergeben 0 % und 0 dB
+  (bitgleich). Das weicht von der Regel ab, dass neue Funktionen mit dem alten Verhalten starten
+  (Kapitel 7).
+- **Grenzen:** Schätzer und EQ laufen nur mit dem Audio-Harmonizer; die MIDI-Ausgabe berühren sie
+  nie. Ohne Fingerabdruck der 3. Lage bleibt die Lage eine Schätzung aus Tonbereich und Kontext.
+  Ob die Absenkung auf der eigenen Geige richtig klingt, kann nur der Geiger beurteilen.
 
 ## Auto-Scale {#v24-autoscale}
 
@@ -444,18 +656,20 @@ kostet dieselbe Rechnung ein paar Dutzend Operationen pro Hop.
 - **Rein** ist 5-Limit über der Tonika: die kleine Septime 9/5, der Tritonus 45/32. Mit externen
   Chords ist die Tonika der Grundton der Akkord-Skala; die Ziele sind also auf den klingenden Akkord
   gestimmt.
-- Die Anzeige ist **ab Werk eingeschaltet** – anders als die neuen Klang-Funktionen, denn sie ändert
-  nichts am Klang.
+- Die Anzeige ist **ab Werk eingeschaltet**; sie ändert nichts am Klang.
 
 ## Was noch aussteht
 
-- **Einmessen der 1. und 3. Lage und Piezo-EQ** (8.3): Integration; danach füllt das Einmessen
-  `stringCal`, und die Leersaiten-Unterdrückung arbeitet mit ±15 Cent und skalierten Fenstern.
-  Dann sind Kapitel 5.9 (Einmess-Schritte, Profimodus-Bericht), Kapitel 4 (wo der EQ im Signalweg
-  liegt), Kapitel 6 und Anhang B zu ergänzen.
-- **Am Instrument zu prüfen** (der Code ist nur synthetisch und mit Aufnahmen geprüft): ob die
-  Auto-Scale-Wechsel zur Musik passen und wie schnell sie einer Modulation folgen; ob die Nadel bei
-  weitem Vibrato ruhig bleibt und auf der Bühne lesbar ist; wie sich Stärke, Abklingfenster und
-  Re-Trigger auf der eigenen Geige anfühlen.
-- **CHANGELOG-Abschnitt 2.4.0** und die Messwerte der Einmess-Aufnahmen für alle vier Teile.
+- **Am Instrument zu prüfen** (der Code ist nur synthetisch und mit Aufnahmen geprüft): ein neues
+  Einmessen mit Schritt 8 und frei ausklingenden Saiten in Schritt 1 – danach erst arbeitet die
+  Leersaiten-Unterdrückung mit ±15 Cent und skalierten Fenstern, und der Schätzer vergleicht den
+  Klang; ob die Anzeige „Saite / Lage“ beim selben Ton in der 1. und 3. Lage wechselt; wie der
+  Piezo-EQ auf der eigenen Geige klingt (E-Saite mit 0, 65 und 100 %, Präsenz auf den tiefen
+  Saiten) und ob er bei schnellen Saitenwechseln ruhig bleibt; ob die Auto-Scale-Wechsel zur Musik
+  passen und wie schnell sie einer Modulation folgen; ob die Nadel bei weitem Vibrato ruhig bleibt
+  und auf der Bühne lesbar ist; wie sich Stärke, Abklingfenster und Re-Trigger anfühlen.
+- **In der App zu prüfen:** das Fenster „Audio-Harmonizer“ ist jetzt 772 Pixel hoch und muss auf
+  den kleinsten unterstützten Bildschirm passen; der Assistent einmal von Schritt 7 über Schritt 8
+  bis zum Ende (Profimodus bis Schritt 9).
+- **CHANGELOG-Abschnitt 2.4.0** für alle vier Teile.
 - Danach: `tools/build-docs.sh` neu ausführen.

@@ -40,7 +40,7 @@ nur einen C++17-Compiler. So lassen sich Kern, Tests und Werkzeuge auch auf Linu
 ```
 cmake -S . -B build -DVIOLINMIDI_BUILD_APP=OFF -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j2
-./build/violinmidi_tests          # „224 test group(s) run, 0 failed“ (Stand 13.12.2026)
+./build/violinmidi_tests          # „232 test group(s) run, 0 failed“ (Stand 13.12.2026)
 ```
 
 ::: warum
@@ -65,8 +65,9 @@ Alle gemeinsamen Typen stehen in `core/Types.h`. Drei davon tragen das ganze Pro
 (`bendMode`), Dynamik, Ansprache (`response`), Pegelschwellen (`gateDb`, `gateOffDb`), Tonumfang,
 Kammerton, MIDI-Kanal, die Wächter (Oktave, Sprung, Brücke), Tonart und Filter, Harmonie, Voicings,
 Harmonizer (inklusive drei Kurven vom Typ `Curve`), Double-String, Leersaiten-Dämpfung, MPE,
-die MIDI-Schalter und die Freezes. Seit 2.4 kommen `stringCal[7]`, die Parameter der
-Leersaiten-Unterdrückung, des Piezo-EQ und von Auto-Scale dazu.
+die MIDI-Schalter und die Freezes. Seit 2.4 kommen die Saitendaten des Einmessens (`stringCal[7]`,
+`stringTone[7][2]`), die Parameter der Leersaiten-Unterdrückung, des Piezo-EQ und von Auto-Scale
+dazu.
 
 Die Engine bekommt die Einstellungen **als Kopie** (`Engine::setSettings`, im Audio-Thread über
 `AudioHost`, siehe Kapitel 3). Es gibt keine Getter/Setter, keine Beobachter und keine Zeiger auf
@@ -109,7 +110,8 @@ seit 2.3 die Ebenen der Zeitleiste: `midiOut`, `audioOut` und `silentWhy` (warum
 gesendet wird, `enum class Silent`). Seit 2.4 kommen dazu die Protokollwerte der
 Leersaiten-Unterdrückung (`bleedDecay`, `bleedOpenHz`, `bleedSumHz`, `bleedTargetHz`,
 `bleedTargetOk`), die Tonart von Auto-Scale (`autoRoot`, `autoMode`, `autoConfidence`, `autoLocked`,
-`autoNotes`) und die gepackte Intonationsmessung (`tune`, ein `uint64_t`). In der App wandern diese Werte über Atomics zum Message-Thread
+`autoNotes`), die gepackte Intonationsmessung (`tune`, ein `uint64_t`) und die geschätzte Saite und
+Lage (`toneOpen`, `tonePosition`, `toneIndex`, `toneSpectral`). In der App wandern diese Werte über Atomics zum Message-Thread
 (`AudioHost::takeMeters`, Kapitel 3).
 
 Für den Harmonizer gibt es eine zweite Struktur, `Harmonizer::Frame`: ob die Geige klingt und mit
@@ -159,6 +161,7 @@ der nächsten Hop-Grenze.
   <g font-size="10">
   <text x="20" y="312" font-size="9" font-weight="700" fill="#d2224a">2.4</text>
   <rect x="20" y="318" width="140" height="40" rx="5" fill="#fff" stroke="#d2224a"/><text x="90" y="335" text-anchor="middle" font-weight="600">Fft.h</text><text x="90" y="349" text-anchor="middle" font-size="8.5" fill="#5d626b">Summenfrequenz (BleedGuard)</text>
+  <rect x="180" y="318" width="140" height="40" rx="5" fill="#fff" stroke="#d2224a"/><text x="250" y="335" text-anchor="middle" font-weight="600">StringTone · PiezoEq</text><text x="250" y="349" text-anchor="middle" font-size="8.5" fill="#5d626b">Saite/Lage, Piezo-EQ</text>
   <rect x="340" y="318" width="140" height="40" rx="5" fill="#fff" stroke="#d2224a"/><text x="410" y="335" text-anchor="middle" font-weight="600">AutoScale</text><text x="410" y="349" text-anchor="middle" font-size="8.5" fill="#5d626b">Tonart aus den Noten</text>
   <rect x="500" y="318" width="160" height="40" rx="5" fill="#fff" stroke="#d2224a"/><text x="580" y="335" text-anchor="middle" font-weight="600">Intonation</text><text x="580" y="349" text-anchor="middle" font-size="8.5" fill="#5d626b">Zielton, Cent, Vibrato</text>
   </g>
@@ -168,7 +171,7 @@ der nächsten Hop-Grenze.
   <text x="30" y="420" font-size="9.5">SettingsText – Text-Format und Grenzen aller Felder · StatusFeedback – Zustandsrückmeldung · DiagRing/DiagExport – Diagnose</text>
   <text x="30" y="436" font-size="9.5">SpscRing – lock-freie Ringpuffer · WavFile.h – WAV lesen/schreiben (Werkzeuge, Einmessen, Diagnose)</text>
 </svg>
-<figcaption><b>Abbildung 2.1</b> – Die Module des Kerns. Pfeile: „besitzt bzw. ruft auf“. Die Engine besitzt alle Echtzeit-Module als Mitglieder und ruft sie in fester Reihenfolge pro Hop auf. Rot umrandet die Module von 2.4: AutoScale und Intonation ruft die Engine selbst auf (Pfeile weggelassen), die FFT benutzt der BleedGuard.</figcaption>
+<figcaption><b>Abbildung 2.1</b> – Die Module des Kerns. Pfeile: „besitzt bzw. ruft auf“. Die Engine besitzt alle Echtzeit-Module als Mitglieder und ruft sie in fester Reihenfolge pro Hop auf. Rot umrandet die Module von 2.4: AutoScale, Intonation, den Saiten-Schätzer und den Piezo-EQ ruft die Engine selbst auf (Pfeile weggelassen), die FFT benutzt der BleedGuard.</figcaption>
 </figure>
 ```
 
@@ -189,8 +192,10 @@ der nächsten Hop-Grenze.
 | `Fft.h` | `vm::Fft` | kleine Radix-2-FFT ohne Allokation für die Summenfrequenz | 2.4 |
 | `AutoScale.h/.cpp` | `vm::AutoScale` | Tonart und Skala der zuletzt gespielten Noten (Auto-Scale) | 2.4 |
 | `Intonation.h/.cpp` | `vm::Intonation` | Zielton, vibratofreie Abweichung in Cent, Vibrato-Breite, temperiert oder rein | 2.4 |
+| `StringTone.h/.cpp` | `vm::tone`, `vm::StringToneEstimator` | Klang-Fingerabdruck einer Saite und Lage; Schätzung von Saite, Lage und String-Brightness-Index beim Spielen | 2.4 |
+| `PiezoEq.h/.cpp` | `vm::PiezoEq` | lagenabhängiger Piezo-EQ auf dem Eingang des Harmonizers (Glocke, High-Shelf, Präsenz) | 2.4 |
 | `DoubleString.h/.cpp` | `vm::DoubleString` | Spektrale Suche nach dem zweiten Ton | 2.2 (Beta) |
-| `Calibration*.{h,cpp}` | `vm::calib` | Einmessen: Protokoll, Analyse, Klang, Bericht, Text, Beispiele | 2.1 |
+| `Calibration*.{h,cpp}` | `vm::calib` | Einmessen: Protokoll, Analyse, Klang, Bericht, Text, Beispiele; 2.4 `CalibrationTone.cpp` (Saitendaten) | 2.1 |
 | `Profiles.h/.cpp` | `vm::profile` | Geigen-Preset/Sound-Preset-Werte, was beim Laden bleibt | 2.1/2.2 |
 | `SettingsText.h/.cpp` | `vm::settingsText` | `Settings` ↔ Text, Feldtabelle mit Grenzen | 1.4 |
 | `StatusFeedback.h/.cpp` | `vm::StatusFeedback` | welche zugewiesenen Schalter sich geändert haben | 2.2 |
@@ -202,7 +207,7 @@ der nächsten Hop-Grenze.
 
 ## Die Module der App
 
-Die App ist größer als der Kern (rund 34 000 Zeilen gegenüber 22 000, Stand 2.4), enthält aber kaum Algorithmen.
+Die App ist größer als der Kern (rund 34 000 Zeilen gegenüber 24 000, Stand 2.4), enthält aber kaum Algorithmen.
 Sie teilt sich in fünf Gruppen:
 
 | Gruppe | Dateien | Aufgabe |
@@ -240,8 +245,8 @@ nicht, die OutputStage nicht den Harmonizer. Die Engine reicht die Ergebnisse we
 Die Stern-Struktur ist im Code nicht ausdrücklich begründet. Aus der Geschichte (Kapitel 7) lässt
 sich schließen, dass sie gewachsen ist, weil fast jede Version eine neue Stufe zwischen Erkennung und
 Ausgabe eingefügt hat (Tonart-Filter 1.3, Harmonie und Freeze 1.4, Harmonizer 1.5, externe Akkorde
-2.1, Double-String und Glissando-Sperre 2.2, Leersaiten-Dämpfung 2.3, Auto-Scale und
-Intonationsmessung 2.4). Mit einer zentralen
+2.1, Double-String und Glissando-Sperre 2.2, Leersaiten-Dämpfung 2.3, Auto-Scale,
+Intonationsmessung und Saiten-Schätzer 2.4). Mit einer zentralen
 Reihenfolge lässt sich eine Stufe einfügen, ohne die Nachbarn zu ändern.
 :::
 

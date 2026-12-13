@@ -64,9 +64,10 @@ Angenommen, ein Schalter „Pizzicato-Modus“ soll die Bestätigung bei gezupft
 
 ## Beispiel 2: eine neue Analyse-Stufe im Hop
 
-Eine neue Stufe (etwa ein Saiten-Schätzer für 2.4) wird Mitglied der `Engine`. In `Engine::prepare`
-bekommt sie die Rate und legt ihre Puffer an, in `reset` vergisst sie alles. In `analyseHop` wird sie
-dort aufgerufen, wo ihre Eingaben fertig sind (nach `detector.analyse` für Tonhöhe und Klarheit,
+Eine neue Stufe wird Mitglied der `Engine` (so in 2.4 der `StringToneEstimator`). In
+`Engine::prepare` bekommt sie die Rate und legt ihre Puffer an, in `reset` vergisst sie alles. In
+`analyseHop` – oder, wie der Schätzer, direkt danach in `Engine::process` – wird sie dort aufgerufen,
+wo ihre Eingaben fertig sind (nach `detector.analyse` für Tonhöhe und Klarheit,
 nach `tracker.process` für Noten). Ihre Ergebnisse gehen über `Engine::Meter` zur Anzeige und, falls
 die Diagnose sie protokollieren soll, in die Hop-Zeile von `DiagRing` (Größe pro Hop anpassen,
 `bytesFor()` und der Test „diagnosis: samples and memory“ ändern sich mit). Ist sie ausgeschaltet,

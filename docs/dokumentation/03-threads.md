@@ -136,7 +136,7 @@ jeder Methode, ob sie im Audio-Thread laufen darf.
 
 | Regel | Wie umgesetzt |
 |---|---|
-| **Keine Allokation** | Alle Puffer werden in `prepare` angelegt (Engine, Detector, Tracker, Harmonizer, BleedGuard, DoubleString). Die Ausgabeliste ist vorab reserviert (`events.reserve(max(4096, maxEventsFor(256)+64))`), und die Engine schreibt nie mehr als `maxEventsFor(n)` Ereignisse. Die Kandidatenliste des Detectors ist reserviert. |
+| **Keine Allokation** | Alle Puffer werden in `prepare` angelegt (Engine, Detector, Tracker, Harmonizer, BleedGuard, DoubleString; 2.4 auch `StringToneEstimator`, `PiezoEq` und der EQ-Puffer). Die Ausgabeliste ist vorab reserviert (`events.reserve(max(4096, maxEventsFor(256)+64))`), und die Engine schreibt nie mehr als `maxEventsFor(n)` Ereignisse. Die Kandidatenliste des Detectors ist reserviert. |
 | **Keine Locks** | Einstellungen per Try-Lock; alles andere über Atomics und `SpscRing` (`core/SpscRing.h`: ein Erzeuger, ein Verbraucher, `std::atomic` mit acquire/release, Größe Zweierpotenz). |
 | **Keine Ein-/Ausgabe** | Keine Dateien, keine Logs. Die Diagnose schreibt in einen vorab angelegten Ring (`DiagRing`), den ein anderer Thread exportiert. |
 | **Begrenzte Arbeit** | Analyse nur alle 64 Samples (Hop); im Ruhezustand wird die Analyse ganz übersprungen, wenn der Pegel 18 dB unter der In-Schwelle liegt (`kIdleSkipDb`). Der Detector rechnet seit 2.2 blockweise Korrelationen mit Kosten linear im Lag-Bereich. |
@@ -258,6 +258,8 @@ Die wichtigsten Kostenträger pro Hop (64 Samples bei 48 kHz):
 | BleedGuard | ~20 Operationen pro Sample, nur „scharf“ (eine leere Saite klingt) | zweiter Detector auf dem Kammfilter-Signal; 2.4: während der Maske ohne klaren Ton jeden 4. Hop eine FFT mit 2048 Punkten. Kostentest: 26 µs pro Hop aus, 33 µs an |
 | AutoScale (2.4) | ~5 µs pro Note, nur an Notenanfängen und Phrasenenden | nur mit Harmonie-Quelle Auto-Scale |
 | Intonation (2.4) | ~45 ns pro Hop | läuft bei eingeschalteter Erkennung immer, auch bei ausgeblendeter Anzeige |
+| StringToneEstimator (2.4) | ein Fenster (Hann, Goertzel für 8 Teiltöne, Hochpass) alle 20 ms, solange ein Ton klingt; Kostentest 0,14 % der Echtzeit | nur mit Audio-Harmonizer; sonst nur das Kopieren jedes Samples in seinen Ring |
+| PiezoEq (2.4) | 3 Biquads pro Sample, Koeffizienten neu nur beim Gleiten (alle 32 Samples) | nur mit Audio-Harmonizer; alle Bänder bei 0 dB: reine Kopie. Mit Schätzer +0,03 % der Echtzeit |
 | DoubleString | eine FFT (≤ 2048) alle ~11 ms | nur mit Double-String |
 | Harmonizer | pro Stimme ein Grain-Mix mit 8-Tap-Sinc-Interpolation, Ensemble, Limiter | bis zu 10 Stimmen; die Performance-Ansicht zeigt seinen Anteil |
 

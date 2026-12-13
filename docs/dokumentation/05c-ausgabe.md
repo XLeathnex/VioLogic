@@ -70,7 +70,7 @@ einer 64-Bit-Maske (Bit = Halbtöne + 24, `kMaskOffset`). Die 12 voreingestellte
 Startpunkte: enger Dreiklang 1-3-5, Septakkord 1-3-5-7, offen 1-5-10, Power 1-5-8, Quarten 1-4-7,
 Duett in Terzen, Duett in Sexten, Oktave darunter, zwei Oktaven darunter, Oktave darunter und
 darüber, Oktave darüber, zwei Oktaven darüber; Index 12 ist das freie Voicing („Total Free
-Voicing“, `kFreeVoicing`). In der Voicing-Matrix des Harmonizer-Fensters lassen sich jedem Voicing
+Voicing“, `kFreeVoicing`). In der Voicing-Matrix (unter dem Voicing-Menü) lassen sich jedem Voicing
 Stimmen hinzufügen oder wegnehmen (`voicingEdited`, `voicingVoices`, Anzeige „FV“); das freie
 Voicing hat seine eigene Maske (`freeVoicing`). Seit 2.3 kann man eigene Voicings unter einem Namen
 speichern (App-weit, `AppSettings::ownVoicingsJson`). Höchstens 10 Stimmen (`kMaxVoices`).
