@@ -190,7 +190,11 @@ const std::vector<Field>& table()
         flag   ("midiHarmony",   &E::midiHarmony),
         // since 2.3
         inProfile (flag ("bleedSuppression", &E::bleedSuppression)),   // 2.3: "Leersaiten-D\xc3\xa4mpfung", Geigen-Preset
-        number ("harmonyPitchSmoothing", &E::harmonyPitchSmoothing, 0.0, 1.0)   // 2.3: Tonhöhen-Glättung (missing: 0, as 2.2)
+        number ("harmonyPitchSmoothing", &E::harmonyPitchSmoothing, 0.0, 1.0),  // 2.3: Tonhöhen-Glättung (missing: 0, as 2.2)
+        // since 2.4: the open-string suppression's options (missing: the defaults, which behave as 2.3)
+        number ("bleedStrength",  &E::bleedStrength, 0.0, 1.0),
+        number ("bleedWindowMs",  &E::bleedWindowMs, 100.0, 2500.0),
+        whole  ("bleedRetrigger", &E::bleedRetrigger, 0, 2)
     };
     return list;
 }

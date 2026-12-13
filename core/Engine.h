@@ -63,6 +63,12 @@ public:
         bool  midiOut = false;
         bool  audioOut = false;
         Silent silentWhy = Silent::none;
+        // 2.4: the open-string suppression (BleedGuard), logged per hop in the diagnosis ring
+        bool  bleedDecay = false;      ///< OpenStringDecayActive: a left open string still rings within its decay window
+        float bleedOpenHz = 0.0f;      ///< DetectedFOpen, Hz (0 = none)
+        float bleedSumHz = 0.0f;       ///< DetectedFSum, Hz (0 = no spectral search this hop)
+        float bleedTargetHz = 0.0f;    ///< CalculatedFTarget = fsum - fopen, Hz
+        bool  bleedTargetOk = false;   ///< ... passed the cross-check
     };
 
     /** One row per analysis hop, for tests, offline analysis and the calibration's telemetry

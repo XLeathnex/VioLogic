@@ -186,7 +186,7 @@ void Engine::configure (const Settings& s)
 
     // Rumble, bow handling and the strings below the range are kept out.
     highpass.setHighpass (fs, 0.6 * noteToHz ((double) lowest, a4), 0.70710678);
-    bleed.configure (detector, lowest, a4);   // 2.3: the same search, the instrument's open strings
+    bleed.configure (detector, lowest, a4, highest);   // 2.3: the same search, the instrument's open strings (2.4: and range)
 }
 
 Settings Engine::effective (const Settings& s) noexcept
@@ -206,6 +206,8 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
     const size_t midiFrom = out.size();   // 2.2: filterMidiOutputs
     const Settings settings = effective (userSettings);
     configure (settings);
+    if (settings.bleedSuppression)
+        bleed.setOptions (settings);   // 2.4: strength, window, re-trigger, the calibrated open strings
     lastSettings = settings;
 
     // The sound output: between two analyses the harmonizer runs with what the
@@ -733,6 +735,7 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
     // Nothing sounding and the input far below the gate: skip the search.
     // The history keeps filling, so a note that starts is found just as fast.
     PitchDetector::Result r;
+    bool bleedDecided = false;   // 2.4: the suppression's values are from this hop
     const int shortWindow = (int) std::lround (fs * kLevelWindowSec);
     const float shortLevelDb = (float) (10.0 * std::log10 (detector.meanSquare (shortWindow) + 1.0e-12));
     if (s.bleedSuppression)   // 2.3: the comb-filtered history follows every hop while the setting is on
@@ -741,7 +744,10 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
     {
         r = detector.analyse (hint, tracker.wantsHint());
         if (s.bleedSuppression)
+        {
             bleed.decide (r, hint, tracker.wantsHint());   // 2.3: a ringing open string masked
+            bleedDecided = true;
+        }
     }
 
     // Level over a whole number of periods (at least 5 ms), so it does not
@@ -853,6 +859,13 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
     currentMeter.glissHeld = stage.harmonyHeld();   // 2.2
     // 2.2: the jump guard keeps a leap back (display)
     currentMeter.jumpBlocked = tracker.jumpHeld();
+    // 2.4: the open-string suppression for the diagnosis ring
+    const bool bleedOn = s.bleedSuppression;
+    currentMeter.bleedDecay = bleedOn && bleed.decayActive();
+    currentMeter.bleedOpenHz = bleedOn ? bleed.detectedOpenHz() : 0.0f;
+    currentMeter.bleedSumHz = bleedDecided ? bleed.detectedSumHz() : 0.0f;
+    currentMeter.bleedTargetHz = bleedDecided ? bleed.calculatedTargetHz() : 0.0f;
+    currentMeter.bleedTargetOk = bleedDecided && bleed.targetConfirmed();
     fillChordMeter();
 
     // 2.2 beta: the second string; while doubleString is off nothing of it runs

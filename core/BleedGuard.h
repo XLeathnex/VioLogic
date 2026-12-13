@@ -28,9 +28,35 @@
 //
 // Real-time safe after prepare() (all buffers there). Cost while armed: about 20 operations per
 // sample; while masking, one more detector analysis per hop.
+// 2.4 (spec section 1, "Open-String Resonance Suppression & Summenfrequenz-Extraktion"):
+//  * Arming: with a calibrated open string (Settings::stringCal) the tracked pitch must lie within
+//    +-15 cents of its measured f0; without calibration the nominal tuning within 0.35 semitones (2.3).
+//  * Strength (Settings::bleedStrength, 0..1): the comb is d[n] = y[n] - g y[n - P] with a notch depth of
+//    40 dB * strength (g = 1 - 10^(-2 strength)); the rest's share a replacement needs scales with it
+//    (75 %: as 2.3) and so does the sum-frequency cross-check. 0: nothing is masked.
+//  * Decay window (Settings::bleedWindowMs, 100..2500 ms): after the tracker has left the open string the
+//    guard stays armed at most this long, scaled per string by its calibrated ring time against the
+//    mean of the measured strings (0.5x .. 2x). While it rings within the window and above the noise
+//    (1 % of the energy, and 20 dB under Out) the open string is a known interferer: decayActive().
+//  * Re-trigger sensitivity (Settings::bleedRetrigger): a new isolated stroke on the open string itself
+//    lifts the mask when the whole rises 9 / 6 / 4 dB within 40 ms, 6 / 4 / 2.5 dB more than the rest
+//    (Low / Medium = 2.3 / High).
+//  * Sum frequency: while masking and the comb-filtered estimate is not clear, every 4th hop the comb's
+//    output (open string and all its partials removed) is searched with an FFT (2048 points, Hann) for
+//    its strongest peaks above f_open + the lowest note. For a peak f_sum: f_target = f_sum - f_open,
+//    accepted when it lies in the instrument's range, is not at the open string (30 cents), and the
+//    rest spectrum has energy at f_target and 2 f_target (within 20 dB of the peak at strength 75 %).
+//    Two analyses on the same note replace the estimate, but only when the comb's output is periodic
+//    at that target as clearly as a comb estimate must be (clarity 0.8): on the violinist's recordings
+//    a sum peak alone pointed to a wrong note in 215 of 219 cases (a piezo is nearly linear, it makes
+//    little energy at f_open + f_target), so the sum frequency only picks among the periods the signal
+//    without the open string really has. The comb does the work; the values are logged per hop for
+//    the diagnosis ring (OpenStringDecayActive, DetectedFOpen, DetectedFSum, CalculatedFTarget).
 #pragma once
 
+#include "Fft.h"
 #include "PitchDetector.h"
+#include "Types.h"
 
 #include <vector>
 
@@ -43,8 +69,13 @@ public:
     void prepare (double sampleRate, int hopSize, float absoluteMinHz, float absoluteMaxHz);
     void reset() noexcept;
 
-    /** The main detector's search range and window, and the instrument's open strings. Never allocates. */
-    void configure (const PitchDetector& main, int lowestNote, float a4) noexcept;
+    /** The main detector's search range and window, and the instrument's open strings. Never allocates.
+        2.4: `highestNote` bounds the sum-frequency search. */
+    void configure (const PitchDetector& main, int lowestNote, float a4, int highestNote = kAbsHighestNote) noexcept;
+
+    /** 2.4: strength, decay window, re-trigger sensitivity and the calibrated open strings of `s`.
+        Cheap when nothing changed: call it once per block, after configure(). Never allocates. */
+    void setOptions (const Settings& s) noexcept;
 
     /** Once per analysis hop with the hop's samples (the main detector's input). `hop` counts the
         engine's hops: a gap (the setting was off) starts afresh. */
@@ -62,7 +93,21 @@ public:
     long long replacedHops() const noexcept { return replacements; }
     long long maskedHops() const noexcept   { return maskHopsTotal; }
 
+    // 2.4, per hop (the diagnosis ring's OpenStringDecayActive, DetectedFOpen, DetectedFSum, CalculatedFTarget)
+    /** The open string was left for another note and still rings, within its decay window. */
+    bool  decayActive() const noexcept      { return decay; }
+    /** Its frequency (Hz) while decayActive(), else 0. */
+    float detectedOpenHz() const noexcept   { return decay && period > 0.0f ? (float) (fs / (double) period) : 0.0f; }
+    /** The sum frequency of the last spectral search while masking (Hz, 0 = none) and the target it gives. */
+    float detectedSumHz() const noexcept    { return sumHz; }
+    float calculatedTargetHz() const noexcept { return targetHz; }
+    /** That target passed the cross-check (range, rest spectrum at f and 2 f). */
+    bool  targetConfirmed() const noexcept  { return targetOk; }
+    /** Hops in which the sum-frequency path replaced the estimate (tests, tools). */
+    long long sumReplacedHops() const noexcept { return sumReplacements; }
+
     static constexpr int kMaxStrings = 7;
+    static constexpr int kSumSize = 2048;   ///< 2.4: FFT points of the sum-frequency search
 
 private:
     void arm (int string, float period) noexcept;
@@ -71,6 +116,8 @@ private:
     bool atOpen (float period) const noexcept;       // a multiple or a fraction of P
     void windowSums (double& ey, double& ed) const noexcept;
     void update() noexcept;
+    void searchSum() noexcept;                       // 2.4
+    double binPower (float hz) const noexcept;       // 2.4: the strongest bin within one bin of hz
 
     double fs = 48000.0;
     int hop = 64;
@@ -114,6 +161,28 @@ private:
     int    stableHops = 0;                 // hops the comb-filtered estimate has stayed on its note
     float  stablePeriod = 1.0f;
     long long replacements = 0, maskHopsTotal = 0;
+
+    // 2.4: options (setOptions) and what they give
+    float  strength = 0.75f, windowMs = 900.0f;
+    int    retrigger = 1;
+    StringCal cal[kMaxStrings] = {};
+    int    optionsFor = -1, configureCount = 0;   // setOptions recomputes after configure()
+    float  combGain = 1.0f;
+    double restToReplace = 0.25, crossDb = 20.0;
+    float  calHz[kMaxStrings] = {};               // the calibrated open strings used (0 = nominal)
+    int    windowHopsOf[kMaxStrings] = {};        // the decay window per string, hops
+    int    highest = kAbsHighestNote;
+    int    afterOpenHops = 0;                     // hops since the tracker left the armed string
+    bool   decay = false;
+    // 2.4: the sum-frequency search on the comb's output
+    Fft    fft;
+    std::vector<float> sumRing, sumRe, sumIm, sumWindow;
+    std::vector<double> sumPower, sumScratch;
+    int    sumPos = 0, sumFilled = 0, sumCountdown = 0;
+    float  sumHz = 0.0f, targetHz = 0.0f, chosenHz = 0.0f, lastTargetHz = 0.0f;   // chosenHz: after the octave check
+    bool   targetOk = false;
+    int    sumAgree = 0;
+    long long sumReplacements = 0;
 };
 
 } // namespace vm

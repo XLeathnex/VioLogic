@@ -95,6 +95,9 @@ struct HopRow
     int8_t   note = -1, note2 = -1, frozenNote = -1, chordRoot = -1;
     uint8_t  triadCount = 0, audioVoiceCount = 0, silentWhy = 0;
     uint8_t  flags = 0;            ///< the bits below
+    // 2.4: the open-string suppression (Meter::bleed*), as 1/100 semitone above A4 = 440 Hz's note 69 (bleedHz):
+    int16_t  bleedOpen = 0;        ///< DetectedFOpen while OpenStringDecayActive, 0 = not active
+    int16_t  bleedSum = 0;         ///< DetectedFSum; negative: CalculatedFTarget (= fsum - fopen) failed the cross-check; 0 = none
 
     enum Flag : uint8_t
     {
@@ -108,6 +111,16 @@ static_assert (std::is_trivially_copyable_v<HopRow>);
 inline int16_t centi (float note) noexcept
 {
     return (int16_t) std::max (-32768L, std::min (32767L, std::lrint ((double) note * 100.0)));
+}
+
+/** 2.4: a frequency as HopRow stores it (1/100 semitone, A4 = 440 Hz), and back; 0 stays 0. */
+inline int16_t centiOfHz (float hz) noexcept
+{
+    return hz > 1.0f ? centi ((float) (69.0 + 12.0 * std::log2 ((double) hz / 440.0))) : (int16_t) 0;
+}
+inline double hzOfCenti (int16_t c) noexcept
+{
+    return c != 0 ? 440.0 * std::pow (2.0, ((double) std::abs ((int) c) / 100.0 - 69.0) / 12.0) : 0.0;
 }
 
 inline HopRow makeRow (int64_t sample, const Engine::Meter& m, uint32_t settingsVersion) noexcept
@@ -133,6 +146,10 @@ inline HopRow makeRow (int64_t sample, const Engine::Meter& m, uint32_t settings
     for (int i = 0; i < voices; ++i)
         r.audioVoice[i] = centi (m.audioVoice[i]);
     r.silentWhy = (uint8_t) m.silentWhy;
+    r.bleedOpen = m.bleedDecay ? centiOfHz (m.bleedOpenHz) : (int16_t) 0;   // 2.4
+    r.bleedSum = centiOfHz (m.bleedSumHz);
+    if (r.bleedSum != 0 && ! m.bleedTargetOk)
+        r.bleedSum = (int16_t) -r.bleedSum;
     r.flags = (uint8_t) ((m.voiced ? HopRow::voiced : 0) | (m.active ? HopRow::active : 0) | (m.held ? HopRow::held : 0)
                        | (m.jumpBlocked ? HopRow::jumpBlocked : 0) | (m.glissHeld ? HopRow::glissHeld : 0)
                        | (m.midiOut ? HopRow::midiOut : 0) | (m.audioOut ? HopRow::audioOut : 0)

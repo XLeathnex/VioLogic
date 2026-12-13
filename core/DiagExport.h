@@ -243,7 +243,8 @@ inline bool writeFolder (const std::string& folder, const Snapshot& s, const Set
         // written in pieces: 10 minutes are about 450000 rows (50 MB)
         std::ofstream file (path ("tracking.csv"), std::ios::binary | std::ios::trunc);
         std::string csv = "sample,wav_sample,time_s,settings,detection,level_db,clarity,voiced,pitch,note,active,held,output_pitch,"
-                          "note2,pitch2,frozen_note,jump_blocked,gliss_held,midi_out,audio_out,silent,harmony_clip,triad,audio_voices,chord_root\n";
+                          "note2,pitch2,frozen_note,jump_blocked,gliss_held,midi_out,audio_out,silent,harmony_clip,triad,audio_voices,chord_root,"
+                          "open_string_decay_active,detected_fopen_hz,detected_fsum_hz,calculated_ftarget_hz,ftarget_confirmed\n";
         csv.reserve (1u << 20);
         std::map<uint32_t, bool> detection;
         for (const auto& [version, settings] : versions)
@@ -275,7 +276,17 @@ inline bool writeFolder (const std::string& folder, const Snapshot& s, const Set
             csv += ',';
             for (int i = 0; i < r.audioVoiceCount; ++i)
                 csv += (i > 0 ? " " : "") + num (r.audioVoice[i] / 100.0, 2);
-            csv += ',' + std::to_string (r.chordRoot) + '\n';
+            csv += ',' + std::to_string (r.chordRoot);
+            // 2.4: OpenStringDecayActive, DetectedFOpen, DetectedFSum, CalculatedFTarget (Hz, empty = none)
+            {
+                const double open = hzOfCenti (r.bleedOpen), sum = hzOfCenti (r.bleedSum);
+                csv += flag (r.bleedOpen != 0);
+                csv += ',' + (open > 0.0 ? num (open, 2) : std::string());
+                csv += ',' + (sum > 0.0 ? num (sum, 2) : std::string());
+                csv += ',' + (sum > 0.0 && open > 0.0 ? num (sum - open, 2) : std::string());
+                csv += flag (r.bleedSum > 0);
+            }
+            csv += '\n';
             if (csv.size() > (1u << 20) - 1024)
             {
                 file.write (csv.data(), (std::streamsize) csv.size());
