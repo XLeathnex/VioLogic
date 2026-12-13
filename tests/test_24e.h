@@ -337,6 +337,18 @@ void tone24Estimator()
            b.index, w.index);
     check (b.indexMax - b.indexMin < 0.2f, "the index of a held note stays still (%.2f .. %.2f)", b.indexMin, b.indexMax);
 
+    // a 4-string (G D A E) reads the same absolute strings (index 3 = G3 .. 6 = E5), not the 4 lowest indices
+    vm::Settings four = s;
+    four.lowestNote = 55;
+    check (vm::stringsForLowestNote (four.lowestNote) == 4, "lowest note G3: 4 strings");
+    est.reset();
+    const auto b4 = e24Estimate (est, four, bright, 72, 1, fs);
+    est.reset();
+    const auto w4 = e24Estimate (est, four, warm, 72, 1, fs);
+    check (b4.open == 69 && b4.position == 1 && b4.spectral && w4.open == 62 && w4.position == 3 && w4.spectral,
+           "4 strings: a bright C5 on A 1st (open %d, position %d, prints %d), a warm one on D 3rd (open %d, position %d)",
+           b4.open, b4.position, (int) b4.spectral, w4.open, w4.position);
+
     // the context: a run in the 3rd position on D, then a C5 of neutral tone stays on D
     est.reset();
     unsigned attack = 1;

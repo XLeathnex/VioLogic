@@ -15,12 +15,12 @@ Summenfrequenz-Rechnung, ein **Einmessen der 1. und 3. Lage** mit einem lagenabh
 | Leersaiten-Unterdrückung mit Summenfrequenz (8.2) | integriert | `core/BleedGuard.*`, neu `core/Fft.h`; `core/DiagRing.h`, `core/DiagExport.h`; `app/TrackingPanel.*` | `tests/test_bleed24.h`, 7 Gruppen „bleed 2.4“ |
 | Einmessen 1./3. Lage, Piezo-EQ (8.3) | integriert | neu `core/StringTone.*`, `core/PiezoEq.*`, `core/CalibrationTone.cpp`; `core/Calibration*`, `Engine::renderVoices`; `app/AudioPanel.*` | `tests/test_24e.h`, 10 Gruppen „tone 2.4“, „piezo EQ 2.4“, „string data 2.4“ |
 | Auto-Scale (8.4) | integriert | neu `core/AutoScale.*`, `app/AutoScalePanel.*`; Regel R5e in `core/OutputStage.*` | `tests/test_24s.h`, 8 Gruppen „auto-scale 2.4“ |
-| Zielton- und Intonationsanzeige (8.5) | integriert | neu `core/Intonation.*`, `app/IntonationView.*` | `tests/test_24t.h`, 7 Gruppen „intonation 2.4“ |
+| Zielton- und Intonationsanzeige (8.5) | integriert | neu `core/Intonation.*`, `app/IntonationView.*` | `tests/test_24t.h`, 8 Gruppen „intonation 2.4“ |
 
 Leersaiten-Unterdrückung, Auto-Scale und Intonationsmessung hängen sich in `Engine::analyseHop`
 ein, der Saiten-Schätzer und der Piezo-EQ direkt dahinter in `Engine::process` (Kapitel 4). Was
 ausgeschaltet ist, rechnet nicht; Schätzer und EQ laufen nur mit dem Audio-Harmonizer. Mit allen
-vier Teilen laufen **235 Testgruppen** fehlerfrei (Linux, Release-Build, im Rahmen dieser
+vier Teilen laufen **236 Testgruppen** fehlerfrei (Linux, Release-Build, im Rahmen dieser
 Dokumentation geprüft). Die Werkseinstellungen ändern keine Note: Auf dem zusammengeführten Stand
 ist die MIDI-Ausgabe aller 46 Einmess-Aufnahmen mit den Werkseinstellungen byte-gleich mit 2.3.1.
 Leersaiten-Dämpfung und Audio-Harmonizer (und mit ihm der Piezo-EQ) sind ab Werk aus. Den Klang
@@ -229,8 +229,9 @@ fehlt) und `ftarget_confirmed`.
   Chords), auf dem zusammengeführten Stand gemessen: Die Fehltöne der Leersaiten-Aufnahmen bleiben
   bei **41** wie in 2.3.1. 42 der 46 Aufnahmen geben byte-gleiches MIDI. In den übrigen 4 spielt
   2.4 dieselben Noten; der Pitch-Bend am Tonbeginn weicht um 0,1 bis knapp 6 Cent ab (am weitesten
-  in `s3-f`: +19,3 statt +13,6 Cent), und in `s6-b` kommt ein Notenwechsel 75 ms später (B1 statt
-  C2 wie schon in 2.3.1). Mit den Werkseinstellungen sind alle 46 byte-gleich mit 2.3.1.
+  in `s3-f`: +19,3 statt +13,6 Cent; dort kommt dieser Akkord auch 1 ms früher, mit Anschlag 53
+  statt 54), und in `s6-b` kommt ein Notenwechsel (C2 → B1) 75 ms später, mit einem Pitch-Bend von
+  −116,6 statt −87,7 Cent. Mit den Werkseinstellungen sind alle 46 byte-gleich mit 2.3.1.
   **Mit nicht eingemessenen Saiten klingt die Leersaiten-Unterdrückung von 2.4 also wie die von
   2.3.** Neu sind die Optionen, die ±15 Cent mit eingemessenen Saiten und das Protokoll; die
   Summenfrequenz übernimmt praktisch nie.
@@ -276,7 +277,7 @@ auf der nächsthöheren. Ein EQ, der nur der Tonhöhe folgt, kann beides nicht u
 | Piezo-EQ | neu `core/PiezoEq.h/.cpp`: `PiezoEq`; `Engine::renderVoices` | drei Filter auf dem Audio-Ausgang, gesteuert vom Index |
 
 Die Messwerte stehen im Geigen-Preset, die beiden Regler im Sound-Preset; bedient wird im Fenster
-„Audio-Harmonizer“. Tests: `tests/test_24e.h`, 8 Gruppen („tone 2.4“, „piezo EQ 2.4“,
+„Audio-Harmonizer“. Tests: `tests/test_24e.h`, 10 Gruppen („tone 2.4“, „piezo EQ 2.4“,
 „string data 2.4“).
 
 ### Der neue Einmess-Schritt „3. Lage auf jeder Saite“
@@ -478,8 +479,9 @@ damit alle eingemessenen Schwellen verschoben.
 - **Tests** (10 Gruppen): Eine synthetische 4-saitige Sitzung mit verstimmten Saiten, Abfällen von
   10…30 dB/s und dunklerer 3. Lage ergibt die Tonhöhen auf 2 Cent und die Ausklingzeiten auf 15 %
   genau, das Merkmal „hochgerechnet“ und beide Fingerabdrücke. Ein heller C5 wird der A-Saite in
-  der 1. Lage zugeordnet, ein warmer der D-Saite in der 3. Lage; ein Lauf in der 3. Lage hält einen
-  neutralen C5 auf der D-Saite. Die Engine sendet mit und ohne EQ dasselbe MIDI. „string data 2.4:
+  der 1. Lage zugeordnet, ein warmer der D-Saite in der 3. Lage, auch auf einem Viersaiter (tiefster
+  Ton G3), der die Fingerabdrücke an denselben absoluten Plätzen liest; ein Lauf in der 3. Lage hält
+  einen neutralen C5 auf der D-Saite. Die Engine sendet mit und ohne EQ dasselbe MIDI. „string data 2.4:
   per absolute string“: Ein Fünfsaiter, dessen C-Saite beim Einmessen übersprungen wird, wird zum
   Viersaiter; jede seiner Saiten findet ihre eigene Tonhöhe und ihren Fingerabdruck, die C-Saite
   hat keinen Wert. „piezo EQ 2.4: no step when double-string mode switches“: Beim Umschalten in
@@ -696,7 +698,9 @@ der In-Schwelle liegt oder der Tracker eine Note hält.
   1/4,8 s, zusammen etwa 0,38 s), ist sie **vorläufig** (`provisional`): Mit dem ersten Mittel
   allein kann ein langsames Vibrato (4,5 bis 6 Hz) das Mittel noch um bis zu ein Drittel seiner
   Breite verschieben. Getrennt davon: der Ausschlag jetzt (`excursion`) und die Vibrato-Breite
-  (halbe Spitze-Spitze aus einem Effektivwert mit 250 ms Glättung, `vibrato`).
+  (halbe Spitze-Spitze aus einem Effektivwert mit 250 ms Glättung, `vibrato`). Die Glättung beginnt
+  bei jedem Ton bei null; `vibWeight`, dieselbe Glättung einer Konstante 1, gleicht das aus, sonst
+  wäre die Breite im ersten Viertel einer Sekunde nur etwa 55 bis 70 % der wahren.
 - **Ausreißer** (`kStraySemis` = 1,5 Halbtöne): Ein Hop, der so weit vom Zielton liegt und keinen
   neuen Ton beginnt (etwa ein Oktav- oder Periodenfehler des Detectors für einige Millisekunden),
   geht weder ins Mittel noch in die Vibrato-Breite. Er zählt nur für die Frage, ob ein neuer Ton
@@ -714,11 +718,17 @@ der In-Schwelle liegt oder der Tracker eine Note hält.
 - **Vorläufiges Urteil nur, wenn es eindeutig ist:** Solange die Messung vorläufig ist, rechnet
   `Intonation::classify` mit einem Spielraum (`Reading::slack()`) = Vibrato-Breite × 0,4
   (`kProvisionalShare`). „Sauber“ gilt dann nur, wenn |Cent| + Spielraum innerhalb der Grenze
-  liegt, „zu hoch“ oder „zu tief“ nur, wenn |Cent| − Spielraum darüber liegt; dazwischen gibt es
-  kein Urteil (`State::None`), und die Nadel bleibt grau. Ohne Vibrato ist der Spielraum null:
-  Farbe und Pfeil kommen nach etwa 0,17 s. Ein breites Vibrato nahe der ±5-Cent-Grenze wartet, bis
-  das Urteil eindeutig ist, spätestens bis das zweite Mittel nach etwa 0,38 s voll ist; dann ist
-  der Spielraum null und jedes Urteil fällt.
+  liegt, „zu hoch“ oder „zu tief“ nur, wenn |Cent| − Spielraum darüber liegt. Dazwischen bleibt
+  der vorige Zustand: noch kein Urteil (`State::None`, die Nadel bleibt grau), und ein schon
+  gegebenes Urteil wird nicht zurückgenommen; es wechselt nur, wenn das Gegenteil eindeutig ist.
+  Vor dem ersten vollen Mittel gibt es kein Urteil, in der Engine wie im Fenster. Damit der
+  Spielraum reicht, ist die Vibrato-Breite in dieser Zeit mindestens die halbe Spannweite der
+  Tonhöhe über das letzte 1/6 s: Dieses Fenster enthält mindestens drei Viertel einer Periode
+  (4,5 bis 7 Hz) und damit mindestens 0,85 der Breite; der Spielraum ist also mindestens 0,34 der
+  Breite, das erste Mittel allein irrt höchstens um 0,30 (bei 4,5 Hz). Ohne Vibrato ist der
+  Spielraum null: Farbe und Pfeil kommen nach etwa 0,17 s. Ein breites Vibrato nahe der
+  ±5-Cent-Grenze wartet, bis das Urteil eindeutig ist, spätestens bis das zweite Mittel nach etwa
+  0,38 s voll ist; dann ist der Spielraum null und jedes Urteil fällt.
 - **Bezug:** Die Engine misst immer temperiert und gibt zusätzlich den Abstand der reinen Stufe mit
   (`justOffset`); das Fenster wählt den Bezug. „Rein (Tonart)“ misst jede Skalenstufe als
   5-Limit-Intervall über dem Grundton der aktiven Tonart: 1/1, 16/15, 9/8, 6/5, 5/4, 4/3, 45/32,
@@ -771,9 +781,15 @@ kostet dieselbe Rechnung ein paar Dutzend Operationen pro Hop.
 
 ### Messungen und Grenzen
 
-- **Tests** (7 Gruppen): stehende Töne (+3 Cent sauber, ±12 Cent zu hoch/tief) haben ihr Urteil ab
+- **Tests** (8 Gruppen): stehende Töne (+3 Cent sauber, ±12 Cent zu hoch/tief) haben ihr Urteil ab
   0,2 s; mit Spielraum urteilt `classify` nur eindeutig (3 Cent mit 1,5 Cent Spielraum sauber, mit
-  4 Cent kein Urteil; −20 Cent mit 8 Cent zu tief; 9 Cent mit 5 Cent kein Urteil); Vibrato 4,5–7 Hz
+  4 Cent kein Urteil; −20 Cent mit 8 Cent zu tief; 9 Cent mit 5 Cent kein Urteil). Ein Raster aus
+  24 990 Tönen (Vibrato 4,5 bis 7 Hz in sechs Stufen, Breite 0 bis ±50 Cent, Abweichung −12 bis
+  +12 Cent in halben Cent, 12 Startphasen) zeigt kein eingeschwungenes Urteil, dem die gespielte
+  Abweichung widerspricht, kein Urteil, das zurück auf „kein Urteil“ fällt, und jeden Ton bis
+  0,385 s beurteilt; stehende Töne nach dem ersten Mittel. 4 838 der Töne haben ihr Urteil vor
+  0,2 s (vor allem ohne oder mit schmalem Vibrato). Vor dieser Korrektur zeigte dasselbe Raster 32
+  Töne mit kurz falschem und 3 802 mit zurückgenommenem Urteil. Vibrato 4,5–7 Hz
   ±40 Cent ohne Flackern und mit der Breite auf 15 % genau; ein Namenwechsel nach 18,7 ms bei
   Sprüngen und nach 49,3 ms bei einem 25 Cent zu tiefen Halbtonschritt, mit genau einem Neustart.
   Kurze Fehler des Detectors (eine Oktave hinauf, eine Oktave oder 19 Halbtöne hinunter; je 1 Hop,

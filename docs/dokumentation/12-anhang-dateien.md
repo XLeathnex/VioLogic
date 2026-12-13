@@ -41,7 +41,7 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `Fft.h` | 84 | 2.4: a small in-place radix-2 FFT (complex, power-of-two sizes). |
 | `GlissDetector.h` | 172 | tells a slide on the string from a finger step (2.2, the glissando lock). |
 | `Harmonizer.h/cpp` | 1708 | the harmony as sound. The harmony voices that go out as MIDI can also be played with the violin's own tone: this class shifts the pitch of the incoming sound, one … |
-| `Intonation.h/cpp` | 446 | 2.4: the intonation meter ("Zielton- & Intonationsanzeige"). |
+| `Intonation.h/cpp` | 466 | 2.4: the intonation meter ("Zielton- & Intonationsanzeige"). |
 | `NoteTracker.h/cpp` | 1565 | turns the per-hop pitch/level stream into MIDI. |
 | `OctaveShifter.h/cpp` | 546 | whole octaves of everything played (2.2 beta, double-string mode). |
 | `OutputStage.h/cpp` | 2290 | the last stage before the MIDI port. |
@@ -83,7 +83,7 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `Diagnosis.h/cpp` | 472 | 2.3: the diagnosis recording ("Diagnose-Aufnahme (10 min)"), the app's side of core/DiagRing.h: switches the rings on and off, sizes them for the device's rate, hands … |
 | `DiagnosisPage.h` | 26 | 2.3: the "Diagnose" page of the settings window (Diagnosis.cpp). |
 | `FreezeBadge.h/cpp` | 99 | The "CHORD FREEZE" pill over the live display (2.1): visible while the harmony is frozen, whatever froze it (button, MIDI, nod, the scroll flick), and flashing for a … |
-| `IntonationView.h/cpp` | 410 | 2.4: the intonation display ("Intonationsanzeige"), a calm stage view of how in tune the note is. |
+| `IntonationView.h/cpp` | 411 | 2.4: the intonation display ("Intonationsanzeige"), a calm stage view of how in tune the note is. |
 | `LayoutCheck.h/cpp` | 915 | "ViolinMIDI --layout-check" (2.1, also the first part of --selftest): lays out the real main window in every configuration that matters - the window with Feste Tonart … |
 | `Main.cpp` | 446 | VioLogic (formerly Archet, first ViolinMIDI) - plays virtual instruments from the pitch of a violin. |
 | `MainComponent.h/cpp` | 5500 | The main window: the emblem and the presets across the top, the live display below them, the settings in columns (in the order the signal takes), one status line at … |
@@ -118,9 +118,9 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 |--------------|----|-------------------------------|
 | `Harness.h` | 263 | Runs the engine over a signal and decodes the MIDI it produced. |
 | `Synth.h` | 209 | Test signal generator: a simple bowed/plucked string model with known pitch. |
-| `test_24e.h` | 728 | Tests for 2.4 area E: the open strings and tone fingerprints of the calibration (step 8, the 3rd position), the string-brightness index (StringToneEstimator) and the … |
+| `test_24e.h` | 740 | Tests for 2.4 area E: the open strings and tone fingerprints of the calibration (step 8, the 3rd position), the string-brightness index (StringToneEstimator) and the … |
 | `test_24s.h` | 542 | tests of 2.4 (S): Auto-Scale, the live key finder for the harmonies (core/AutoScale.h), its way through the Engine into the output stage (R5e) and the audio voices, … |
-| `test_24t.h` | 408 | Tests for 2.4, area T: the target-note and intonation display (core/Intonation, the engine's meter). |
+| `test_24t.h` | 481 | Tests for 2.4, area T: the target-note and intonation display (core/Intonation, the engine's meter). |
 | `test_audio23.h` | 465 | Tests for 2.3, area A: the audio harmonizer's input pitch while the jump guard holds a leap (AudioPitchGuard), the harmonizer's octave filter keeping the intervals of … |
 | `test_audio231.h` | 528 | Tests for 2.3.1, from the violinist's diagnosis of 2.3.0: 1. |
 | `test_bleed23.h` | 311 | tests for the 2.3 open-string bleed suppression (core/BleedGuard.h, Settings::bleedSuppression, "Leersaiten-Dämpfung"). |
@@ -141,7 +141,7 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `test_harmonizer.h` | 1153 | tests for the Harmonizer (the harmony voices played with the violin's own sound). |
 | `test_harmonizer22.h` | 463 | Tests for the 2.2 harmonizer: loop level ramp, tone per voice, the root in the harmony, freeze crossfade, soft limiter, trim and clip LED, level curve, and the … |
 | `test_integration22.h` | 390 | Tests for the 2.2 audio harmony next to the MIDI harmony (Engine::updateHarmonizerFrame and Engine::process): one glissando-lock decision for both, no bend jumps … |
-| `test_main.cpp` | 1449 | automated tests for the pitch-to-MIDI core. |
+| `test_main.cpp` | 1450 | automated tests for the pitch-to-MIDI core. |
 | `test_marker.h` | 315 | tests for the colour marker on the scroll (2.1, app/CameraMarker.h): HSV, the pipette on synthetic frames (and its warnings), and the finder in camera frames, with … |
 | `test_midiout22.h` | 268 | tests for the MIDI output switches of 2.2 (Settings::midiMain "MIDI-Hauptstimme", midiHarmony "MIDI-Harmonien"; Engine::filterMidiOutputs): a switched-off output … |
 | `test_octavefreeze22.h` | 230 | Tests for the double-string harmony freeze (OctaveShifter, 2.2 review fixes): the freeze follows the stage (armed before the note, mode switch, panic), a re-freeze … |

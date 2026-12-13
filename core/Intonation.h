@@ -88,7 +88,9 @@ public:
         /** The deviation against the other reference (the engine measures, the window chooses). */
         float centsFor (Reference r) const noexcept   { return temperedCents - (r == Reference::Just ? justOffset : 0.0f); }
         /** How far a slow vibrato may still move the mean while provisional (cents): a verdict that this could
-            change is not given yet. */
+            change is not given yet. While provisional, `vibrato` is at least half the pitch's range over the
+            first average's window (at least 0.85 of a 4.5 to 7 Hz vibrato's width; the mean may still be off
+            by up to 0.30 of it). */
         float slack() const noexcept   { return provisional ? vibrato * kProvisionalShare : 0.0f; }
     };
 
@@ -99,7 +101,8 @@ public:
 
     /** Flat / in tune / sharp for a deviation, with hysteresis: `previous` in tune stays in tune up to
         kInTuneCents + kStateHysteresisCents. `slack`: the deviation may still be off by this much; a verdict
-        it could change is None (no verdict yet). */
+        it could change is not given: then `previous` stays (None: no verdict yet; a verdict already given is
+        not taken back while the slack is still there). */
     static State classify (float cents, State previous, float slack = 0.0f) noexcept;
 
     /** The reading in one 64-bit word, for the meters between the audio thread and the window
@@ -149,6 +152,7 @@ private:
     Box boxA, boxB;
     float ref = 0.0f;          // the pitch the averages are measured from (numerical range)
     float vibSquare = 0.0f;    // mean square of the excursion, semitones^2
+    float vibWeight = 0.0f;    // the same smoothing of a constant 1: corrects vibSquare for its start at 0
     int awayCandidate = -1, awayHops = 0, leapRun = 0, gapHops = 0;
     State lastState = State::None;
     Reading out;

@@ -63,7 +63,7 @@ Intonation::State Intonation::classify (float cents, State previous, float slack
         return State::InTune;
     if (away - margin > limit)
         return cents > 0.0f ? State::Sharp : State::Flat;
-    return State::None;   // could still go either way
+    return previous;   // could still go either way: no verdict yet, and one already given is not taken back
 }
 
 const char* Intonation::pitchName (int note) noexcept
@@ -114,7 +114,7 @@ void Intonation::reset() noexcept
 {
     boxA.clear();
     boxB.clear();
-    ref = vibSquare = 0.0f;
+    ref = vibSquare = vibWeight = 0.0f;
     awayCandidate = -1;
     awayHops = leapRun = gapHops = 0;
     lastState = State::None;
@@ -128,9 +128,10 @@ void Intonation::restart (int note, float pitch) noexcept
     boxA.clear();
     boxB.clear();
     ref = pitch;
-    vibSquare = 0.0f;
+    vibSquare = vibWeight = 0.0f;
     awayCandidate = -1;
     awayHops = leapRun = 0;
+    lastState = State::None;   // a new target: the verdict starts again
     out.note = std::max (0, std::min (127, note));
     out.active = true;
     ++out.serial;
@@ -225,11 +226,26 @@ const Intonation::Reading& Intonation::update (const Input& in) noexcept
         leapRun = 0;
     }
 
-    // the vibrato apart from the mean
+    // the vibrato apart from the mean: a smoothed mean square, corrected for its start at 0 (vibWeight is the
+    // same smoothing of a constant 1), so the width is not too small in a note's first quarter second
     const float excursion = pitch - mean;
     vibSquare += (excursion * excursion - vibSquare) * vibCoeff;
+    vibWeight += (1.0f - vibWeight) * vibCoeff;
     out.excursion = excursion * 100.0f;
-    out.vibrato = std::sqrt (2.0f * vibSquare) * 100.0f;
+    out.vibrato = std::sqrt (2.0f * vibSquare / std::max (vibWeight, 1.0e-6f)) * 100.0f;
+    if (out.provisional)
+    {
+        // the provisional verdict's slack must not come from too small a width: the excursions measured so
+        // far are against a mean that was still forming. Half the range of the last 1/6 s is at least 0.85
+        // of a 4.5 to 7 Hz vibrato's width (that window holds at least three quarters of a period).
+        float lo = boxA.buf[0], hi = boxA.buf[0];
+        for (int i = 1; i < boxA.count; ++i)
+        {
+            lo = std::min (lo, boxA.buf[i]);
+            hi = std::max (hi, boxA.buf[i]);
+        }
+        out.vibrato = std::max (out.vibrato, (hi - lo) * 50.0f);
+    }
 
     finish (in);
     return out;
@@ -242,7 +258,7 @@ void Intonation::finish (const Input& in) noexcept
     out.inScale = in.key.valid() && ((in.key.mask >> pitchClass (out.note)) & 1u) != 0;
     out.temperedCents = (out.meanPitch - (float) out.note) * 100.0f;
     out.cents = out.centsFor (in.reference);
-    out.state = classify (out.cents, lastState, out.slack());
+    out.state = out.settled ? classify (out.cents, lastState, out.slack()) : State::None;   // no verdict before the first average
     lastState = out.state;
     const float target = (float) out.note + (in.reference == Reference::Just ? out.justOffset * 0.01f : 0.0f);
     out.targetHz = noteHz (target, in.a4Hz > 0.0f ? in.a4Hz : 440.0f);

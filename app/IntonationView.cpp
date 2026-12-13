@@ -87,7 +87,8 @@ void IntonationMeter::show (uint64_t packedReading, float a4Hz, bool detectionOn
     reading = vm::Intonation::unpack (packedReading);
     a4 = a4Hz > 0.0f ? a4Hz : 440.0f;
     enabled = detectionOn;
-    state = enabled && reading.active ? vm::Intonation::classify (reading.centsFor (ref), state, reading.slack()) : State::None;
+    state = enabled && reading.active && reading.settled ? vm::Intonation::classify (reading.centsFor (ref), state, reading.slack())
+                                                         : State::None;   // a new note: the verdict starts again
     update();
 }
 
@@ -108,7 +109,7 @@ void IntonationMeter::setReference (Reference r)
         return;
     ref = r;
     state = State::None;   // the hysteresis starts again on the new deviation
-    if (enabled && reading.active)
+    if (enabled && reading.active && reading.settled)
         state = vm::Intonation::classify (reading.centsFor (ref), state, reading.slack());
     update();
 }

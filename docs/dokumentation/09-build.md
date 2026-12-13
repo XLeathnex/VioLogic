@@ -30,7 +30,7 @@ warnungsfrei übersetzt. Mindestziel ist macOS 11.0, die App ist ein Universal B
 `violinmidi_tests` ist ein eigener, kleiner Harness ohne Test-Framework
 (`tests/test_main.cpp`, `tests/Harness.h`): eine Tabelle `kTests` mit Name und Funktion, `check()`
 zählt Fehler pro Gruppe, am Ende „N test group(s) run, M failed“. Auf dem Stand vom 13.12.2026
-(2.4 mit allen vier Teilen) laufen **235 Testgruppen**
+(2.4 mit allen vier Teilen) laufen **236 Testgruppen**
 fehlerfrei (Linux, Release-Build, im Rahmen dieser Dokumentation geprüft).
 
 **Prinzip:** Jeder Test erzeugt ein geigenähnliches Signal mit bekannter Tonhöhe
