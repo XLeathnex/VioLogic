@@ -2,7 +2,8 @@
 
 Das Einmessen (2.1, „Automatisches Einmessen“) stellt die Erkennungswerte eines Geigen-Presets und
 die Klangwerte des Harmonizers aus Aufnahmen der eigenen Geige ein, statt dass der Spieler sie von
-Hand sucht. Die Teile:
+Hand sucht. Seit 2.4 misst es außerdem die leeren Saiten und den Klang jeder Saite in der 1. und
+3. Lage (Kapitel 8.3). Die Teile:
 
 | Datei | Inhalt |
 |--------|--------------|
@@ -10,6 +11,7 @@ Hand sucht. Die Teile:
 | `core/CalibrationProtocol.cpp` | Instrument, Schritte, Ziele, `LiveCounter` (Fortschritt während einer Aufnahme) |
 | `core/CalibrationAnalysis.cpp` | Durchläufe, Referenz, Metriken, Erkennungswerte, Totzone, Steuerung (rund 2000 Zeilen) |
 | `core/CalibrationSound.cpp` | der Harmonizer-Teil: Kurvenpunkte und Pegel pro Saite |
+| `core/CalibrationTone.cpp` | 2.4: Tonhöhe und Ausklingzeit der leeren Saiten, Klang-Fingerabdrücke (`analyseTone`) |
 | `core/CalibrationText.cpp` | deutsche Texte (Schritte, Befunde) |
 | `core/CalibrationReport.*` | Profimodus-Ordner schreiben und lesen |
 | `core/CalibrationExample.*` | synthetische Hörbeispiele für jeden Schritt (2.2) |
@@ -19,21 +21,26 @@ Hand sucht. Die Teile:
 
 ### Das Protokoll
 
-Vor Schritt 1 kommt eine **Ruhe-Messung** (Grundrauschen). Dann sieben Schritte, jeder mit einer
-Aufnahme pro Saite (`kSteps = 7`), im Profimodus ein achter mit Doppelgriffen (`kStepsPro = 8`,
-offene Quinte, Oktave, Terz und Sexte):
+Vor Schritt 1 kommt eine **Ruhe-Messung** (Grundrauschen). Dann die sieben Schritte von 2.1
+(`kSteps = 7`), jeder mit einer Aufnahme pro Saite; Schritt 7 nur auf der E-Saite, in drei
+Varianten. Seit 2.4 folgt als Schritt 8 die 3. Lage auf jeder Saite unter E, und im Profimodus
+kommen zuletzt die Doppelgriffe (seit 2.2: offene Quinte, Oktave, Terz und Sexte).
+Die Nummer auf der Seite ist die Spielreihenfolge (`stepOrder`, `stepCount`); im Code bleiben die
+Werte der Aufzählung `Step` fest (Doppelgriffe 8, 3. Lage 9, `kStepMax = 9`); so stehen sie auch
+in der Datei `takes.tsv` eines Profimodus-Ordners:
 
 | Schritt | Titel (`stepTitle`) | Wozu (`stepTarget`) |
-|---|---|---|
+|--|-------|------------|
 | 0 | Ruhe-Messung | Grundrauschen (Ruhepegel) |
-| 1 | Leersaiten lang | Grundpegel pro Saite, Einschwingen, Oktavschutz-Basis, Formant-Referenz |
+| 1 | Leersaiten lang | Grundpegel pro Saite, Einschwingen, Oktavschutz-Basis, Formant-Referenz; 2.4 Tonhöhe und Ausklingzeit der leeren Saite (etwa 4 s halten, dann frei ausklingen lassen) |
 | 2 | Leersaiten kurz | In-/Out-Hysterese, Release, sauberes Ausklingen |
 | 3 | Leersaiten staccato | Transienten, Knackser beim Bogenwechsel, minimale Attack-Latenz |
 | 4 | Lauf auf jeder Saite, legato | Übergänge ohne Glissando-Fehlauslöser, Phasenstabilität des Harmonizers |
 | 5 | Lauf auf jeder Saite, détaché | Alltags-Spielgefühl, Durchgangstöne im Hybrid-Modus, Saiten-Balance |
 | 6 | Lauf auf jeder Saite, staccato | schnelle Notenfolgen, Oktavsprung-Sicherheit, Neuanschlag |
-| 7 | E-Saite, 3. Lage | High-Cut- und Formant-Kurve im oberen Register |
-| 8 | Doppelgriffe (Profimodus) | Aufnahmen für die Doppelgriff-Erkennung (noch ohne Auswertung) |
+| 7 | E-Saite, 3. Lage | High-Cut- und Formant-Kurve im oberen Register; 2.4 auch der Fingerabdruck der 3. Lage auf E |
+| 8 | 3. Lage auf jeder Saite (2.4) | Klang-Fingerabdruck der 3. Lage: Saite und Lage für den Piezo-EQ erkennen |
+| 9 | Doppelgriffe (Profimodus) | Aufnahmen für die Doppelgriff-Erkennung (noch ohne Auswertung) |
 
 Seit 2.2 kann man sich jeden Schritt vorspielen lassen: `CalibrationExample` synthetisiert ein
 kurzes Beispiel (höchstens 4,5 s, Spitze 0,35), das der `AudioHost` als „One-Shot“ in den Ausgang
@@ -57,7 +64,16 @@ Sprung-Wächter, Brücke, tiefster Ton …), die **Kamera-Totzone** und die **Kl
 Harmonizers (Formant- und High-Cut-Kurvenpunkte, Pegel pro Saite; der Klangteil vergleicht 20
 Terzbänder zwischen 100 Hz und 8 kHz). Insgesamt 17 Werte (`SoundValues` und Erkennungswerte).
 Die Auswertung läuft parallel (`parallelFor`), ist aber **deterministisch**: dieselben Aufnahmen
-geben mit jeder Zahl von Threads dasselbe Ergebnis.
+geben mit jeder Zahl von Threads dasselbe Ergebnis. Den Harmonizer misst sie seit 2.4 mit neutralem
+Piezo-EQ (`neutralised()`).
+
+**Saitendaten (2.4):** Am Ende der Auswertung misst `analyseTone` (`core/CalibrationTone.cpp`) pro
+Saite direkt aus den Aufnahmen, ohne Kandidatenwerte: die Tonhöhe der leeren Saite (Median der
+klaren Frames von Schritt 1), ihre Ausklingzeit T40 (Ausgleichsgerade durch den freien Abfall nach
+den Strichen von Schritt 1; „hochgerechnet“, wenn die Aufnahme vorher endet) und die
+Klang-Fingerabdrücke der 1. Lage (Schritt 5) und der 3. Lage (Schritt 8, auf E Schritt 7). Die
+Werte gehen in die Saitendaten des Geigen-Presets (`stringCal`, `stringTone`); der Befund
+`string-data` fasst sie zusammen. Einzelheiten in Kapitel 8.3.
 
 Das Ergebnis ist pro Wert ein `Change` (vorher, nachher, gewünscht, Grenze, Begründung) und ein
 Gesamturteil `Verdict`: `ok`, `values` (Werte geändert), `setup` (am Aufbau stimmt etwas nicht, z. B.
@@ -67,7 +83,10 @@ Problem – ein Fall für die Entwickler).
 **Profimodus:** Zusätzlich zum Normalmodus legt er einen Ordner an mit allen Aufnahmen (WAV), der
 Telemetrie (CSV) und einem Bericht (JSON, Schema `"viologic-calibration/1"`). Mit
 `violinmidi_calibrate` lässt sich ein solcher Ordner nach einer Programmänderung erneut auswerten –
-so entstanden die Messzahlen der CHANGELOG-Einträge seit 2.2 (46 Aufnahmen vom 30.11.2026).
+so entstanden die Messzahlen der CHANGELOG-Einträge seit 2.2 (46 Aufnahmen vom 30.11.2026). Seit
+2.4 hat jeder Eintrag unter `measurements.strings` des Berichts zusätzlich `openHz`, `decayMs`,
+`decayExtrapolated`, `tone1st` und `tone3rd`. Die Sitzung vom 30.11.2026 kennt Schritt 8 noch
+nicht; sie ergibt hochgerechnete Ausklingzeiten und Fingerabdrücke der 3. Lage nur für E.
 
 ::: warum
 **Warum offline durch die echte Engine, statt Kennwerte direkt aus dem Signal zu berechnen?** Weil
@@ -100,7 +119,7 @@ Bild wird nur berechnet, wenn das Kamera-Fenster zu sehen ist oder die Kamera et
 
 ## Statusrückmeldung und MIDI-Fernsteuerung {#fernsteuerung}
 
-**Fernsteuerung (1.3, `app/MidiRemote.*`):** Jedes der rund 70 Bedienelemente (`app/Params.cpp`)
+**Fernsteuerung (1.3, `app/MidiRemote.*`):** Jedes der 77 Bedienelemente (`app/Params.cpp`, Stand 2.4)
 kann per „Lernen“ einem Controller oder einer Note eines MIDI-Eingangs zugewiesen werden
 (Rechtsklick → MIDI lernen, dann den Regler am Controller bewegen). Schalter reagieren auf
 Note-on/off oder Controller ≥ 64 / < 64, Auswahlfelder schalten weiter oder wählen direkt, Regler
@@ -135,7 +154,7 @@ VioLogic speichert auf drei Ebenen, mit klar getrennten Zuständigkeiten:
   <text x="22" y="78" font-size="9">Bewegung, Bend-Bereich, Dynamik</text>
   <text x="22" y="94" font-size="9">Tonart, Skala, Filter, Ton halten</text>
   <text x="22" y="110" font-size="9">Harmonie, Voicing, Kanäle, MPE</text>
-  <text x="22" y="126" font-size="9">Harmonizer: Kurven, Ensemble, Pegel</text>
+  <text x="22" y="126" font-size="9">Harmonizer: Kurven, Pegel, Ensemble, EQ</text>
   <text x="22" y="142" font-size="9">Überlappung, Ausklingen, Ansprache</text>
   <text x="22" y="158" font-size="9">MIDI-Schalter, Double-String</text>
   <rect x="235" y="20" width="210" height="150" rx="8" fill="#fff" stroke="#22b07c" stroke-width="1.4"/>
@@ -146,7 +165,7 @@ VioLogic speichert auf drei Ebenen, mit klar getrennten Zuständigkeiten:
   <text x="247" y="110" font-size="9">tiefster Ton (= Saitenzahl)</text>
   <text x="247" y="126" font-size="9">Leersaiten-Dämpfung (2.3)</text>
   <text x="247" y="142" font-size="9">Kamera-Totzone, Pegel pro Saite</text>
-  <text x="247" y="158" font-size="9">2.4: Saiten-Kalibrierung</text>
+  <text x="247" y="158" font-size="9">2.4: Dämpfungs-Optionen, Saitendaten</text>
   <rect x="460" y="20" width="210" height="150" rx="8" fill="#fff" stroke="#47494e" stroke-width="1.4"/>
   <text x="565" y="40" text-anchor="middle" font-weight="700">App-weit</text>
   <text x="565" y="56" text-anchor="middle" font-size="8.5" fill="#5d626b">AppSettings, ViolinMIDI.settings</text>
@@ -171,13 +190,20 @@ VioLogic speichert auf drei Ebenen, mit klar getrennten Zuständigkeiten:
   dürfen kopiert, umbenannt und von Hand bearbeitet werden. Ganz oben im Menü stehen Werks-Presets
   wie „Lowest Latenz“.
 - **Geigen-Presets / Profile** (2.1, `core/Profiles.*`, `app/ProfileStore.*`): Was zu einer Geige
-  mit ihrem Tonabnehmer gehört (`ProfileValues`, 16 Felder: die 14 Erkennungswerte einschließlich
-  Leersaiten-Dämpfung, die Kamera-Totzone und die Pegelkurve pro Saite). Ein Sound-Preset ändert
-  diese Werte nicht (`keepOnPresetLoad`), das Einmessen setzt sie für das aktive Profil. Die Profile
+  mit ihrem Tonabnehmer gehört (`ProfileValues`, 19 Felder: 17 Tabellenfelder – die
+  Erkennungswerte, die Leersaiten-Dämpfung und seit 2.4 ihre drei Optionen –, die Kamera-Totzone und
+  die Pegelkurve pro Saite). Seit 2.4 trägt ein Geigen-Preset außerdem die **Saitendaten** des
+  Einmessens: Tonhöhe und Ausklingzeit jeder leeren Saite (`stringCal`) und ihre
+  Klang-Fingerabdrücke in der 1. und 3. Lage (`stringTone`), im Profil-JSON unter eigenen
+  Schlüsseln; ein Profil von 2.3 hat sie nicht, seine Saiten gelten als nicht gemessen. Ein
+  Sound-Preset ändert diese Werte nicht (`keepOnPresetLoad`), das Einmessen setzt sie für das aktive
+  Profil. Die Profile
   stehen als ein JSON-Text unter `"instrumentProfiles"` in derselben Datei und werden **in einem
   Speichervorgang mit den einfachen Schlüsseln** geschrieben – nach einem Absturz können beide nie
   auseinanderlaufen. Weicht beim Start das aktive Profil von den einfachen Schlüsseln ab, hat eine
-  andere Version sie geändert: Das Profil gewinnt, und die App meldet den Unterschied.
+  andere Version sie geändert: Das Profil gewinnt, und die App meldet den Unterschied. Felder, die
+  die zuletzt schreibende Version noch nicht kannte, zählen dabei nicht (vor 2.3 der Schalter der
+  Leersaiten-Dämpfung, vor 2.4 seine drei Optionen).
 
 ::: warum
 **Warum die Trennung Geigen-Preset / Sound-Preset (2.1)?** Bis 2.0 lagen alle Werte in den Presets.

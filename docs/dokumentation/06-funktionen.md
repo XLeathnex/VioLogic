@@ -58,7 +58,7 @@ blendet sie aus.
 
 | Element | Feld / Ort | Wirkung und Zusammenspiel |
 |---|---|---|
-| Geigen-Preset | `ProfileStore`, `ProfileValues` | wählt das Profil; lädt die 16 Profilwerte. Ein Sound-Preset ändert sie nicht. |
+| Geigen-Preset | `ProfileStore`, `ProfileValues` | wählt das Profil; lädt die 19 Profilwerte und (2.4) die Saitendaten des Einmessens. Ein Sound-Preset ändert sie nicht. |
 | Pegel | `Meter::levelDb`, Eingangsspitze | Anzeige mit In-/Out-Marken |
 | Verstärkung | `inputGainDb` | nur Analyse; nicht der Harmonizer (`harmonyTrimDb`) |
 | In-Schwelle | `gateDb` (−45 dBFS) | über ihr darf eine Note beginnen; Leerlauf-Abschaltung 18 dB darunter |
@@ -71,7 +71,7 @@ blendet sie aus.
 | Ansprache | `response` (Schnell/Normal/Sicher/Ganz sicher) | Fenster des Detectors und alle Bestätigungen (5.3); „Ganz sicher“ auch `CertainGate` im Harmonizer |
 | Saiten / Tiefster Ton | `lowestNote` (34) | Suchbereich, Hochpass, leere Saiten (Leersaiten-Prüfung, BleedGuard, Einmessen); 4–7 Saiten |
 | Kammerton | `a4Hz` (440, UI 430–450) | alle Umrechnungen Hz ↔ Note |
-| Tracking-Filter | `octaveAttackGuard/Ms`, `octaveSustainGuard/Ms`, `jumpGuard` + 3 Werte, `bridgeMs`, `bleedSuppression`; 2.4 `bleedStrength`, `bleedWindowMs`, `bleedRetrigger` | fünf Schutzfunktionen in einem Feld (Kapitel 5.3, 5.7); im Geigen-Preset, nur die drei Optionen der Leersaiten-Dämpfung (2.4, Kapitel 8.2) im Sound-Preset |
+| Tracking-Filter | `octaveAttackGuard/Ms`, `octaveSustainGuard/Ms`, `jumpGuard` + 3 Werte, `bridgeMs`, `bleedSuppression`; 2.4 `bleedStrength`, `bleedWindowMs`, `bleedRetrigger` | fünf Schutzfunktionen in einem Feld (Kapitel 5.3, 5.7); im Geigen-Preset, seit 2.4 samt den drei Optionen der Leersaiten-Dämpfung (Kapitel 8.2) |
 | Artikulation | `articulation` (Aus/Sanft/Stark) | Anschlagstärke aus der Steigung des Einsatzes |
 
 ### Spalte „Tonhöhe“
@@ -100,7 +100,7 @@ blendet sie aus.
 |---|---|---|
 | Harmonie | `triad`, `triadChannel` (2) | R4; mit `audioHarmony` auch als Klang |
 | Grundton in Harmonien | `rootInHarmony` | R4h; im Harmonizer `Frame::root` |
-| Voicing | `voicing`, `voicingVoices`, `freeVoicing`, `voicingEdited` | Matrix im Harmonizer-Fenster, „FV“ |
+| Voicing | `voicing`, `voicingVoices`, `freeVoicing`, `voicingEdited` | Matrix unter dem Voicing-Menü („…“), „FV“ |
 | Harmonie-Modus | `harmonyMode` bzw. `chordMode` | diatonisch/chromatisch; bei externen Chords Pentatonik/Diatonisch/Hybrid A/B |
 | Glissando-Sperre | `glissLock` | R4g, MIDI und Audio |
 | Double | `doubleString` | Beta; schränkt andere Funktionen ein (`DoubleString::restrict`) |
@@ -119,21 +119,22 @@ blendet sie aus.
 ## Nebenfenster
 
 | Fenster | Datei | Inhalt |
-|---|---|---|
-| Harmonizer … | `app/VoicingPanel.*`, `app/CurveEditor.*` | Audio-Harmonizer an/aus, Pegel, Trim, Kurven (Formant, High-Cut, Pegel), Voicing-Matrix, Drop Voicing, Ensemble, Stereo, Vibrato-Kopplung, Tonhöhen-Glättung, Nur Harmoniestimmen, Ausgabegerät und Kanalpaar |
+|----|-----|----------|
+| Harmonizer … | `app/AudioPanel.*`, `app/CurveEditor.*` | Audio-Harmonizer an/aus, Pegel, Trim, Kurven (Formant, High-Cut, Pegel), Drop Voicing, Ensemble, Stereo, Vibrato-Kopplung, Tonhöhen-Glättung, Nur Harmoniestimmen, Ausgabegerät und Kanalpaar; 2.4 unten der Piezo-EQ: „Piezo Harshness Tame“ (0–100 %, 65 %), „Low-String Presence“ (0 bis +6 dB, +2 dB) und „Saite / Lage (geschätzt)“ (Kapitel 8.3) |
+| Voicing-Matrix („…“ am Voicing-Menü) | `app/VoicingPanel.*` | Stimmen der Harmonieart von −24 bis +24 Halbtönen, bis zu 10 Stimmen; verändert: „FV“ |
 | Tracking-Filter („…“) | `app/TrackingPanel.*` | Anstreich-Schutz, Oktavsprung-Sperre, Sprungschutz, Überbrückung, Leersaiten-Dämpfung; 2.4 deren Stärke, Abklingfenster und Re-Trigger |
 | Externe Chords („…“) | `app/ChordPanel.*` | MIDI-Eingang, Trenn-Note, ganzes Keyboard, Latch, Hybrid-B-Zeit, Akkord zurücksetzen |
 | Auto-Scale („…“, 2.4) | `app/AutoScalePanel.*` | Confidence-Schwelle, Analysefenster, Lock Scale, „Erkannt: …“ |
 | Intonationsanzeige (Klick, 2.4) | `app/IntonationView.*` | Bezug Temperiert / Rein (Tonart), ein- und ausblenden |
 | Kamera … | `app/CameraPanel.*` | Kamera wählen, Vorschau, Pad (Achsen, Controller, Totzone, Kurven), Marker-Pipette, Gesten, Bogenhand, Kamera-Presets |
 | Einmessen … | `app/CalibrationWizard.*` | Normal- oder Profimodus, Schritte mit Beispielen, Bericht, Übernehmen |
-| Einstellungen … | `app/SettingsPanel.*`, `app/AudioPanel.*`, `app/MappingPanel.*`, `app/DiagnosisPage.h`, `app/AboutPanel.*` | Audio-Gerät und Puffer, MIDI-Ports, Fernsteuerung und Rückmeldung, Zuordnungen, Diagnose, Versionen |
+| Einstellungen … | `app/SettingsPanel.*`, `app/MappingPanel.*`, `app/DiagnosisPage.h`, `app/AboutPanel.*` | Audio-Gerät und Puffer, MIDI-Ports, Fernsteuerung und Rückmeldung, Zuordnungen, Diagnose, Versionen |
 | Performance-Ansicht | `app/PerformanceView.*` | große Schaltflächen und Anzeigen (Freeze, Presets, Last, Akkord; 2.4 Intonationsanzeige und Auto-Scale-Tonart) |
 
 ## MIDI-steuerbare Parameter
 
 Die folgende Liste ist `app/Params.cpp` entnommen, in der Reihenfolge der Zuordnungs-Übersicht
-(Stand 2.4: 75 Einträge; eng verwandte Paare stehen in einer Zeile). Art: S = Schalter,
+(Stand 2.4: 77 Einträge; eng verwandte Paare stehen in einer Zeile). Art: S = Schalter,
 A = Auswahl, R = Regler, T = Aktion (Taster). Neu in 2.4 sind die mit † markierten.
 
 | Kennung | Name | Art | Feld |
@@ -165,6 +166,8 @@ A = Auswahl, R = Regler, T = Aktion (Taster). Neu in 2.4 sind die mit † markie
 | `dropVoicing` | Drop-Voicing (Audio) | S | `dropVoicing` |
 | `ensemble` | Ensemble-Entkopplung | R | `ensemble` |
 | `harmonyPitchSmoothing` | Tonhöhen-Glättung (Audio) | R | `harmonyPitchSmoothing` |
+| `piezoTame` † | Piezo Harshness Tame (Audio) | R | `piezoTame` (0…1) |
+| `lowPresenceDb` † | Low-String Presence (Audio) | R | `lowPresenceDb` (0…6 dB) |
 | `dryKill` | Nur Harmoniestimmen (Wet) | S | `dryKill` |
 | `freezeSolo` | Freeze Solo | S | `freezeSolo` |
 | `freezeHarmony` | Freeze Harmonie | S | `freezeHarmony` |
@@ -230,7 +233,8 @@ Zusammenspiel. Die wichtigsten Wechselwirkungen:
 | Freeze Harmonie scharf ist, aber nichts klingt | die nächste Harmonie wird eingefroren; im Audio erst nach 0,25 s Ton | R7a, `kFreezeLeadInSec` |
 | Ton halten an ist | gehaltene Noten werden nicht gebogen, klingen nicht nach (R8f) und enden unter Out | R1c, R2, R8f |
 | die Kamera eine Bogenumkehr ankündigt | genügt ein flacherer Einbruch für einen neuen Strich; ohne Kamera exakt 2.0-Verhalten | B1–B7 |
-| ein Sound-Preset geladen wird | bleiben Geigen-Preset-Werte und Verkabelung; Freezes und Auto-Scale-Lock werden nicht gespeichert; die drei Optionen der Leersaiten-Dämpfung (2.4) kommen aus dem Preset, ihr Schalter nicht | `keepOnPresetLoad`, `SettingsText` |
+| ein Sound-Preset geladen wird | bleiben Geigen-Preset-Werte (seit 2.4 auch die Optionen der Leersaiten-Dämpfung und die Saitendaten) und Verkabelung; Freezes und Auto-Scale-Lock werden nicht gespeichert; der Piezo-EQ kommt aus dem Preset | `keepOnPresetLoad`, `SettingsText` |
 | die Leersaiten-Dämpfung aus ist | läuft nichts davon, Verhalten exakt wie 2.2 | `BleedGuard` |
+| der Audio-Harmonizer läuft | schätzt VioLogic Saite und Lage und führt den Piezo-EQ nach; Geige und Stimmen bekommen ihn, die Erkennung nie; ohne Harmonizer rechnet beides nicht | `Engine::renderVoices`, `StringToneEstimator` |
 | Auto-Scale die Harmonie-Quelle ist | rechnet die Ausgabestufe mit der gefundenen Tonart: Harmonie, Tonart- und Pentatonik-Filter, damit auch die Audio-Stimmen; der Finder hört vor dem Filter; externe Chords wirken nicht; mit Double-String aus | `Engine::keyed`, `autoScaleHop`, R5e |
 | die Intonationsanzeige „Rein (Tonart)“ zeigt | zählen die Stufen der aktiven Tonart: feste Tonart, Akkord-Skala der externen Chords oder die Tonart von Auto-Scale | `Engine::intonationKey` |

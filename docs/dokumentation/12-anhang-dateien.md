@@ -3,8 +3,7 @@
 ::: kapitelvorspann
 Alle Quelldateien mit Zeilenzahl (Kopf- und Implementierungsdatei zusammen) und dem ersten Satz
 ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (Stand 13.12.2026:
-2.4 mit Leersaiten-Unterdrückung, Auto-Scale und Intonationsanzeige, ohne das Einmessen der
-1./3. Lage). Kapitel 2 ordnet die Dateien in Gruppen.
+2.4 mit allen vier Teilen). Kapitel 2 ordnet die Dateien in Gruppen.
 :::
 
 **Weitere Dateien im Repository:** `CMakeLists.txt` (Projekt, Version, Ziele), `app/CMakeLists.txt`
@@ -22,14 +21,15 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `AutoScale.h/cpp` | 536 | Auto-Scale (2.4): the key and scale of the notes just played, for the harmony voices (Settings::harmonySource == HarmonySource::AutoScale). |
 | `Biquad.h` | 55 | second-order filter section (RBJ cookbook formulas). |
 | `BleedGuard.h/cpp` | 757 | 2.3 open-string bleed suppression ("Leersaiten-Dämpfung", Settings::bleedSuppression). |
-| `Calibration.h` | 322 | automatic calibration (2.1, "Automatisches Einmessen"). |
-| `CalibrationAnalysis.cpp` | 1991 | calibration: the passes over the takes, the reference notes, the metrics, the detection values, the dead zone and the orchestration of the analysis (see Calibration.h). |
-| `CalibrationExample.h/cpp` | 318 | calibration (2.2): the sound examples of the wizard. |
-| `CalibrationInternal.h` | 196 | calibration: helpers shared by the Calibration*.cpp files (statistics, the worker pool, engine runs, the detailed evaluation, the harmonizer part and the finding texts). |
-| `CalibrationProtocol.cpp` | 489 | calibration: instrument, protocol, goals, take names and the live counter (see Calibration.h). |
-| `CalibrationReport.h/cpp` | 874 | the Profimodus diagnosis folder of the calibration (2.1). |
+| `Calibration.h` | 333 | automatic calibration (2.1, "Automatisches Einmessen"). |
+| `CalibrationAnalysis.cpp` | 2008 | calibration: the passes over the takes, the reference notes, the metrics, the detection values, the dead zone and the orchestration of the analysis (see Calibration.h). |
+| `CalibrationExample.h/cpp` | 327 | calibration (2.2): the sound examples of the wizard. |
+| `CalibrationInternal.h` | 227 | calibration: helpers shared by the Calibration*.cpp files (statistics, the worker pool, engine runs, the detailed evaluation, the harmonizer part and the finding texts). |
+| `CalibrationProtocol.cpp` | 523 | calibration: instrument, protocol, goals, take names and the live counter (see Calibration.h). |
+| `CalibrationReport.h/cpp` | 891 | the Profimodus diagnosis folder of the calibration (2.1). |
 | `CalibrationSound.cpp` | 1427 | calibration: the harmonizer part - bands, the dry atlas, the search per string zone, the rebuilt curves, the mix level and the Profimodus extras (see Calibration.h). |
-| `CalibrationText.cpp` | 300 | calibration: the German texts of the wizard and the report and the English notes for the developer (see Calibration.h). |
+| `CalibrationText.cpp` | 309 | calibration: the German texts of the wizard and the report and the English notes for the developer (see Calibration.h). |
+| `CalibrationTone.cpp` | 371 | calibration (2.4): the string data of the Geigen-Preset - the open strings' exact pitch and decay (for the open-string suppression) and the tone fingerprints of the … |
 | `Chord.h/cpp` | 841 | chords from a keyboard (2.1, "Externe Chords"). |
 | `ChordFreeze.h` | 107 | the "Harmonie halten" button's two modes (2.3, Chord Freeze). |
 | `ChordTracker.h/cpp` | 602 | the chord keyboard (2.1, "Externe Chords"). |
@@ -37,7 +37,7 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `DiagExport.h` | 414 | 2.3: writes a diagnosis snapshot (DiagRing.h) to a folder. |
 | `DiagRing.h` | 612 | 2.3: the diagnosis recording ("Diagnose-Aufnahme"). |
 | `DoubleString.h/cpp` | 811 | two strings at once (2.2 beta, Settings::doubleString). |
-| `Engine.h/cpp` | 1617 | audio in, MIDI out. Engine::process() is real-time safe after prepare(): no allocation, no locks, provided the output list has enough capacity reserved (see … |
+| `Engine.h/cpp` | 1675 | audio in, MIDI out. Engine::process() is real-time safe after prepare(): no allocation, no locks, provided the output list has enough capacity reserved (see … |
 | `Fft.h` | 84 | 2.4: a small in-place radix-2 FFT (complex, power-of-two sizes). |
 | `GlissDetector.h` | 172 | tells a slide on the string from a finger step (2.2, the glissando lock). |
 | `Harmonizer.h/cpp` | 1708 | the harmony as sound. The harmony voices that go out as MIDI can also be played with the violin's own tone: this class shifts the pitch of the incoming sound, one … |
@@ -45,13 +45,15 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `NoteTracker.h/cpp` | 1565 | turns the per-hop pitch/level stream into MIDI. |
 | `OctaveShifter.h/cpp` | 546 | whole octaves of everything played (2.2 beta, double-string mode). |
 | `OutputStage.h/cpp` | 2274 | the last stage before the MIDI port. |
+| `PiezoEq.h/cpp` | 230 | 2.4: the position-adaptive piezo EQ (spec 2.2). |
 | `PitchDetector.h/cpp` | 883 | monophonic period detector. |
-| `Profiles.h/cpp` | 447 | instrument profiles (2.1). |
+| `Profiles.h/cpp` | 520 | instrument profiles (2.1). |
 | `Scale.h` | 279 | keys, scales and the harmony voices built on a played note. |
-| `SettingsText.h/cpp` | 558 | every engine setting with its name on disk, in one table. |
+| `SettingsText.h/cpp` | 686 | every engine setting with its name on disk, in one table. |
 | `SpscRing.h` | 117 | a lock-free ring between exactly two threads. |
 | `StatusFeedback.h/cpp` | 290 | Status feedback (2.2): the states of the MIDI-bound parameters go back out as MIDI, on the controller or note the user learned for them, so a host (MainStage) or a … |
-| `Types.h` | 260 | shared types. Plain C++17, no dependencies, so the same code runs in the app and in the tests. |
+| `StringTone.h/cpp` | 538 | 2.4: the tone of a string in a position (spec 2.1, 2.2). |
+| `Types.h` | 262 | shared types. Plain C++17, no dependencies, so the same code runs in the app and in the tests. |
 | `WavFile.h` | 179 | WAV files for the calibration report (2.1): mono float32 out; 16, 24 and 32-bit PCM and float32 in (the first channel). |
 
 ## `app/`
@@ -59,13 +61,13 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | Datei | Zeilen | Kopfkommentar der Datei (Original, gekürzt) |
 |--------------|----|-------------------------------|
 | `AboutPanel.h/cpp` | 281 | The window "Ueber VioLogic" (About): the emblem large, the word mark, the version, what the app does and its earlier names, the licence and the project's address. |
-| `AudioHost.h/cpp` | 859 | Connects the audio interface to the engine and the engine to the virtual MIDI port. |
+| `AudioHost.h/cpp` | 875 | Connects the audio interface to the engine and the engine to the virtual MIDI port. |
 | `AudioHostParts.h` | 133 | The parts of AudioHost that decide something, as plain C++ without JUCE, so the tests can check them (2.1): the chord meter packed into one word, the level's lowest … |
-| `AudioPanel.h/cpp` | 931 | The audio harmonizer (the harmony voices made from the violin's own sound), the content of its own window "Audio-Harmonizer". |
+| `AudioPanel.h/cpp` | 1045 | The audio harmonizer (the harmony voices made from the violin's own sound), the content of its own window "Audio-Harmonizer". |
 | `AutoScalePanel.h/cpp` | 311 | The callout of "Auto-Scale" (2.4, the "..." next to "Harmonie-Quelle" while Auto-Scale is chosen): the confidence threshold, the analysis window, "Lock Scale" and the … |
 | `Brand.h/cpp` | 320 | Name, colours, type and the logo. |
-| `CalibrationSession.h/cpp` | 1682 | One run of the automatic calibration (2.1, "Einmessen"): the state machine behind the wizard, the capture thread that cuts the input into takes, and the analysis and … |
-| `CalibrationWizard.h/cpp` | 1607 | The window of the automatic calibration (2.1, "Einmessen", 760 x 560): the intro (mode, strings), one page per step with the strings, the instruction, the level and … |
+| `CalibrationSession.h/cpp` | 1684 | One run of the automatic calibration (2.1, "Einmessen"): the state machine behind the wizard, the capture thread that cuts the input into takes, and the analysis and … |
+| `CalibrationWizard.h/cpp` | 1609 | The window of the automatic calibration (2.1, "Einmessen", 760 x 560): the intro (mode, strings), one page per step with the strings, the instruction, the level and … |
 | `CameraBow.h/cpp` | 496 | The bow hand (2.1, "Bogenhand-Erkennung"). |
 | `CameraLogic.h/cpp` | 1010 | What the camera's picture means: where the violin scroll is moved to (two axes, like an XY pad), and whether the player nods or shakes the head. |
 | `CameraMarker.h/cpp` | 497 | The colour marker on the violin scroll (2.1): the pipette that learns a sticker's colour from the preview, and the finder that looks for it in every camera frame. |
@@ -84,19 +86,19 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `IntonationView.h/cpp` | 408 | 2.4: the intonation display ("Intonationsanzeige"), a calm stage view of how in tune the note is. |
 | `LayoutCheck.h/cpp` | 915 | "ViolinMIDI --layout-check" (2.1, also the first part of --selftest): lays out the real main window in every configuration that matters - the window with Feste Tonart … |
 | `Main.cpp` | 446 | VioLogic (formerly Archet, first ViolinMIDI) - plays virtual instruments from the pitch of a violin. |
-| `MainComponent.h/cpp` | 5440 | The main window: the emblem and the presets across the top, the live display below them, the settings in columns (in the order the signal takes), one status line at … |
+| `MainComponent.h/cpp` | 5449 | The main window: the emblem and the presets across the top, the live display below them, the settings in columns (in the order the signal takes), one status line at … |
 | `MappingPanel.h/cpp` | 590 | The MIDI remote page of the settings window: which port the foot controller is on, and which controller or note moves which parameter. |
 | `MidiRemote.h/cpp` | 783 | Remote control: a MIDI input port, one binding per parameter and MIDI learn. |
 | `OutputRouting.h/cpp` | 222 | Where the harmonizer's voices go (2.1): the output device and channel pair chosen in the harmonizer window, the clock hint when input and output are different … |
 | `PadHud.h/cpp` | 302 | A small translucent XY display for the camera's scroll pad: a crosshair with a crimson cursor where the two values stand, and their percentages below. |
-| `Params.h/cpp` | 431 | Every setting that can be changed from outside the window, in one list: the MIDI mapping table shows exactly these, in this order. |
+| `Params.h/cpp` | 433 | Every setting that can be changed from outside the window, in one list: the MIDI mapping table shows exactly these, in this order. |
 | `PerformanceView.h/cpp` | 770 | 2.2: the performance view ("Performance-Ansicht"): a calm stage view over the main window. |
 | `PresetBar.h/cpp` | 594 | The preset selector in the header of the main window: previous / name / next, save, save as and a menu for rename, delete and the folder. |
 | `PresetStore.h/cpp` | 399 | Presets as readable JSON files in one folder: one file per preset, slot 1..128 (slot n answers program change n - 1). |
 | `ProfileBar.h/cpp` | 251 | The instrument profile in the main window (2.1, "Eingang" item 1 "Instrument"): a box with the profiles and a "..." menu - new, rename, delete, calibrate, and … |
-| `ProfileStore.h/cpp` | 538 | The instrument profiles in the settings file (2.1): one JSON text under the key "instrumentProfiles", written together with the plain keys in one save, so the two can … |
+| `ProfileStore.h/cpp` | 580 | The instrument profiles in the settings file (2.1): one JSON text under the key "instrumentProfiles", written together with the plain keys in one save, so the two can … |
 | `SelfTest.h/cpp` | 635 | "ViolinMIDI --selftest": checks on the real machine what cannot be checked anywhere else - that the engine works inside the app binary and that the virtual MIDI port … |
-| `SettingsFields.h/cpp` | 353 | The engine settings in the settings file and in the presets. |
+| `SettingsFields.h/cpp` | 365 | The engine settings in the settings file and in the presets. |
 | `SettingsPanel.h/cpp` | 415 | The settings window, four pages: audio input, remote control by MIDI, versions, (2.3) diagnosis. |
 | `SettingsStore.h/cpp` | 317 | Everything the app remembers between runs, in one file shared by all versions: going forward or back keeps the settings. |
 | `SplashOverlay.h/cpp` | 866 | The start animation. It covers the whole main window while the audio engine, the MIDI ports and the camera come up, then fades away and reveals the app. |
@@ -106,7 +108,7 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `UpdatePolicy.h/cpp` | 311 | Which version runs at start-up, and when a downloaded version replaces the installed app (2.1: no fallback to an old version). |
 | `Updater.h/cpp` | 1207 | Updates and version switching. |
 | `VoicingPanel.h/cpp` | 830 | The voicing matrix: the voices of a harmony type as distances from the played note, from two octaves down to two octaves up. |
-| `Widgets.h/cpp` | 2131 | The live display (note, tuning, pitch and loudness over time) and the input meter. |
+| `Widgets.h/cpp` | 2136 | The live display (note, tuning, pitch and loudness over time) and the input meter. |
 | `WindowLayout.h/cpp` | 182 | The geometry of the main window (2.1): the plan for fullscreen (how much bigger everything is drawn, the logical size it is laid out at, whether the camera panel is … |
 | `WindowRoot.h/cpp` | 126 | The main window's content (2.1). |
 
@@ -116,6 +118,7 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 |--------------|----|-------------------------------|
 | `Harness.h` | 263 | Runs the engine over a signal and decodes the MIDI it produced. |
 | `Synth.h` | 209 | Test signal generator: a simple bowed/plucked string model with known pitch. |
+| `test_24e.h` | 652 | Tests for 2.4 area E: the open strings and tone fingerprints of the calibration (step 8, the 3rd position), the string-brightness index (StringToneEstimator) and the … |
 | `test_24s.h` | 500 | tests of 2.4 (S): Auto-Scale, the live key finder for the harmonies (core/AutoScale.h), its way through the Engine into the output stage (R5e) and the audio voices, … |
 | `test_24t.h` | 379 | Tests for 2.4, area T: the target-note and intonation display (core/Intonation, the engine's meter). |
 | `test_audio23.h` | 465 | Tests for 2.3, area A: the audio harmonizer's input pitch while the jump guard holds a leap (AudioPitchGuard), the harmonizer's octave filter keeping the intervals of … |
@@ -124,8 +127,8 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `test_bleed24.h` | 297 | tests for the 2.4 open-string suppression (core/BleedGuard.h: calibrated open strings, strength, decay window, re-trigger sensitivity, sum frequency, diagnosis values). |
 | `test_bow.h` | 440 | tests for the bow hand on the camera side (2.1, app/CameraBow.h): announced windows around the reversals of synthetic strokes at 15 and 30 frames per second, no … |
 | `test_bowcue.h` | 1389 | tests for the engine's 2.1 hooks on the audio thread: the camera's bow cue in the note tracker (rules B1 - B7: a softer dip is a new stroke while the camera announces … |
-| `test_calibration.h` | 1618 | tests for the automatic calibration (2.1, core/Calibration.h, core/CalibrationReport.h): the protocol, the live counter, every derived value on synthetic sessions … |
-| `test_calibration22.h` | 450 | tests for the calibration changes of 2.2: the example synth (core/CalibrationExample.h), the Profimodus double stops in the protocol, the open-string hint and the … |
+| `test_calibration.h` | 1621 | tests for the automatic calibration (2.1, core/Calibration.h, core/CalibrationReport.h): the protocol, the live counter, every derived value on synthetic sessions … |
+| `test_calibration22.h` | 452 | tests for the calibration changes of 2.2: the example synth (core/CalibrationExample.h), the Profimodus double stops in the protocol, the open-string hint and the … |
 | `test_camera.h` | 1192 | tests for the camera's logic (app/CameraLogic.h): the violin hand as a two-axis pad (since 2.0), and nodding / shaking the head. |
 | `test_chord.h` | 1218 | tests for the chords of 2.1 (core/Chord.h, core/ChordTracker.h): the tables, recognition, chord scales and the key context, the pentatonic and the voices, and the … |
 | `test_chordfreeze23.h` | 394 | Tests for the 2.3 Chord Freeze step mode (spec point 7): Settings::freezeHarmonyStep makes the output stage replace the frozen harmony with the one played now (R7f: … |
@@ -138,13 +141,13 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `test_harmonizer.h` | 1153 | tests for the Harmonizer (the harmony voices played with the violin's own sound). |
 | `test_harmonizer22.h` | 463 | Tests for the 2.2 harmonizer: loop level ramp, tone per voice, the root in the harmony, freeze crossfade, soft limiter, trim and clip LED, level curve, and the … |
 | `test_integration22.h` | 390 | Tests for the 2.2 audio harmony next to the MIDI harmony (Engine::updateHarmonizerFrame and Engine::process): one glissando-lock decision for both, no bend jumps … |
-| `test_main.cpp` | 1436 | automated tests for the pitch-to-MIDI core. |
+| `test_main.cpp` | 1446 | automated tests for the pitch-to-MIDI core. |
 | `test_marker.h` | 315 | tests for the colour marker on the scroll (2.1, app/CameraMarker.h): HSV, the pipette on synthetic frames (and its warnings), and the finder in camera frames, with … |
 | `test_midiout22.h` | 268 | tests for the MIDI output switches of 2.2 (Settings::midiMain "MIDI-Hauptstimme", midiHarmony "MIDI-Harmonien"; Engine::filterMidiOutputs): a switched-off output … |
 | `test_octavefreeze22.h` | 230 | Tests for the double-string harmony freeze (OctaveShifter, 2.2 review fixes): the freeze follows the stage (armed before the note, mode switch, panic), a re-freeze … |
 | `test_perf22.h` | 117 | 2.2: real-time efficiency - the detector's cached block correlations and the skipped analysis. |
 | `test_profiles.h` | 567 | tests for the instrument profiles (2.1, core/Profiles.h): the values and their round trip, changes made by another version, the preset rule, "Lowest Latenz", the list … |
-| `test_settings21.h` | 387 | tests for the shared model of 2.1: the settings table in the core with its scope column, the text form of the settings, the migration of "Ton halten", the preset … |
+| `test_settings21.h` | 389 | tests for the shared model of 2.1: the settings table in the core with its scope column, the text form of the settings, the migration of "Ton halten", the preset … |
 | `test_stage.h` | 1636 | tests for the output stage: key filter, pentatonic sustain, sliding into the key, triad on a second channel, small bend ranges and the master switch. |
 | `test_stage2.h` | 1572 | tests for the rewritten output stage: voicings, harmony that follows the pitch (R4), harmony settings (R5b), dynamics controllers, MPE (R5d, R6), freeze (R7), the … |
 | `test_stage22.h` | 609 | tests for the output stage of 2.2: the harmony channel is never bent (R4e), the root switch and the double-string voicing filter (R4h), the glissando lock (R4g with … |

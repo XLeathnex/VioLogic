@@ -49,7 +49,7 @@ Einstellungen übernehmen, Messwerte veröffentlichen).
   <line x1="120" y1="340" x2="120" y2="368" stroke="#f07a24" stroke-width="1.5" marker-end="url(#pf4o)"/>
   <rect x="470" y="210" width="200" height="62" rx="5" fill="#fff" stroke="#9aa0a8"/><text x="570" y="228" text-anchor="middle" font-weight="600">updateHarmonizerFrame</text><text x="570" y="242" text-anchor="middle" font-size="8.5">Stimmen, Anschlag, Freeze, Drop,</text><text x="570" y="256" text-anchor="middle" font-size="8.5">PitchGuard, CertainGate, Glättung</text>
   <line x1="222" y1="236" x2="468" y2="244" stroke="#47494e" stroke-dasharray="4 2" marker-end="url(#pf4)"/>
-  <rect x="470" y="300" width="200" height="40" rx="5" fill="#fff" stroke="#22b07c" stroke-width="1.4"/><text x="570" y="317" text-anchor="middle" font-weight="600">Harmonizer / OctaveShifter</text><text x="570" y="331" text-anchor="middle" font-size="8.5">Sample-Takt, Eingang ohne Verstärkung</text>
+  <rect x="470" y="300" width="200" height="40" rx="5" fill="#fff" stroke="#22b07c" stroke-width="1.4"/><text x="570" y="317" text-anchor="middle" font-weight="600">Harmonizer / OctaveShifter</text><text x="570" y="331" text-anchor="middle" font-size="8.5">Sample-Takt; 2.4: Eingang über den Piezo-EQ</text>
   <line x1="570" y1="272" x2="570" y2="298" stroke="#47494e" marker-end="url(#pf4)"/>
   <rect x="470" y="370" width="200" height="40" rx="5" fill="#fff" stroke="#22b07c" stroke-width="1.4"/><text x="570" y="387" text-anchor="middle" font-weight="600">Audio-Ausgang L/R</text><text x="570" y="401" text-anchor="middle" font-size="8.5">Stimmen (+ Geige, wenn nicht dryKill)</text>
   <line x1="570" y1="340" x2="570" y2="368" stroke="#22b07c" stroke-width="1.5" marker-end="url(#pf4g)"/>
@@ -57,7 +57,7 @@ Einstellungen übernehmen, Messwerte veröffentlichen).
   <text x="250" y="292" font-size="8.5" fill="#22b07c">Rohsignal (vor der Verstärkung, in voller Rate)</text>
   <rect x="250" y="370" width="190" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="345" y="387" text-anchor="middle" font-weight="600">Engine::Meter</text><text x="345" y="401" text-anchor="middle" font-size="8.5">→ Atomics → Anzeige, Diagnose</text>
 </svg>
-<figcaption><b>Abbildung 4.1</b> – Der Weg eines Samples. Oben der Sample-Takt der Analyse, in der Mitte die Entscheidungen pro Hop, unten die Ausgänge. Der Harmonizer bekommt das Rohsignal in voller Rate, aber die Steuerdaten pro Hop.</figcaption>
+<figcaption><b>Abbildung 4.1</b> – Der Weg eines Samples. Oben der Sample-Takt der Analyse, in der Mitte die Entscheidungen pro Hop, unten die Ausgänge. Der Harmonizer bekommt das Rohsignal in voller Rate (seit 2.4 durch den Piezo-EQ), aber die Steuerdaten pro Hop.</figcaption>
 </figure>
 ```
 
@@ -122,8 +122,12 @@ Re-Trigger, eingemessene Saiten; ohne Änderung nur ein Vergleich). Dann pro Hop
 | 18 | 2.4: Intonationsmessung auf der Tonhöhe dieses Hops, dann die Auto-Scale-Messwerte | `tuneHop`, `fillAutoMeter` | `Meter::tune`, `autoRoot` … |
 | 19 | Double-String-Nacharbeit | `doubleHop` | |
 | 20 | Trace und Telemetrie | `pushTrace`, `telemetry->push` | Werkzeuge, Einmessen |
-| 21 | Harmonizer-Rahmen | `updateHarmonizerFrame` | gilt ab dem nächsten Sample |
-| 22 | Diagnose-Tap | `hopTap->hop(offset, meter)` | Diagnose-Ring |
+| 21 | 2.4: Saite, Lage und Helligkeitsindex des Tons, nur mit Audio-Harmonizer | `toneEst.hop` | `Meter::toneOpen` … |
+| 22 | Harmonizer-Rahmen | `updateHarmonizerFrame` | gilt ab dem nächsten Sample |
+| 23 | Diagnose-Tap | `tapHop` → `hopTap->hop(offset, meter)` | Diagnose-Ring |
+
+Die Schritte 21 bis 23 stehen in `Engine::process` direkt hinter dem Aufruf von `analyseHop`;
+zwischen 21 und 22 rechnet der Harmonizer den Abschnitt bis zu diesem Sample (nächster Abschnitt).
 
 ## Zwischen den Hops: der Harmonizer
 
@@ -133,6 +137,13 @@ Der Harmonizer läuft im Sample-Takt, aber er wird nicht Sample für Sample aufg
 mit dem zuletzt gesetzten `Harmonizer::Frame`. Er bekommt dabei das **Rohsignal** vor der
 Verstärkung und in der vollen Rate des Interfaces – die Filter der Analyse würden den Klang
 verfälschen.
+
+Seit 2.4 geht dieser Aufruf über `Engine::renderVoices`: Der Abschnitt läuft in Stücken von 512
+Samples durch den **Piezo-EQ** (`PiezoEq`, Kapitel 8.3) in den Puffer `eqBuffer`, und erst diese
+Kopie geht an den Harmonizer. Der EQ folgt dem String-Brightness-Index, den der
+`StringToneEstimator` in Schritt 21 bestimmt hat; der Schätzer selbst bekommt jedes Sample des
+Rohsignals (`toneEst.push`, vor der Verstärkung) und rechnet nur, solange der Audio-Harmonizer
+läuft. Die Analyse sieht vom EQ nichts.
 
 Wird zwischen Harmonizer und OctaveShifter umgeschaltet (Double-String an/aus), blendet die Engine
 20 ms über (`kModeFadeMs`), damit kein Knacks entsteht.

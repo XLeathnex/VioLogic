@@ -141,24 +141,33 @@ die Erkennung auf einen Oberton springt. Behoben: Bei gezupften leeren Saiten mi
 Nachbarsaite im Quintabstand las die Erkennung die gemeinsame Periode eine Oktave unter der tieferen
 Saite (Kapitel 5.1). Neuer Test für feste Harmonien (FV) mit ausgeschalteten MIDI-Ausgängen.
 
-## 2.4: Leersaiten, Tonart, Intonation (13.12.)
+## 2.4: Leersaiten, Lage, Tonart, Intonation (13.12.)
 
-**2.4.0 (13.12.2026)** – Stand dieser Dokumentation; das Einmessen der 1. und 3. Lage mit dem
-Piezo-EQ ist noch nicht integriert (Kapitel 8).
+**2.4.0 (13.12.2026)** – Stand dieser Dokumentation (Kapitel 8).
 
 - **Leersaiten-Unterdrückung** erweitert (`BleedGuard`, neu `core/Fft.h`): eingemessene Saiten mit
   ±15 Cent, „Stärke“, „Abklingfenster“, „Re-Trigger“, Summenfrequenz mit Gegenprobe, vier
-  Protokollwerte und fünf neue Spalten in `tracking.csv`. Einmess-Aufnahmen mit den
-  Diagnose-Einstellungen und eingeschalteter Dämpfung: Fehltöne 41 → 39.
+  Protokollwerte und fünf neue Spalten in `tracking.csv`; die drei Optionen gehören wie der
+  Schalter zum Geigen-Preset. Mit nicht eingemessenen Saiten klingt sie wie 2.3 (Einmess-Aufnahmen
+  mit den Einstellungen des Geigers: weiter 41 Fehltöne auf den Leersaiten-Aufnahmen).
+- **Einmessen der 1. und 3. Lage, Piezo-EQ** (`CalibrationTone.cpp`, `StringTone`, `PiezoEq`): neuer
+  Schritt 8 „3. Lage auf jeder Saite“, in Schritt 1 freies Ausklingen; pro Saite Tonhöhe und
+  Ausklingzeit der leeren Saite (`stringCal`) und Klang-Fingerabdrücke der 1. und 3. Lage
+  (`stringTone`) im Geigen-Preset. Beim Spielen schätzt VioLogic Saite und Lage und steuert damit
+  einen Piezo-EQ auf dem Audio-Ausgang („Piezo Harshness Tame“, „Low-String Presence“, Anzeige
+  „Saite / Lage (geschätzt)“), nur mit dem Audio-Harmonizer.
 - **Auto-Scale** (`AutoScale`, Regel R5e): dritte Harmonie-Quelle; die Tonart der letzten 8–16 Noten
   bestimmt Harmonie und Filter, „Lock Scale“ hält sie fest.
 - **Zielton- und Intonationsanzeige** (`Intonation`, `IntonationView`): Zielton, vibratofreie
   Abweichung in Cent, grün innerhalb ±5 Cent, temperiert oder rein in der Tonart.
 - **Programmdokumentation** als PDF (`docs/dokumentation/`, `tools/build-docs.sh`).
-- Kompatibilität: Auto-Scale und die Intonationsanzeige lassen die MIDI-Ausgabe der
-  Einmess-Aufnahmen byte-gleich (je für sich gegen die 2.4-Basis gemessen); die
-  Leersaiten-Dämpfung ist ab Werk aus. Alte Dateien laden die Voreinstellungen der
-  neuen Felder; 2.3 liest die Harmonie-Quelle „Auto-Scale“ als „Externe Chords“. Die
+- Kompatibilität: Mit den Werkseinstellungen ist die MIDI-Ausgabe aller 46 Einmess-Aufnahmen
+  byte-gleich mit 2.3.1; Leersaiten-Dämpfung und Audio-Harmonizer sind ab Werk aus. Der Piezo-EQ
+  ändert nie die Noten, aber er startet auch in alten Presets mit 65 % und +2 dB: Mit
+  eingeschaltetem Audio-Harmonizer klingt 2.4 deshalb anders als 2.3; auf 0 % und 0 dB ist der
+  Audio-Ausgang bitgleich mit dem Stand ohne EQ.
+  Alte Dateien laden die Voreinstellungen der neuen Felder, ein Geigen-Preset von 2.3 gilt als
+  nicht eingemessen; 2.3 liest die Harmonie-Quelle „Auto-Scale“ als „Externe Chords“. Die
   Intonationsanzeige ist ab Werk eingeschaltet – sie ändert nichts am Klang.
 
 ## Was über alle Versionen gleich blieb

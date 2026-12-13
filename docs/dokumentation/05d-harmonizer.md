@@ -167,6 +167,16 @@ der Erkennung (`inputGainDb`) erreicht ihn nicht. Den Ausgang wählt die App (`a
 2.1): Ausgabegerät und Kanalpaar (Out 1/2, 3/4, …) des Harmonizers sind App-weit gespeichert; ein
 nicht angeschlossenes Gerät wird benutzt, sobald es wieder da ist.
 
+**Piezo-EQ (2.4):** Seit 2.4 bekommt der Harmonizer seinen Eingang nicht mehr direkt, sondern über
+`Engine::renderVoices`: Das Rohsignal läuft in Stücken von 512 Samples durch den lagenabhängigen
+Piezo-EQ (`core/PiezoEq.*`) in einen eigenen Puffer, und diese Kopie geht an `Harmonizer::process`
+bzw. `OctaveShifter::process`. Der EQ liegt also vor Trim, Grains und Limiter; die trockene Geige
+und alle Stimmen bekommen ihn, die Erkennung nie. Gesteuert wird er vom String-Brightness-Index des
+`StringToneEstimator` – eine Glocke 2,8…4,2 kHz bis −9 dB, ein High-Shelf ab 6,5 kHz bis −6 dB und
+eine Präsenz 1,8…2,8 kHz für die tiefen Saiten. Beides läuft nur, solange der Audio-Harmonizer an
+ist; mit „Piezo Harshness Tame“ 0 % und „Low-String Presence“ 0 dB ist der Ausgang bitgleich mit
+dem Stand ohne EQ. Einzelheiten in Kapitel 8.3.
+
 ## Leersaiten-Dämpfung: `BleedGuard` {#bleedguard}
 
 Die Leersaiten-Dämpfung (2.3, `core/BleedGuard.h/.cpp`, Schalter `bleedSuppression` im
@@ -219,8 +229,9 @@ leere Saite noch lauter ist als er.
 
 Version 2.4 behält diesen Ablauf und erweitert ihn (ausführlich in Kapitel 8.2):
 
-- **Eingemessene Saiten:** Mit gemessener Frequenz (`stringCal`) schaltet der Wächter nur innerhalb
-  ±15 Cent davon scharf; ohne Messung bleibt es bei ±0,35 Halbtönen um die Nennstimmung (Schritt 1).
+- **Eingemessene Saiten:** Mit gemessener Frequenz (`stringCal`, seit 2.4 vom Einmessen gefüllt)
+  schaltet der Wächter nur innerhalb ±15 Cent davon scharf; ohne Messung bleibt es bei ±0,35
+  Halbtönen um die Nennstimmung (Schritt 1).
 - **Stärke** (`bleedStrength`, Werk 75 %): Der Kammfilter wird zu d[n] = y[n] − g · y[n − P] mit
   40 dB × Stärke Dämpfung; der Rest-Anteil für den Ersatz (Schritt 4) skaliert mit (75 % = ein
   Viertel wie oben). 0 % maskiert nichts.
