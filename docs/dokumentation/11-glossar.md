@@ -1,0 +1,52 @@
+# Glossar {.anhang #glossar}
+
+| Begriff | Bedeutung |
+|---|---|
+| **Anstreich-Schutz** | Wartet am Tonbeginn bis zu `octaveAttackMs`, wenn der Detector Oktavzweifel meldet (Oktav-„Pfeifen“). |
+| **Ansprache** | `Settings::response`: Schnell, Normal, Sicher, Ganz sicher – Abwägung Latenz gegen Sicherheit. |
+| **Audio-Harmonizer** | `vm::Harmonizer`: die Harmoniestimmen als Klang aus dem Signal der Geige (TD-PSOLA). |
+| **Ausklingen** | `releaseMs`: Nach dem Ende des Spiels wird die Note über diese Zeit mit CC11 ausgeblendet (R8b). |
+| **Bend-Bereich** | Halbtöne, die ein voller Pitch-Bend-Ausschlag bedeutet; muss im Instrument gleich eingestellt sein. |
+| **Bleed** | Übersprechen: eine leere Saite, die in den nächsten Ton hineinklingt. |
+| **Bogen-Cue** | Ankündigung eines Bogenwechsels durch die Kamera (Zeitfenster als 64-Bit-Wort). |
+| **Brücke (Überbrückung)** | `bridgeMs`: Eine Note überlebt so lange ohne erkennbare Tonhöhe, solange der Pegel über Out bleibt. |
+| **CertainGate** | Tor des Harmonizers bei „Ganz sicher“: stumm bei Zweifel (`core/AudioGuards.h`). |
+| **Chord Freeze** | „Harmonie halten“: Akkord einfrieren; mit Step-Modus (2.3). |
+| **Clarity (Klarheit)** | Wert der NSDF an der gewählten Periode, 0…1; Maß für Periodizität. |
+| **Dezimierung** | Herunterrechnen der Abtastrate (auf ≤ 48 kHz) nach einem Anti-Aliasing-Tiefpass. |
+| **Diatonisch / Chromatisch** | Harmonie in Stufen der Tonart gezählt bzw. in festen Halbtönen. |
+| **Double-String** | Erkennung eines zweiten, gleichzeitig gestrichenen Tons (Beta, `vm::DoubleString`). |
+| **Drop Voicing** | Im Audio-Harmonizer erklingt die höchste Stimme ab A4 eine Oktave tiefer. |
+| **Engine** | `vm::Engine`: Audio hinein, MIDI (und Klang) heraus; besitzt alle Echtzeit-Module. |
+| **Ensemble-Entkopplung** | Verzögerung (8–22 ms) und langsame Verstimmung der Stimmen gegen Kammfilter-Effekte. |
+| **Externe Chords** | Harmonie folgt den Akkorden eines MIDI-Keyboards (`ChordTracker`, R9). |
+| **Formant** | Resonanz des Geigenkörpers; beim Verschieben behalten oder mitverschieben (`formantCurve`). |
+| **Freeze** | Einfrieren der Solo- oder Harmoniespur (R7). |
+| **FV** | „Free Voicing“: ein Voicing, dem Stimmen hinzugefügt oder weggenommen wurden. |
+| **Ganz sicher** | Ansprache-Stufe (2.3): lieber still als falsch (C1–C3). |
+| **Geigen-Preset (Profil)** | Werte, die zur Geige und ihrem Tonabnehmer gehören; bleiben beim Preset-Wechsel. |
+| **Glissando-Sperre** | Harmonie bleibt bei einem Rutscher auf dem letzten Anschlag (R4g, `GlissDetector`). |
+| **Grain** | Kurzes, gefenstertes Stück des Eingangs (zwei Perioden), aus dem PSOLA die Stimmen baut. |
+| **Hint (Hinweis)** | Periode der klingenden Note, die der Detector bevorzugt, solange sie plausibel ist. |
+| **Hop** | Analyseschritt: alle 64 Samples bei 48 kHz (≈ 1,33 ms). |
+| **In-/Out-Schwelle** | Pegel, über dem eine Note beginnen darf bzw. unter dem sie endet (Hysterese). |
+| **Key Maxima** | Höchste Punkte der positiven Keulen der NSDF nach dem ersten Nulldurchgang. |
+| **Leersaiten-Dämpfung** | `BleedGuard`: rechnet eine nachklingende leere Saite per Kammfilter heraus (2.3). |
+| **Legato-Wechsel** | Tonwechsel ohne neuen Bogen: Note-on neu, dann Note-off alt, weiche Anschlagstärke. |
+| **MainStage** | Apples Live-Software, die die MIDI-Noten mit Instrumenten spielt. |
+| **Marke** | Punkt des Phasenrasters im Abstand einer Periode, um den ein Grain zentriert wird. |
+| **MPE** | MIDI Polyphonic Expression: jede Note auf eigenem Kanal (2–16) mit eigenem Bend. |
+| **NSDF** | Normalised Square Difference Function (McLeod): Grundlage der Periodenschätzung. |
+| **Oktavsprung-Sperre** | Ein Oktavsprung in einer Note muss `octaveSustainMs` halten. |
+| **Profimodus** | Einmessen mit Ordner aller Aufnahmen, Telemetrie und Bericht. |
+| **PSOLA** | Pitch-Synchronous Overlap-Add: Tonhöhenverschiebung durch Umsetzen von Grains. |
+| **R0–R10** | Nummerierte Regeln der Ausgabestufe (`core/OutputStage.h`). |
+| **Ringing Hold** | Ein ausklingender Ton behält seine Tonhöhe, wenn die Schätzung auf einen Oberton kippt (2.3.1). |
+| **Schicht (Layer)** | Satz von Harmonizer-Stimmen; ein neuer Anschlag beginnt eine neue Schicht. |
+| **Sound-Preset** | Preset 1–128 mit allen musikalischen Einstellungen; Programmwechsel n−1. |
+| **SpscRing** | Lock-freier Ringpuffer für einen Erzeuger und einen Verbraucher. |
+| **Sprung-Wächter (Sprungschutz)** | Ein weiter Sprung kurz nach Notenbeginn muss `jumpLockMs` halten. |
+| **Statusrückmeldung** | Zustand der MIDI-zugewiesenen Schalter zurück an MainStage/Controller (2.2). |
+| **Ton halten** | `pentaSustain`: der letzte erlaubte Ton klingt durch fremde Töne weiter (R1c). |
+| **Totzone** | Bereich um den Nullpunkt des Kamera-Pads, in dem sich die Werte nicht ändern. |
+| **Voicing** | Menge von Abständen (−24…+24 Halbtöne) der Harmoniestimmen zum gespielten Ton. |
