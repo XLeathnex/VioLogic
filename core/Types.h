@@ -4,6 +4,7 @@
 
 #include "Curve.h"
 #include "Scale.h"
+#include "StringTone.h"   // 2.4: tone::Print
 
 #include <cstdint>
 #include <vector>
@@ -199,6 +200,7 @@ struct Settings
     float        bleedWindowMs  = 900.0f;   ///< "Open-String Decay Window", 100 .. 2500 ms, scaled per string by stringCal[].decayMs
     int          bleedRetrigger = 1;        ///< "Re-Trigger Sensitivity": 0 Low, 1 Medium, 2 High (how soft a new stroke on the open string itself may be to lift the suppression)
     StringCal    stringCal[kMaxStrings];    ///< Geigen-Preset: the open strings as the calibration measured them (none measured: the nominal tuning from a4Hz)
+    tone::Print  stringTone[kMaxStrings][tone::kPositions];   ///< 2.4 Geigen-Preset: the spectral fingerprint per string in the 1st / 3rd position (calibration)
 
     // --- 2.4: adaptive piezo EQ, on the audio output only (dry and harmonizer voices); the detection keeps the raw signal
     float        piezoTame      = 0.65f;    ///< "Piezo Harshness Tame", 0 .. 1 (0 = off): bell cut 2.8 .. 4.2 kHz up to -9 dB and the air shelf from 6.5 kHz up to -6 dB, by the string-brightness index

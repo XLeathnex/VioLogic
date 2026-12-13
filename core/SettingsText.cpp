@@ -197,7 +197,10 @@ const std::vector<Field>& table()
         whole  ("bleedRetrigger", &E::bleedRetrigger, 0, 2),
         // since 2.4 (S): Auto-Scale, per Sound-Preset (missing: the defaults); "Lock Scale" is not stored
         number ("autoScaleConfidence", &E::autoScaleConfidence, 0.3, 0.95),
-        whole  ("autoScaleNotes", &E::autoScaleNotes, 8, 16)
+        whole  ("autoScaleNotes", &E::autoScaleNotes, 8, 16),
+        // since 2.4 (missing in older files: the defaults of Types.h)
+        number ("piezoTame",     &E::piezoTame, 0.0, 1.0),       // 2.4: "Piezo Harshness Tame", Sound-Preset
+        number ("lowPresenceDb", &E::lowPresenceDb, 0.0, 6.0)    // 2.4: "Low-String Presence", Sound-Preset
     };
     return list;
 }
@@ -343,7 +346,104 @@ std::string toText (const Settings& e)
     text += std::string (kVoicingVoicesOf) + "=" + std::to_string (e.voicing) + "\n";
     for (const auto& f : curves())
         text += std::string (f.key) + "=" + curveText (e.*(f.member)) + "\n";
+    text += std::string (kStringCal) + "=" + stringCalText (e) + "\n";     // 2.4
+    text += std::string (kStringTone) + "=" + stringToneText (e) + "\n";
     return text;
+}
+
+// 2.4: the calibration's string data
+std::string stringCalText (const Settings& e)
+{
+    std::string text;
+    for (int i = 0; i < kMaxStrings; ++i)
+        text += (i > 0 ? " " : "") + fixed (e.stringCal[i].openHz, 3) + ":" + fixed (e.stringCal[i].decayMs, 1);
+    return text;
+}
+
+std::string stringToneText (const Settings& e)
+{
+    std::string text;
+    for (int i = 0; i < kMaxStrings; ++i)
+        for (int k = 0; k < tone::kPositions; ++k)
+        {
+            const tone::Print& p = e.stringTone[i][k];
+            if (! p.measured())
+                continue;
+            if (! text.empty())
+                text += ' ';
+            text += std::to_string (i) + "/" + std::to_string (k) + ":" + fixed (p.f0Hz, 3) + "," + fixed (p.centroidHz, 3)
+                  + "," + fixed (p.hfRatioDb, 3);
+            for (float h : p.harmonicDb)
+                text += "," + fixed (h, 3);
+        }
+    return text;
+}
+
+bool stringCalFromText (const std::string& value, Settings& into)
+{
+    bool ok = true;
+    const auto list = tokens (value);
+    for (size_t i = 0; i < list.size() && i < (size_t) kMaxStrings; ++i)
+    {
+        const auto colon = list[i].find (':');
+        float hz = 0.0f, ms = 0.0f;
+        if (colon == std::string::npos || ! parse (list[i].substr (0, colon), hz) || ! parse (list[i].substr (colon + 1), ms)
+            || ! std::isfinite (hz) || ! std::isfinite (ms))
+        {
+            ok = false;
+            continue;
+        }
+        into.stringCal[i].openHz = hz >= 20.0f && hz <= 2000.0f ? hz : 0.0f;
+        into.stringCal[i].decayMs = ms >= 10.0f && ms <= 60000.0f ? ms : 0.0f;
+    }
+    return ok;
+}
+
+bool stringToneFromText (const std::string& value, Settings& into)
+{
+    bool ok = true;
+    for (auto& string : into.stringTone)   // the line is the whole set: a print not in it is not measured
+        for (auto& p : string)
+            p = tone::Print();
+    for (const auto& item : tokens (value))
+    {
+        const auto slash = item.find ('/'), colon = item.find (':');
+        int string = -1, position = -1;
+        if (slash == std::string::npos || colon == std::string::npos || colon < slash
+            || ! parse (item.substr (0, slash), string) || ! parse (item.substr (slash + 1, colon - slash - 1), position)
+            || string < 0 || string >= kMaxStrings || position < 0 || position >= tone::kPositions)
+        {
+            ok = false;
+            continue;
+        }
+        std::vector<float> v;
+        std::string rest = item.substr (colon + 1);
+        for (size_t start = 0; start <= rest.size();)
+        {
+            const auto comma = rest.find (',', start);
+            const auto part = rest.substr (start, comma == std::string::npos ? std::string::npos : comma - start);
+            float f = 0.0f;
+            if (! parse (part, f) || ! std::isfinite (f))
+                break;
+            v.push_back (f);
+            if (comma == std::string::npos)
+                break;
+            start = comma + 1;
+        }
+        if (v.size() != (size_t) (3 + tone::kHarmonics - 1) || ! (v[0] >= 20.0f && v[0] <= 5000.0f))
+        {
+            ok = false;
+            continue;
+        }
+        tone::Print p;
+        p.f0Hz = v[0];
+        p.centroidHz = std::clamp (v[1], 0.0f, 50000.0f);
+        p.hfRatioDb = std::clamp (v[2], -100.0f, 100.0f);
+        for (int h = 0; h < tone::kHarmonics - 1; ++h)
+            p.harmonicDb[h] = std::clamp (v[(size_t) (3 + h)], tone::kFloorDb, 60.0f);
+        into.stringTone[string][position] = p;
+    }
+    return ok;
 }
 
 bool fromText (const std::string& text, Settings& into, std::vector<std::string>* unknown)
@@ -399,6 +499,16 @@ bool fromText (const std::string& text, Settings& into, std::vector<std::string>
             if (! parse (value, voicesOf))
                 ok = false;
         }
+        else if (key == kStringCal)   // 2.4
+        {
+            if (! stringCalFromText (value, into))
+                ok = false;
+        }
+        else if (key == kStringTone)
+        {
+            if (! stringToneFromText (value, into))
+                ok = false;
+        }
         else
         {
             const auto curve = std::find_if (curves().begin(), curves().end(), [&key] (const CurveField& c) { return key == c.key; });
@@ -435,6 +545,14 @@ void keepOnPresetLoad (Settings& loaded, const Settings& live)
     for (const auto& c : settingsfile::curves())
         if (c.inProfile)
             loaded.*(c.member) = live.*(c.member);
+
+    // 2.4: what the calibration measured per string belongs to the Geigen-Preset
+    for (int i = 0; i < kMaxStrings; ++i)
+    {
+        loaded.stringCal[i] = live.stringCal[i];
+        for (int k = 0; k < tone::kPositions; ++k)
+            loaded.stringTone[i][k] = live.stringTone[i][k];
+    }
 }
 
 } // namespace vm

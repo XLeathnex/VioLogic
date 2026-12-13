@@ -20,6 +20,7 @@ namespace
     constexpr size_t kHopScratch = 1024;
     constexpr float  kRingOutQuietSec = 0.4f;    // a finished take records on until the violin is quiet ...
     constexpr float  kRingOutMaxSec = 2.5f;      // ... for at most this long
+    constexpr float  kRingOutLongSec = 4.5f;     // 2.4: step 1 (open strings held): the free decay after the bow (decay time)
     constexpr double kExampleGapMs = 400.0;      // 2.2: after the example, before the take records
 
     /** Every session arms the capture with a number of its own; stamps of another are thrown away. */
@@ -363,7 +364,7 @@ void CalibrationSession::setExamples (bool on)
 
 int CalibrationSession::stepCount() const noexcept
 {
-    return juce::jmax (calib::kSteps, calib::lastStep (takes));
+    return juce::jmax (calib::kSteps, calib::stepCount (takes));   // 2.4: the steps in playing order (8, Profimodus 9)
 }
 
 bool CalibrationSession::hasExample() const
@@ -536,7 +537,8 @@ void CalibrationSession::captureTick()
     if (recording.id.step == calib::Step::silence)
         end = p.done;
     else if (doneAt >= 0.0)
-        end = p.quietSec >= kRingOutQuietSec || (double) p.seconds - doneAt >= (double) kRingOutMaxSec;
+        end = p.quietSec >= kRingOutQuietSec
+           || (double) p.seconds - doneAt >= (double) (recording.id.step == calib::Step::openLong ? kRingOutLongSec : kRingOutMaxSec);
     if (lost)
         end = false;   // a take with gaps waits for "Wiederholen" or "Saite ueberspringen"
     if (p.seconds >= goal.maxTakeSec)

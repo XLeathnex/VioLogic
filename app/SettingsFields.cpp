@@ -258,6 +258,10 @@ juce::var profileToVar (const vm::ProfileValues& values)
     for (const auto& f : vm::settingsfile::curves())
         if (f.inProfile)
             object->setProperty (f.key, curveVar (e.*(f.member)));
+
+    // 2.4: the measured open strings and tone prints, in the settings file's text form
+    object->setProperty (vm::settingsfile::kStringCal, juce::String (vm::settingsfile::stringCalText (e)));
+    object->setProperty (vm::settingsfile::kStringTone, juce::String (vm::settingsfile::stringToneText (e)));
     return juce::var (object);
 }
 
@@ -286,6 +290,14 @@ vm::ProfileValues profileFromVar (const juce::var& object)
         for (const auto& f : vm::settingsfile::curves())
             if (f.inProfile && object.hasProperty (f.key))
                 e.*(f.member) = curveFromVar (object.getProperty (f.key, juce::var()), f);
+
+        // 2.4: a profile of 2.3 has no string data: not measured (the defaults)
+        const juce::var cal = object.getProperty (vm::settingsfile::kStringCal, juce::var());
+        if (cal.isString())
+            vm::settingsfile::stringCalFromText (cal.toString().toStdString(), e);
+        const juce::var tone = object.getProperty (vm::settingsfile::kStringTone, juce::var());
+        if (tone.isString())
+            vm::settingsfile::stringToneFromText (tone.toString().toStdString(), e);
     }
 
     return vm::ProfileValues::of (e, zone).clamped();

@@ -53,6 +53,11 @@ struct LiveFrame
     int   autoRoot = -1, autoMode = 0;
     float autoConfidence = 0.0f;
     bool  autoLocked = false;
+    // 2.4: the string and position the piezo EQ follows (Engine::Meter::tone*), while the audio harmonizer runs
+    int   toneOpen = -1;       ///< open note of the estimated string, -1 = none
+    int   tonePosition = 0;    ///< 1, 3 or 5 (higher)
+    float toneIndex = 0.5f;    ///< string-brightness index 0 .. 1
+    bool  toneSpectral = false;///< decided with the calibrated fingerprints
 };
 
 /** 2.3: the display's history, a ring of the newest frames. Age 0 is the newest; an age older than

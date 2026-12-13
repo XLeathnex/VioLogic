@@ -108,6 +108,18 @@ namespace
 
     std::string stepName (Step s)   { return stepTitle (s); }
 
+    /** 2.4: a tone fingerprint, null if not measured. */
+    std::string toneJson (const tone::Print& p)
+    {
+        if (! p.measured())
+            return "null";
+        std::string h = "[";
+        for (int k = 0; k < tone::kHarmonics - 1; ++k)
+            h += (k > 0 ? "," : "") + jsonNumber (p.harmonicDb[k]);
+        return "{\"f0Hz\":" + jsonNumber (p.f0Hz) + ",\"centroidHz\":" + jsonNumber (p.centroidHz) + ",\"hfRatioDb\":"
+             + jsonNumber (p.hfRatioDb) + ",\"harmonicsDb\":" + h + "]}";
+    }
+
     Settings afterSettings (const Inputs& in, const Result& r)
     {
         Settings s = in.before;
@@ -247,7 +259,8 @@ namespace
                 d.probe = detail::runDetection (t, probeS, nullptr);
                 d.runBefore = detail::runDetection (t, sBefore, nullptr);
                 d.runAfter = detail::runDetection (t, sAfter, nullptr);
-                if (! t.interrupted && t.lostSamples == 0 && t.id.step != Step::doubleStop)   // 2.2: no metrics yet
+                if (! t.interrupted && t.lostSamples == 0 && t.id.step != Step::doubleStop
+                    && t.id.step != Step::thirdPosition)   // 2.2: no metrics yet; 2.4: the tone takes neither
                 {
                     d.before = detail::evaluateDetail (t, d.refs, sBefore, nullptr).m;
                     d.after = detail::evaluateDetail (t, d.refs, sAfter, nullptr).m;
@@ -340,6 +353,10 @@ namespace
                + ",\"octaveSqueakMs\":" + jsonNumber (sr.octaveSqueakMs) + ",\"releaseMs\":" + jsonOptional (sr.releaseMs)
                + ",\"bridgeGapP95Ms\":" + jsonNumber (sr.bridgeGapP95Ms) + ",\"wetMinusDryDb\":" + jsonNumber (sr.wetMinusDryDb)
                + ",\"harmonyLevelDb\":" + jsonNumber (sr.harmonyLevelDb)
+               + ",\"openHz\":" + jsonOptional (sr.openHz > 0.0f ? sr.openHz : -1.0f)            // 2.4
+               + ",\"decayMs\":" + jsonOptional (sr.decayMs > 0.0f ? sr.decayMs : -1.0f)
+               + ",\"decayExtrapolated\":" + jsonBool (sr.decayExtrapolated)
+               + ",\"tone1st\":" + toneJson (sr.tone[0]) + ",\"tone3rd\":" + toneJson (sr.tone[1])
                + ",\"metricsBefore\":" + metricsJson (sr.before) + ",\"metricsAfter\":" + metricsJson (sr.after) + "}";
         }
         j += "\n    ],\n    \"zones\": [";
@@ -393,7 +410,7 @@ namespace
 
         // metrics overall and per step
         j += "  \"metrics\": {\"before\":" + metricsJson (r.before) + ",\"after\":" + metricsJson (r.after) + ",\"perStep\":[";
-        int last = kSteps;   // 2.2: step 8, the double stops, in Profimodus
+        int last = kSteps;   // 2.2: step 8, the double stops, in Profimodus; 2.4: 9, the 3rd position
         for (const Take& t : in.takes)
             last = std::max (last, (int) t.id.step);
         for (int step = 0; step <= last; ++step)
@@ -732,7 +749,7 @@ bool readDiagnosis (const std::string& folder, Inputs& into, ExportInfo& info, s
         if (f.size() < 11)
             continue;
         Take t;
-        t.id.step = static_cast<Step> (std::min<long long> (std::max<long long> (toWhole (f[1]), 0), kStepsPro));
+        t.id.step = static_cast<Step> (std::min<long long> (std::max<long long> (toWhole (f[1]), 0), kStepMax));   // 2.4
         t.id.string = (int) toWhole (f[2], -1);
         t.id.variant = (int) toWhole (f[4]);
         t.sampleRate = rate;

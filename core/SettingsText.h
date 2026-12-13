@@ -60,6 +60,15 @@ namespace settingsfile
     constexpr const char* kFormantCurve    = "formantCurve";     ///< since 2.0, "note:value" pairs, e.g. "55.00:0.0500 69.00:0.2000"
     constexpr const char* kHiCutCurve      = "hiCutCurve";       ///< since 2.0, "note:Hz" pairs
     constexpr const char* kHarmonyLevelCurve = "harmonyLevelCurve"; ///< since 2.2, "note:dB" pairs
+    constexpr const char* kStringCal       = "stringCal";        ///< 2.4, Geigen-Preset: "Hz:ms" per string, lowest first ("0:0" = not measured)
+    constexpr const char* kStringTone      = "stringTone";       ///< 2.4, Geigen-Preset: "string/position:f0,centroid,hf,h2..h8" per measured print
+
+    /** 2.4: the calibration's string data as the two texts above, and back (bad entries are skipped;
+        false if any was). Not part of presets (keepOnPresetLoad keeps the live data). */
+    std::string stringCalText (const Settings&);
+    std::string stringToneText (const Settings&);
+    bool stringCalFromText (const std::string&, Settings&);
+    bool stringToneFromText (const std::string&, Settings&);
 
     struct CurveField
     {
@@ -112,7 +121,8 @@ namespace settingsfile
 
 /** The preset rule of 2.1: a loaded preset takes the live value of every setting whose scope is
     not `preset`, i.e. the 13 values of the instrument profile and the wiring (dryKill), and
-    (2.2) of the curves marked inProfile (the harmony level per string). */
+    (2.2) of the curves marked inProfile (the harmony level per string), and (2.4) the string data of
+    the calibration (stringCal, stringTone). */
 void keepOnPresetLoad (Settings& loaded, const Settings& live);
 
 } // namespace vm

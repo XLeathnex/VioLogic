@@ -110,6 +110,9 @@ void Engine::prepare (double sampleRate)
     octaves.prepare (fsIn);
     octaveOn = false;
     audioAnchorReset();   // 2.2
+    toneEst.prepare (fsIn);   // 2.4: string / position estimate and the piezo EQ
+    piezo.prepare (fsIn);
+    eqBuffer.assign (512, 0.0f);
     fadeL.assign (512, 0.0f);   // 2.2: the double-string mode crossfade
     fadeR.assign (512, 0.0f);
     modeFadePos = modeFadeLen = 0;
@@ -135,6 +138,8 @@ void Engine::reset()
     doubles.reset();   // 2.2
     tuner.reset();     // 2.4
     autoKey.forgetNote();   // 2.4: the key found stays
+    toneEst.reset();   // 2.4
+    piezo.reset();
     hopFill = 0;
     decimPhase = 0;
     currentMeter = Meter();
@@ -230,6 +235,7 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
         stageWasFrozen = false;
         harmonizerOn = audio;
         audioAnchorReset();   // 2.2
+        piezo.reset();        // 2.4
     }
 
     // 2.2 beta: in double-string mode the audio voices are octaves of the whole signal (OctaveShifter)
@@ -264,8 +270,11 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
 
     int spanStart = 0;
 
+    const double toneHopSec = (double) hop / fs;   // 2.4
+
     for (int i = 0; i < numSamples; ++i)
     {
+        toneEst.push (input[i]);   // 2.4: the raw input
         double x = (double) input[i] * gain;
         if (! (std::abs (x) < 1.0e6)) // also rejects NaN and infinity
             x = 0.0;
@@ -283,10 +292,27 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
             hopFill = 0;
             analyseHop (settings, i, out);
 
+            // 2.4: string, position and brightness of the note, while the audio harmonizer runs (the piezo
+            // EQ and its display); nothing of it otherwise
+            if (audio)
+            {
+                toneEst.hop (settings, tracker.isActive(), tracker.note(), tracker.trackedPitch(), tracker.attacks(), toneHopSec);
+                currentMeter.toneOpen = toneEst.openNote();
+                currentMeter.tonePosition = toneEst.position();
+                currentMeter.toneIndex = toneEst.index();
+                currentMeter.toneSpectral = toneEst.usesPrints();
+            }
+            else
+            {
+                currentMeter.toneOpen = -1;
+                currentMeter.tonePosition = 0;
+                currentMeter.toneSpectral = false;
+            }
+
             if (octaveAudio)   // 2.2
             {
                 const auto started = std::chrono::steady_clock::now();   // 2.2: harmonizerSeconds(), the OctaveShifter too
-                octaves.process (input + spanStart, left + spanStart, right + spanStart, i + 1 - spanStart, settings);
+                renderVoices (true, input + spanStart, left + spanStart, right + spanStart, i + 1 - spanStart, settings);   // 2.4
                 spanStart = i + 1;
                 octaves.setState (DoubleString::octaveShifts (settings), DoubleString::rootVoice (settings),
                                   stage.isSounding() && (tracker.isActive() || currentMeter.levelDb >= settings.gateOffDb),
@@ -299,7 +325,7 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
             else if (audio)
             {
                 const auto started = std::chrono::steady_clock::now();   // 2.2: harmonizerSeconds(), the frame too
-                harmonizer.process (input + spanStart, left + spanStart, right + spanStart, i + 1 - spanStart, settings);
+                renderVoices (false, input + spanStart, left + spanStart, right + spanStart, i + 1 - spanStart, settings);   // 2.4
                 spanStart = i + 1;
                 updateHarmonizerFrame (settings);
                 harmonizer.setFrame (frame);
@@ -316,10 +342,7 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
         const auto started = std::chrono::steady_clock::now();   // 2.2: harmonizerSeconds()
         if (spanStart < numSamples)
         {
-            if (octaveAudio)   // 2.2
-                octaves.process (input + spanStart, left + spanStart, right + spanStart, numSamples - spanStart, settings);
-            else
-                harmonizer.process (input + spanStart, left + spanStart, right + spanStart, numSamples - spanStart, settings);
+            renderVoices (octaveAudio, input + spanStart, left + spanStart, right + spanStart, numSamples - spanStart, settings);   // 2.4
         }
         if (modeFadePos < modeFadeLen)
             crossfadeModes (input, left, right, numSamples, settings);   // 2.2
@@ -337,6 +360,24 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
 
     fillOutputMeter (settings);   // 2.3
     filterMidiOutputs (settings, midiFrom, out);   // 2.2: MIDI-Hauptstimme / MIDI-Harmonien
+}
+
+// 2.4: the audio voices and the dry violin (Harmonizer or, in double-string mode, OctaveShifter) get the
+// input through the piezo EQ, in chunks of eqBuffer; every sample passes the EQ once, in order. The EQ
+// follows the string-brightness index; the detection above keeps the raw input.
+void Engine::renderVoices (bool octaveAudio, const float* input, float* left, float* right, int numSamples,
+                           const Settings& s) noexcept
+{
+    const int chunk = std::max (1, (int) eqBuffer.size());
+    for (int at = 0; at < numSamples; at += chunk)
+    {
+        const int n = std::min (chunk, numSamples - at);
+        piezo.process (input + at, eqBuffer.data(), n, toneEst.index(), s);
+        if (octaveAudio)
+            octaves.process (eqBuffer.data(), left + at, right + at, n, s);
+        else
+            harmonizer.process (eqBuffer.data(), left + at, right + at, n, s);
+    }
 }
 
 // 2.3: the diagnosis recording gets every hop's meter complete. The audio voices and the layers are

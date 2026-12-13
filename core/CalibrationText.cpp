@@ -180,6 +180,7 @@ std::string stepTitle (Step s)
         case Step::runStaccato:  return "Lauf auf jeder Saite, staccato";
         case Step::eHigh:        return "E-Saite, 3. Lage";
         case Step::doubleStop:   return "Doppelgriffe";
+        case Step::thirdPosition: return "3. Lage auf jeder Saite";   // 2.4
     }
     return {};
 }
@@ -198,6 +199,7 @@ std::string stepTarget (Step s)
         case Step::runStaccato:  return "schnelle Notenfolgen, Oktavsprung-Sicherheit, Neuanschlag";
         case Step::eHigh:        return "High-Cut- und Formant-Kurve im oberen Register";
         case Step::doubleStop:   return "Aufnahmen f\xc3\xbcr die Doppelgriff-Erkennung (noch ohne Auswertung)";
+        case Step::thirdPosition: return "Klang-Fingerabdruck der 3. Lage: Saite und Lage f\xc3\xbcr den Piezo-EQ erkennen";   // 2.4
     }
     return {};
 }
@@ -210,8 +212,8 @@ std::string instruction (const TakeId& id, const Instrument& in)
         case Step::silence:
             return "Ruhe-Messung: 3 Sekunden nicht spielen und die Saiten mit der linken Hand abd\xc3\xa4mpfen.";
         case Step::openLong:
-            return "Streiche die leere " + saite + " kr\xc3\xa4" "ftig (forte) mit ganzem Bogen und halte den Ton etwa 4 Sekunden aus. "
-                   "Nur die leere Saite, keine gegriffenen T\xc3\xb6ne.";
+            return "Streiche die leere " + saite + " kr\xc3\xa4" "ftig (forte) mit ganzem Bogen und halte den Ton etwa 4 Sekunden aus, "
+                   "dann den Bogen abheben und die Saite frei ausklingen lassen. Nur die leere Saite, keine gegriffenen T\xc3\xb6ne.";   // 2.4: the decay
         case Step::openShort:
             return "Spiele auf der leeren " + saite + " 6 deutlich getrennte Striche, mittlere Lautst\xc3\xa4rke, mit kurzer Pause dazwischen. "
                    "Nur die leere Saite, keine gegriffenen T\xc3\xb6ne.";
@@ -223,6 +225,13 @@ std::string instruction (const TakeId& id, const Instrument& in)
             return "Derselbe Lauf auf der " + saite + " mit einem Bogenwechsel pro Ton, normale Lautst\xc3\xa4rke.";
         case Step::runStaccato:
             return "Derselbe Lauf auf der " + saite + " abgesto\xc3\x9f" "en, jeder Ton kurz.";
+        case Step::thirdPosition:   // 2.4
+        {
+            const int o = openOfTake (id, in);
+            return "Spiele auf der " + saite + " in der 3. Lage (" + noteText ((float) (o + 5), false) + " bis "
+                   + noteText ((float) (o + 12), false) + ") einen Lauf einmal hinauf und hinunter, ein Bogenstrich pro Ton, "
+                   "mittlere Lautst\xc3\xa4rke, jeden Ton kurz aushalten.";
+        }
         case Step::eHigh:
         {
             static const char* const how[3] = { "legato", "normal (d\xc3\xa9tach\xc3\xa9)", "staccato" };
