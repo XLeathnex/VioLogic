@@ -64,6 +64,9 @@ namespace
         values.jumpLockMs = e.jumpLockMs;
         values.bridgeMs = e.bridgeMs;
         values.bleedOn = e.bleedSuppression;   // 2.3
+        values.bleedStrength = e.bleedStrength;   // 2.4
+        values.bleedWindowMs = e.bleedWindowMs;
+        values.bleedRetrigger = e.bleedRetrigger;
         return values;
     }
 
@@ -74,7 +77,9 @@ namespace
             && a.jumpOn == b.jumpOn && a.jumpInterval == b.jumpInterval
             && juce::approximatelyEqual (a.jumpWindowMs, b.jumpWindowMs) && juce::approximatelyEqual (a.jumpLockMs, b.jumpLockMs)
             && juce::approximatelyEqual (a.bridgeMs, b.bridgeMs)
-            && a.bleedOn == b.bleedOn;   // 2.3
+            && a.bleedOn == b.bleedOn   // 2.3
+            && juce::approximatelyEqual (a.bleedStrength, b.bleedStrength)   // 2.4
+            && juce::approximatelyEqual (a.bleedWindowMs, b.bleedWindowMs) && a.bleedRetrigger == b.bleedRetrigger;
     }
 
     juce::String decimalComma (double value, int places)
@@ -1738,6 +1743,9 @@ void MainComponent::showTrackingPanel()
         engine.jumpLockMs = v.jumpLockMs;
         engine.bridgeMs = v.bridgeMs;
         engine.bleedSuppression = v.bleedOn;   // 2.3: Leersaiten-Daempfung (Geigen-Preset)
+        engine.bleedStrength = v.bleedStrength;   // 2.4
+        engine.bleedWindowMs = v.bleedWindowMs;
+        engine.bleedRetrigger = v.bleedRetrigger;
         safeThis->pushSettings();
     };
     panel->setJumpLocked (settings.engine.doubleString, jumpLockedTip());   // 2.2

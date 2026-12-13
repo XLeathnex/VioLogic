@@ -188,6 +188,9 @@ namespace
         list.push_back (enumChoice ("articulation", "Artikulation", &E::articulation, 3));
         list.push_back (toggle ("jumpGuard", "Sprungschutz", &E::jumpGuard));
         list.push_back (toggle ("bleedSuppression", "Leersaiten-D\xc3\xa4mpfung", &E::bleedSuppression));   // 2.3
+        list.push_back (range ("bleedStrength", "Leersaiten-D\xc3\xa4mpfung: St\xc3\xa4rke", &E::bleedStrength, 0.0, 1.0, 0.01));   // 2.4
+        list.push_back (range ("bleedWindowMs", "Leersaiten-D\xc3\xa4mpfung: Abklingfenster", &E::bleedWindowMs, 100.0, 2500.0, 10.0));
+        list.push_back (choice ("bleedRetrigger", "Leersaiten-D\xc3\xa4mpfung: Re-Trigger", &E::bleedRetrigger, 0, 3));
         list.push_back (range ("bridge", "\xc3\x9c" "berbr\xc3\xbc" "ckung", &E::bridgeMs, 0.0, 200.0, 1.0));
         list.push_back (range ("overlap", "Spiel-\xc3\x9c" "berlappung", &E::overlapMs, 0.0, 1500.0, 10.0));
         list.push_back (range ("release", "Ausklingen", &E::releaseMs, 0.0, 3000.0, 10.0));

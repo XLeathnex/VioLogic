@@ -1,7 +1,8 @@
 // The tracking filters of the pitch detection, for a CallOutBox: attack guard,
 // octave-jump lock, jump guard for stray neighbour strings, and the bridge
 // (hold time) over short detection gaps. Replaces OctavePanel. 2.3: the open-string
-// bleed suppression ("Leersaiten-D\xc3\xa4mpfung") at the bottom.
+// bleed suppression ("Leersaiten-D\xc3\xa4mpfung") at the bottom; 2.4: with its strength, decay window and
+// re-trigger sensitivity.
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -22,6 +23,9 @@ public:
         float jumpLockMs = 50.0f;                             // 20 .. 150
         float bridgeMs = 30.0f;                               // 0 .. 200
         bool  bleedOn = false;                                // 2.3: open-string bleed suppression
+        float bleedStrength = 0.75f;                          // 2.4: 0 .. 1
+        float bleedWindowMs = 900.0f;                         // 2.4: 100 .. 2500
+        int   bleedRetrigger = 1;                             // 2.4: 0 Niedrig, 1 Mittel, 2 Hoch
     };
 
     explicit TrackingPanel (const Values&);
@@ -57,6 +61,9 @@ private:
     juce::StringArray unlockedTips;   // the jump guard's tooltips while it is not locked
     Switch attackSwitch, sustainSwitch, jumpSwitch, bleedSwitch;   // 2.3: bleedSwitch
     juce::Slider attackSlider, sustainSlider, intervalSlider, windowSlider, lockSlider, bridgeSlider;
+    juce::Slider strengthSlider, decaySlider;                        // 2.4
+    juce::TextButton retriggerButtons[3];                            // 2.4: Niedrig | Mittel | Hoch
+    ButtonRow retriggerRow;
 
     // A CallOutBox is a window of its own, so it brings its own tooltips.
     juce::TooltipWindow tooltips { this, 700 };

@@ -26,7 +26,8 @@ namespace
     constexpr int kGroup4Y = 352;                        // row to 400
     constexpr int kSep4Y = 412;                          // 2.3
     constexpr int kGroup5Y = 424;                        // 2.3: Leersaiten-Daempfung, row to 472
-    constexpr int kHeight = kGroup5Y + kRowOffset + kRowH + kHeadingY;   // 486
+    constexpr int kBleedRow1Y = 482;                     // 2.4: its sub rows, 482, 510, 538 (to 562)
+    constexpr int kHeight = kBleedRow1Y + 2 * kSubRowPitch + kSubRowH + kHeadingY;   // 576
 
     // Sub rows: name left (110), slider, value right (76).
     constexpr int kSubNameW = 110, kSubValueW = 76, kSubGap = 6;
@@ -117,6 +118,39 @@ TrackingPanel::TrackingPanel (const Values& v)
     lockSlider.setValue (current.jumpLockMs, juce::dontSendNotification);
     bridgeSlider.setValue (current.bridgeMs, juce::dontSendNotification);
 
+    // 2.4: the open-string suppression's options
+    setupSlider (strengthSlider, 0.0, 100.0, 1.0, 75.0,
+                 U ("StÃ¤rke der Leersaiten-UnterdrÃ¼" "ckung: wie tief der Kammfilter die klingende leere Saite samt "
+                    "ObertÃ¶nen absenkt und wie schnell der neue Ton sie ersetzt. 0 % = keine UnterdrÃ¼" "ckung, "
+                    "75 % = wie in 2.3."));
+    setupSlider (decaySlider, 100.0, 2500.0, 10.0, 900.0,
+                 U ("Abklingfenster: so lange nach dem Verlassen einer leeren Saite wird sie hÃ¶" "chstens unterdrÃ¼" "ckt. "
+                    "Mit eingemessenen Saiten wird es je Saite nach ihrer gemessenen Abklingzeit skaliert (tiefe Saiten "
+                    "klingen lÃ¤nger)."));
+    strengthSlider.setValue (current.bleedStrength * 100.0, juce::dontSendNotification);
+    decaySlider.setValue (current.bleedWindowMs, juce::dontSendNotification);
+    {
+        const char* const names[3] = { "Niedrig", "Mittel", "Hoch" };
+        const juce::String tip = U ("Re-Trigger-Empfindlichkeit: wie leise ein neuer Strich auf derselben leeren Saite sein darf, "
+                                    "damit die UnterdrÃ¼" "ckung sofort endet. Hoch: schon ein leiser Neuansatz; "
+                                    "Niedrig: nur ein deutlicher. Mittel = wie in 2.3.");
+        for (int i = 0; i < 3; ++i)
+        {
+            auto& b = retriggerButtons[i];
+            b.setButtonText (names[i]);
+            b.setClickingTogglesState (true);
+            b.setRadioGroupId (5);
+            b.setWantsKeyboardFocus (false);
+            b.setTooltip (tip);
+            b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0) | (i < 2 ? juce::Button::ConnectedOnRight : 0));
+            b.setToggleState (i == juce::jlimit (0, 2, current.bleedRetrigger), juce::dontSendNotification);
+            b.onClick = [this] { changed(); };
+            retriggerRow.add (b);
+        }
+        setSwitchStyle (retriggerRow, SwitchStyle::plain);
+        addAndMakeVisible (retriggerRow);
+    }
+
     for (auto* s : { &attackSwitch, &sustainSwitch, &jumpSwitch, &bleedSwitch })
     {
         addAndMakeVisible (s->row);
@@ -129,6 +163,9 @@ TrackingPanel::TrackingPanel (const Values& v)
     sustainSlider.setEnabled (current.sustainOn);
     for (auto* s : { &intervalSlider, &windowSlider, &lockSlider })
         s->setEnabled (current.jumpOn);
+    for (auto* s : { &strengthSlider, &decaySlider })   // 2.4
+        s->setEnabled (current.bleedOn);
+    retriggerRow.setEnabled (current.bleedOn);
 
     setSize (kWidth, kHeight);
 }
@@ -173,11 +210,19 @@ void TrackingPanel::changed()
     current.jumpLockMs = (float) lockSlider.getValue();
     current.bridgeMs = (float) bridgeSlider.getValue();
     current.bleedOn = bleedSwitch.isOn();   // 2.3
+    current.bleedStrength = (float) (strengthSlider.getValue() / 100.0);   // 2.4
+    current.bleedWindowMs = (float) decaySlider.getValue();
+    for (int i = 0; i < 3; ++i)
+        if (retriggerButtons[i].getToggleState())
+            current.bleedRetrigger = i;
 
     attackSlider.setEnabled (current.attackOn);
     sustainSlider.setEnabled (current.sustainOn);
     for (auto* s : { &intervalSlider, &windowSlider, &lockSlider })
         s->setEnabled (current.jumpOn && ! jumpLocked);
+    for (auto* s : { &strengthSlider, &decaySlider })   // 2.4
+        s->setEnabled (current.bleedOn);
+    retriggerRow.setEnabled (current.bleedOn);
     repaint();
 
     if (onChange)
@@ -207,6 +252,9 @@ void TrackingPanel::resized()
 
     bridgeSlider.setBounds (kMargin, kGroup4Y + kRowOffset, kContentW, kRowH);
     bleedSwitch.row.setBounds (kMargin, kGroup5Y + kRowOffset, kSwitchW, kRowH);   // 2.3
+    strengthSlider.setBounds (kSubSliderX, kBleedRow1Y, kSubSliderW, kSubRowH);     // 2.4
+    decaySlider.setBounds (kSubSliderX, kBleedRow1Y + kSubRowPitch, kSubSliderW, kSubRowH);
+    retriggerRow.setBounds (kSubSliderX, kBleedRow1Y + 2 * kSubRowPitch, kContentW - kSubNameW - kSubGap, kSubRowH);
 }
 
 void TrackingPanel::paint (juce::Graphics& g)
@@ -251,6 +299,25 @@ void TrackingPanel::paint (juce::Graphics& g)
     g.drawText (U ("klingende leere Saite ausblenden"),
                 juce::Rectangle<int> (kMargin + kSwitchW + kSwitchGap, kGroup5Y + kRowOffset, kContentW - kSwitchW - kSwitchGap, kRowH),
                 juce::Justification::centredLeft, false);
+
+    // 2.4: the open-string suppression's sub rows
+    {
+        const float a = current.bleedOn ? 1.0f : 0.5f;
+        const auto bleedRow = [&g, a] (const juce::String& name, const juce::String& value, int top)
+        {
+            g.setFont (font (12.5f));
+            g.setColour (colour::secondary.withMultipliedAlpha (a));
+            g.drawText (name, juce::Rectangle<int> (kMargin, top, kSubNameW, kSubRowH), juce::Justification::centredLeft, false);
+            if (value.isNotEmpty())
+            {
+                g.setColour (colour::text.withMultipliedAlpha (a));
+                g.drawText (value, juce::Rectangle<int> (kSubValueX, top, kSubValueW, kSubRowH), juce::Justification::centredRight, false);
+            }
+        };
+        bleedRow (U ("StÃ¤rke"), juce::String (juce::roundToInt (strengthSlider.getValue())) + " %", kBleedRow1Y);
+        bleedRow (U ("Abklingfenster"), juce::String (juce::roundToInt (decaySlider.getValue())) + " ms", kBleedRow1Y + kSubRowPitch);
+        bleedRow (U ("Re-Trigger"), {}, kBleedRow1Y + 2 * kSubRowPitch);
+    }
 
     // Jump guard: heading line, then the three sub rows.
     g.setFont (font (12.5f));
