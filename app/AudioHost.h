@@ -60,6 +60,10 @@ public:
         bool  midiOut = false;       ///< MIDI was sent
         bool  audioOut = false;      ///< the audio harmonizer played
         vm::Silent silentWhy = vm::Silent::none;   ///< the latest reason nothing was sent above the In threshold
+        // --- 2.4: Auto-Scale (Engine::Meter): the key the harmony uses, root -1 = not in use
+        int   autoRoot = -1, autoMode = 0;
+        float autoConfidence = 0.0f;
+        bool  autoLocked = false;
     };
 
     /** 2.2: what the audio callback costs, for the performance view. Totals since the device
@@ -254,6 +258,7 @@ private:
     std::atomic<bool>  mJumpBlocked { false }, mGlissHeld { false };
     std::atomic<bool>  mMidiOut { false }, mAudioOut { false };   // 2.3, latched until takeMeters()
     std::atomic<int>   mSilentWhy { 0 };                          // 2.3: vm::Silent, latched until takeMeters()
+    std::atomic<uint32_t> mAutoKey { 15u };                      // 2.4: Auto-Scale, packed (AudioHost.cpp)
     std::atomic<double> mCallbackSec { 0.0 }, mEngineSec { 0.0 }, mHarmonizerSec { 0.0 }, mAudioSec { 0.0 };
     std::atomic<float> mLoadPeak { 0.0f };
     std::atomic<unsigned> mDropouts { 0 };

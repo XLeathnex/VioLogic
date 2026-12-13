@@ -84,6 +84,7 @@ target_sources(ViolinMIDI PRIVATE
     # 2.1
     ChordInput.cpp
     ChordPanel.cpp
+    AutoScalePanel.cpp      # 2.4
     CalibrationSession.cpp
     CalibrationWizard.cpp
     ProfileStore.cpp

@@ -2,6 +2,7 @@
 #include "LayoutCheck.h"
 
 #include "AudioPanel.h"
+#include "AutoScalePanel.h"   // 2.4
 #include "CalibrationSession.h"
 #include "CalibrationWizard.h"
 #include "CameraPanel.h"
@@ -59,6 +60,7 @@ namespace
         bool externalChords = false, dock = false;
         int page = 0;
         std::vector<Configuration> steps;
+        bool autoScale = false;   // 2.4: Harmonie-Quelle Auto-Scale
     };
 
     std::vector<Session> sessions()
@@ -66,15 +68,17 @@ namespace
         const std::pair<int, int> screens[] = { { 1280, 800 }, { 1440, 900 }, { 1512, 950 }, { 1728, 1085 }, { 1920, 1080 }, { 2560, 1440 } };
         std::vector<Session> list;
 
-        for (const bool chords : { false, true })
+        for (const int sourceIndex : { 0, 1, 2 })   // 2.4: + Auto-Scale (without the dock: the same column as the others)
         {
-            const juce::String source = chords ? ", external chords" : ", fixed key";
+            const bool chords = sourceIndex == 1;
+            const juce::String source = chords ? ", external chords" : (sourceIndex == 2 ? ", auto-scale" : ", fixed key");
             const auto window = [&] (const juce::String& name) { return Configuration { name + source, false, layout::kWidth, layout::kHeight, false, 0, chords }; };
 
             // without the dock; with the dock on page 1 (and all six columns where they fit); on page 2
-            for (int kind = 0; kind < 3; ++kind)
+            for (int kind = 0; kind < (sourceIndex == 2 ? 1 : 3); ++kind)
             {
                 Session session { chords, kind > 0, kind == 2 ? 1 : 0, {} };
+                session.autoScale = sourceIndex == 2;
                 if (! session.dock)
                     session.steps.push_back (window ("window"));
 
@@ -768,8 +772,28 @@ namespace
             }
     }
 
+    /** 2.4: the callout of Auto-Scale, with the longest key name, locked and not. */
+    void checkAutoScalePanel (juce::Array<Problem>& problems)
+    {
+        for (const bool locked : { false, true })
+        {
+            AutoScalePanel::Values values;
+            values.lock = locked;
+            AutoScalePanel panel (values);
+            if (panel.getWidth() != AutoScalePanel::kWidth || panel.getHeight() != AutoScalePanel::kHeight)
+                problems.add ({ "auto-scale callout", "the callout is " + rectText (panel.getBounds()) + ", not 380 x 330" });
+            AutoScalePanel::Live live;
+            live.root = 8;   // g-sharp: the longest names
+            live.mode = 7;
+            live.confidence = 0.99f;
+            live.locked = locked;
+            panel.setLive (live);
+            TreeRules (locked ? "auto-scale callout, locked" : "auto-scale callout", problems, nullptr).checkTree (panel, 1);
+        }
+    }
+
     /** A settings file in the folder that starts the view with this harmony source. */
-    void writeSettings (const juce::File& folder, bool externalChords)
+    void writeSettings (const juce::File& folder, bool externalChords, bool autoScale)
     {
         juce::PropertiesFile::Options options;
         options.applicationName = "ViolinMIDI";
@@ -777,7 +801,8 @@ namespace
         juce::PropertiesFile file (folder.getChildFile ("ViolinMIDI.settings"), options);
         SettingsStore store (file);
         auto s = store.load();
-        s.engine.harmonySource = externalChords ? vm::HarmonySource::ExternalChords : vm::HarmonySource::FixedKey;
+        s.engine.harmonySource = externalChords ? vm::HarmonySource::ExternalChords
+                               : (autoScale ? vm::HarmonySource::AutoScale : vm::HarmonySource::FixedKey);   // 2.4
         store.save (s);
         store.flush();
     }
@@ -797,7 +822,7 @@ juce::Array<Problem> run()
             problems.add ({ session.steps.front().name, "could not create the folder " + folder.getFullPathName() });
             continue;
         }
-        writeSettings (folder, session.externalChords);
+        writeSettings (folder, session.externalChords, session.autoScale);
 
         {
             MainComponent::Options options;
@@ -828,6 +853,7 @@ juce::Array<Problem> run()
 
     checkHarmonizerWindow (problems);
     checkCalibrationWizard (problems);
+    checkAutoScalePanel (problems);   // 2.4
     return problems;
 }
 

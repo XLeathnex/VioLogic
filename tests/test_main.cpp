@@ -143,6 +143,7 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_diag23.h"   // 2.3: the diagnosis recording
 #include "test_audio23.h"   // 2.3 (A): harmonizer pitch guard, pitch smoothing, "Ganz sicher"
 #include "test_audio231.h"   // 2.3.1: ringing out under In, the common period of two strings, FV in audio
+#include "test_24s.h"   // 2.4 (S): Auto-Scale
 
 //==============================================================================
 // Single bowed notes over the whole range of a 7-string violin.
@@ -1376,6 +1377,15 @@ const TestCase kTests[] = {
     { "audio 2.3.1: fixed harmonies (FV) in the audio harmonizer", audio231FreeVoicing },
     { "audio 2.3.1: pairs that share an open pair's common period", audio231OpenPairs },
     { "audio 2.3.1: a soft legato change or a foreign sound under In", audio231RingingRelease },
+    // 2.4 (S): Auto-Scale
+    { "auto-scale 2.4: every mode and its tonic", autoScaleModes },
+    { "auto-scale 2.4: C-Dur to G-Dur, not on one F#", autoScaleModulation },
+    { "auto-scale 2.4: chromatic passing notes", autoScaleChromatic },
+    { "auto-scale 2.4: Lock Scale, the start key", autoScaleLock },
+    { "auto-scale 2.4: key change with a note (R5e)", autoScaleStageKeyWithNote },
+    { "auto-scale 2.4: through the engine, MIDI and audio", autoScaleEngine },
+    { "auto-scale 2.4: settings", autoScaleSettings },
+    { "auto-scale 2.4: cost", autoScaleCost },
 };
 
 } // namespace

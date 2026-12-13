@@ -45,6 +45,11 @@ struct LiveFrame
     bool  audioOut = false;    ///< green: the audio harmonizer plays
     vm::Silent silentWhy = vm::Silent::none;   ///< red: nothing sent although the level is above In
     bool  mainOut = false;     ///< 2.3: the main note(s) go out as MIDI ("MIDI-Hauptstimme"): orange bars
+
+    // 2.4: Auto-Scale, the key the harmony uses (root -1: not in use)
+    int   autoRoot = -1, autoMode = 0;
+    float autoConfidence = 0.0f;
+    bool  autoLocked = false;
 };
 
 /** 2.3: the display's history, a ring of the newest frames. Age 0 is the newest; an age older than

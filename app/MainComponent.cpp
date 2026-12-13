@@ -550,12 +550,28 @@ MainComponent::MainComponent (const Options& o) : options (o)
     setupValue (sourceValue);
     addDescribedItem (sourceBox, 1, "Feste Tonart", U ("Die Harmonie folgt der eingestellten Tonart und Skala, z. B. wenn der Keyboarder Gitarre spielt."));
     addDescribedItem (sourceBox, 2, "Externe Chords", U ("Die Harmonie folgt den Akkorden, die \xc3\xbc" "ber MIDI ankommen; jeder Akkord bekommt sofort seine passende Skala."));
+    addDescribedItem (sourceBox, 3, "Auto-Scale", U ("Die Harmonie folgt der Tonart, die live aus den zuletzt gespielten T\xc3\xb6nen erkannt wird, "
+                                                     "auch bei Modulationen."));
     setupBox (sourceBox, externalChordsTip);
     sourceMoreButton.setButtonText (U ("\xe2\x80\xa6"));
     sourceMoreButton.setTooltip (U ("Externe Chords: MIDI-Eingang, Akkordbereich (Trenn-Note), Akkord halten, Einrasten in Hybrid B "
-                                    "und was gerade erkannt wird."));
+                                    "und was gerade erkannt wird. Auto-Scale: Confidence-Schwelle, Analysefenster und Lock Scale."));
     sourceMoreButton.setWantsKeyboardFocus (false);
-    sourceMoreButton.onClick = [this] { showChordPanel(); };
+    sourceMoreButton.onClick = [this]   // 2.4: the callout of the source chosen
+    {
+        if (settings.engine.harmonySource == vm::HarmonySource::AutoScale)
+            showAutoScalePanel();
+        else
+            showChordPanel();
+    };
+    // 2.4: with Auto-Scale the value is the key found; a click on it locks or unlocks it (Lock Scale)
+    sourceValue.setInterceptsMouseClicks (true, false);
+    sourceValue.addMouseListener (&sourceValueClick, false);
+    sourceValueClick.onClick = [this]
+    {
+        if (settings.engine.harmonySource == vm::HarmonySource::AutoScale)
+            toggleScaleLock();
+    };
     sourceRow.set (sourceBox, sourceMoreButton, 30, true);
     addAndMakeVisible (sourceRow);
     addItem (sourceName, sourceRow, &sourceValue);
@@ -567,6 +583,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
     for (const auto& entry : kScaleMenu)
         addDescribedItem (scaleBox, entry.index + 1, U (entry.name), U (entry.description));
     const auto startKeyTip = U (" Bei externen Chords: die Tonart, mit der die Erkennung beginnt, bis die ersten Akkorde da sind. "
+                                "Bei Auto-Scale: die Start-Tonart, bis genug T\xc3\xb6ne gespielt sind. "   // 2.4
                                 "Eine neue Wahl setzt die erkannte Tonart zur\xc3\xbc" "ck.");
     setupBox (rootBox, U ("Grundton der Tonart.") + startKeyTip);
     setupBox (scaleBox, U ("Die Skala. Sie bestimmt, welche T\xc3\xb6ne zur Tonart geh\xc3\xb6ren und welche Akkorde die Harmonie bildet. "
@@ -578,7 +595,8 @@ MainComponent::MainComponent (const Options& o) : options (o)
     setupName (filterName, U ("Nur T\xc3\xb6ne der Tonart"));
     setupSegments (filterButtons, filterRow, 3, { "Aus", "An" },
                    { U ("Jeder gespielte Ton wird gesendet."),
-                     U ("Nur die T\xc3\xb6ne der gew\xc3\xa4hlten Skala werden angeschlagen \xe2\x80\x93 bei externen Chords die der Skala des aktuellen Akkords. "
+                     U ("Nur die T\xc3\xb6ne der gew\xc3\xa4hlten Skala werden angeschlagen \xe2\x80\x93 bei externen Chords die der Skala des aktuellen Akkords, "
+                        "bei Auto-Scale die der erkannten Tonart. "
                         "Ein fremder Ton beendet die Note.") });
     setSwitchStyle (filterRow, SwitchStyle::status);
     addItem (filterName, filterRow);
@@ -1012,6 +1030,7 @@ MainComponent::~MainComponent()
     if (settingsDialog != nullptr)
         delete settingsDialog.getComponent();
 
+    sourceValue.removeMouseListener (&sourceValueClick);   // 2.4
     remote.onParam = nullptr;
     remote.onProgramChange = nullptr;
     remote.stateOf = nullptr;        // 2.2
@@ -1138,7 +1157,9 @@ void MainComponent::applySettingsToControls()
     rootButtons[e.rootInHarmony ? 1 : 0].setToggleState (true, quiet);   // 2.2
     glissButtons[e.glissLock ? 1 : 0].setToggleState (true, quiet);
     doubleButtons[e.doubleString ? 1 : 0].setToggleState (true, quiet);
-    sourceBox.setSelectedId (e.harmonySource == vm::HarmonySource::ExternalChords ? 2 : 1, quiet);
+    sourceBox.setSelectedId (e.harmonySource == vm::HarmonySource::ExternalChords ? 2 : (e.harmonySource == vm::HarmonySource::AutoScale ? 3 : 1), quiet);   // 2.4
+    if (auto* panel = autoScalePanel.getComponent())   // 2.4: a preset or a foot switch changed it
+        panel->setValues (autoScalePanelValues());
     chordModeBox.setSelectedId (juce::jlimit (0, 3, (int) e.chordMode) + 1, quiet);
 
     bendRangeBox.setSelectedId (SettingsStore::bendRangeIndex (e.bendRangeSemis) + 1, quiet);
@@ -1197,7 +1218,8 @@ void MainComponent::pushSettings()
     e.rootInHarmony = selectedSegment (rootButtons, 2) == 1;   // 2.2
     e.glissLock = selectedSegment (glissButtons, 2) == 1;
     e.doubleString = selectedSegment (doubleButtons, 2) == 1;
-    e.harmonySource = sourceBox.getSelectedId() == 2 ? vm::HarmonySource::ExternalChords : vm::HarmonySource::FixedKey;
+    e.harmonySource = sourceBox.getSelectedId() == 2 ? vm::HarmonySource::ExternalChords
+                    : sourceBox.getSelectedId() == 3 ? vm::HarmonySource::AutoScale : vm::HarmonySource::FixedKey;   // 2.4
     e.chordMode = (vm::ChordMode) juce::jlimit (0, 3, chordModeBox.getSelectedId() - 1);
     const bool chords = e.harmonySource == vm::HarmonySource::ExternalChords;
     harmonyModeSlot.show (chords ? 1 : 0);   // Diatonisch | Chromatisch, or the chord modes
@@ -1825,6 +1847,75 @@ void MainComponent::showChordPanel()
     launchCallout (std::move (panel), sourceRow);
 }
 
+//==============================================================================
+// 2.4: Auto-Scale
+
+AutoScalePanel::Values MainComponent::autoScalePanelValues() const
+{
+    const auto& e = settings.engine;
+    AutoScalePanel::Values v;
+    v.confidence = e.autoScaleConfidence;   // per preset
+    v.notes = e.autoScaleNotes;
+    v.lock = e.autoScaleLock;               // not stored
+    v.startRoot = e.keyRoot;
+    v.startMode = e.scaleMode;
+    return v;
+}
+
+void MainComponent::showAutoScalePanel()
+{
+    auto panel = std::make_unique<AutoScalePanel> (autoScalePanelValues());
+    juce::Component::SafePointer<MainComponent> safeThis (this);
+    panel->onChange = [safeThis] (const AutoScalePanel::Values& v)
+    {
+        if (safeThis == nullptr)
+            return;
+        auto& self = *safeThis;
+        auto& e = self.settings.engine;
+        e.autoScaleConfidence = juce::jlimit (0.3f, 0.95f, v.confidence);
+        e.autoScaleNotes = juce::jlimit (8, 16, v.notes);
+        if (v.lock != e.autoScaleLock)
+            self.toggleScaleLock();   // the path of the MIDI control: the same status goes out
+        self.pushSettings();
+    };
+    autoScalePanel = panel.get();
+    launchCallout (std::move (panel), sourceRow);
+}
+
+void MainComponent::toggleScaleLock()
+{
+    remoteControl (params::indexOf ("autoScaleLock"), true, 127);   // a note toggles it
+}
+
+juce::String MainComponent::showAutoScale (const AudioHost::Meters& m)
+{
+    const auto& e = settings.engine;
+    if (auto* panel = autoScalePanel.getComponent())
+    {
+        AutoScalePanel::Live live;
+        live.root = m.autoRoot;
+        live.mode = m.autoMode;
+        live.confidence = m.autoConfidence;
+        live.locked = m.autoRoot >= 0 && e.autoScaleLock;
+        panel->setLive (live);
+    }
+
+    const auto tip = U ("Die von Auto-Scale erkannte Tonart und wie sicher sie ist. Klick: einrasten (Lock Scale) oder l\xc3\xb6sen.");
+    if (sourceValue.getTooltip() != tip)
+        sourceValue.setTooltip (tip);
+    if (m.autoRoot < 0)
+        return e.autoScaleLock ? juce::String ("Lock") : U ("\xe2\x80\x93");
+
+    // the longest text that fits the label: "D-Dur \xc2\xb7 82 %", "D-Dur 82 %", "D-Dur"
+    const auto texts = autoscale::valueTexts (m.autoRoot, m.autoMode, m.autoConfidence, e.autoScaleLock);
+    const auto f = sourceValue.getFont();
+    const float room = (float) (sourceValue.getWidth() - sourceValue.getBorderSize().getLeftAndRight());
+    for (const auto& t : texts)
+        if (juce::GlyphArrangement::getStringWidth (f, t) <= room)
+            return t;
+    return texts[texts.size() - 1];
+}
+
 void MainComponent::showChord (const AudioHost::Meters& m, LiveFrame& f)
 {
     const auto& e = settings.engine;
@@ -1864,6 +1955,10 @@ void MainComponent::showChord (const AudioHost::Meters& m, LiveFrame& f)
         else
             text = symbol.empty() ? U ("\xe2\x80\x93") : juce::String::fromUTF8 (symbol.c_str());
     }
+    if (e.harmonySource == vm::HarmonySource::AutoScale)   // 2.4: the key found
+        text = showAutoScale (m);
+    else if (sourceValue.getTooltip().isNotEmpty())
+        sourceValue.setTooltip ({});
     if (sourceValue.getText() != text)
         sourceValue.setText (text, juce::dontSendNotification);
     const auto colourWanted = problem ? colour::problem : colour::text;
@@ -3532,6 +3627,13 @@ AudioHost::Meters MainComponent::demoMeters()
     m.chordScaleRoot = key.scaleRoot;
     m.chordScaleType = (int) key.scaleType;
     m.keyTonic = key.keyTonic;
+    if (e.harmonySource == vm::HarmonySource::AutoScale)   // 2.4: the demo plays in the start key
+    {
+        m.autoRoot = vm::scale::pitchClass (e.keyRoot);
+        m.autoMode = vm::scale::clampMode (e.scaleMode);
+        m.autoConfidence = 0.82f;
+        m.autoLocked = e.autoScaleLock;
+    }
     if (step.note < 0 || ! e.enabled)
     {
         m.levelDb = m.levelMinDb = m.levelMaxDb = -80.0f;
@@ -3682,6 +3784,10 @@ void MainComponent::timerCallback()
     f.silentWhy = m.silentWhy;
     f.mainOut = f.active && e.midiMain && m.midiOut;   // 2.3: the main note goes out as MIDI (orange bar)
     f.keyTonic = m.keyTonic;
+    f.autoRoot = m.autoRoot;   // 2.4: Auto-Scale
+    f.autoMode = m.autoMode;
+    f.autoConfidence = m.autoConfidence;
+    f.autoLocked = m.autoLocked;
 
     showChord (m, f);
     // 2.2: minimised or hidden, the main window draws nothing; the meters were still taken above,
@@ -4341,6 +4447,9 @@ void MainComponent::updatePerformance (const AudioHost::Meters& m, const LiveFra
                        : external.problem ? U ("MIDI-Eingang getrennt: ") + settings.chordInputName
                                           : U ("MIDI-Eingang: ") + settings.chordInputName;
     }
+    if (e.harmonySource == vm::HarmonySource::AutoScale)   // 2.4: "Harmonie-Quelle: Auto-Scale \xc2\xb7 D-Dur \xc2\xb7 82 %"
+        external.autoScale = m.autoRoot >= 0 ? autoscale::stateText (m.autoRoot, m.autoMode, m.autoConfidence, m.autoLocked)
+                                             : U ("\xe2\x80\x93");
     performance.update (f, e, external);
 
     // the figures ten times a second

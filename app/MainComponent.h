@@ -13,6 +13,7 @@
 
 #include "AudioHost.h"
 #include "AudioPanel.h"
+#include "AutoScalePanel.h"   // 2.4
 #include "CalibrationSession.h"
 #include "CalibrationWizard.h"
 #include "CameraSettings.h"
@@ -286,6 +287,11 @@ private:
     void showChordPanel();                  // the "..." of Harmonie-Quelle (2.1)
     ChordPanel::Values chordPanelValues() const;
     void showChord (const AudioHost::Meters&, LiveFrame&);   // the chord in force: value label, display, open callout
+    // 2.4: Auto-Scale, the "..." of Harmonie-Quelle while it is chosen; the key found as the value label
+    void showAutoScalePanel();
+    AutoScalePanel::Values autoScalePanelValues() const;
+    juce::String showAutoScale (const AudioHost::Meters&);   // the value text; updates the open callout
+    void toggleScaleLock();
     void showAudioPanel();
     AudioPanel::Values audioPanelValues() const;
     void showCamera();
@@ -507,6 +513,14 @@ private:
     ButtonRow pentaRow;
     juce::Component::SafePointer<ChordPanel> chordPanel;   // the open chord callout, if any
     bool chordLearning = false;      // "Lernen" waits for a key of the chord keyboard
+    // 2.4: Auto-Scale's callout, and a click on the key found (the value of Harmonie-Quelle) locks it
+    juce::Component::SafePointer<AutoScalePanel> autoScalePanel;
+    struct ClickTarget final : juce::MouseListener
+    {
+        std::function<void()> onClick;
+        void mouseUp (const juce::MouseEvent& e) override   { if (onClick && e.mouseWasClicked()) onClick(); }
+    };
+    ClickTarget sourceValueClick;
 
     // harmony
     juce::Label triadName, voicingName, harmonyModeName, triadChannelName, offsetName, offsetValue;
