@@ -18,6 +18,21 @@ Von Version 1.2 bis 1.5 hieß die App Archet, bis 1.1 ViolinMIDI.
 Sie ist einstimmig, auf gestrichene Saiten abgestimmt und für eine 7-saitige Geige mit
 Tonabnehmer ausgelegt (B♭1 bis A7).
 
+## Neu in 2.4
+
+- **Auto-Scale** als dritte [Harmonie-Quelle](#auto-scale) neben fester Tonart und externen Chords:
+  VioLogic erkennt die Tonart aus den zuletzt gespielten Tönen, die Harmonie (MIDI und Audio)
+  folgt ihr; ein Klick auf die angezeigte Tonart hält sie fest (Lock Scale).
+- **[Intonationsanzeige](#intonationsanzeige)** unter der großen Note: Zielton, Abweichung in Cent
+  ohne das Vibrato, grün innerhalb von ±5 Cent, ▲/▼ zeigen die Richtung; temperiert oder rein in
+  der Tonart.
+- **Einmessen der 1. und 3. Lage** und ein **[Piezo-EQ](#audio-harmonizer)** im Audio-Harmonizer,
+  der sich nach der geschätzten Saite und Lage richtet: weniger schrille Piezo-Spitzen auf den
+  hohen Saiten, etwas mehr Präsenz auf den tiefen.
+- **Leersaiten-Dämpfung** mit Stärke, Abklingfenster und Re-Trigger; nach dem Einmessen greift sie
+  genau an den gemessenen leeren Saiten.
+- Eine ausführliche **Programmdokumentation** als PDF: [docs/VioLogic-Dokumentation.pdf](docs/VioLogic-Dokumentation.pdf).
+
 ## Neu in 2.3.1
 
 - **„Ganz sicher“ beim Ausklingen:** Klingt ein Ton unter der In-Schwelle aus, bleibt die Harmonie
@@ -145,8 +160,8 @@ Expression-Pedale, deshalb können sich Regler anderer Geräte mitbewegen.
 | **Vibrato-Glättung** | Wie stark „Geglättet“ das Vibrato herausfiltert, 0 bis 100 %. |
 | **Erkennung an/aus** (Leertaste) | Grün an, rot aus. Aus beendet sofort alle Noten und sendet nichts mehr; die Echtzeit-Grafik bleibt stehen. |
 | **MIDI an/aus** | Neben „Erkennung an“: schaltet MIDI-Hauptstimme und MIDI-Harmonien zusammen aus, der Audio-Harmonizer spielt weiter. Beim Einschalten kommen genau die vorher eingeschalteten zurück (beide, wenn keine an war). Auch per MIDI. |
-| **Geigen-Preset** | Was zur Geige gehört: Saitenzahl, Verstärkung, In- und Out-Schwelle, Tracking-Filter, tiefster Ton, Kamera-Totzone und Pegel je Saite. Sound-Presets ändern diese Werte nicht. Über „…“: neues Geigen-Preset, umbenennen, löschen, automatisch einmessen. Beliebig viele, etwa eins pro Geige oder Tonabnehmer. |
-| **Harmonie-Quelle** | „Feste Tonart“ (wie bisher) oder „Externe Chords“: Die Harmonie folgt den Akkorden eines Keyboards, siehe [Externe Chords](#externe-chords). Rechts daneben steht der Akkord, der gerade gilt. Die Quelle wird mit dem Preset gespeichert; ein Preset aus 2.0 lädt mit „Feste Tonart“. |
+| **Geigen-Preset** | Was zur Geige gehört: Saitenzahl, Verstärkung, In- und Out-Schwelle, Tracking-Filter, tiefster Ton, Kamera-Totzone, Pegel je Saite und (2.4) die Saitendaten aus dem Einmessen (Tonhöhe und Ausklingzeit der leeren Saiten, Klang-Fingerabdruck der 1. und 3. Lage). Sound-Presets ändern diese Werte nicht. Über „…“: neues Geigen-Preset, umbenennen, löschen, automatisch einmessen. Beliebig viele, etwa eins pro Geige oder Tonabnehmer. |
+| **Harmonie-Quelle** | „Feste Tonart“ (wie bisher), „Externe Chords“: Die Harmonie folgt den Akkorden eines Keyboards, siehe [Externe Chords](#externe-chords), oder „Auto-Scale“: Sie folgt der Tonart, die VioLogic aus dem Gespielten erkennt, siehe [Auto-Scale](#auto-scale). Rechts daneben steht der Akkord bzw. die Tonart, die gerade gilt. Die Quelle wird mit dem Preset gespeichert; ein Preset aus 2.0 lädt mit „Feste Tonart“. |
 | **Tonart / Skala** | Grundton und Skala: Dur, natürliches, harmonisches und melodisches Moll, Dorisch, Mixolydisch, Phrygisch, Phrygisch Dominant, Lydisch, Lokrisch, Dur- und Moll-Pentatonik, Blues-Skala. In der Liste steht unter jedem Namen, wofür die Skala typisch ist. Bei externen Chords die Tonart, mit der die Erkennung beginnt. |
 | **Nur Töne der Tonart** | Fremde Töne werden nicht angeschlagen und beenden die laufende Note. Rutscht der Finger in einen Ton der Skala, beginnt dieser. Bei externen Chords gilt die Skala des aktuellen Akkords. |
 | **Nur Pentatonik-Töne** | Lässt nur die fünf Töne der Pentatonik durch: bei fester Tonart die der Skala, bei externen Chords die zum Akkord passende. |
@@ -160,7 +175,7 @@ Expression-Pedale, deshalb können sich Regler anderer Geräte mitbewegen.
 | **Double (Beta)** | Double-String-Erkennung: erkennt zwei gleichzeitig gestrichene Saiten über den einen Tonabnehmer; die Notenanzeige zeigt dann beide Töne („A3 + C4“). Wohin der zweite Ton geht, bestimmt „Double: 2. Ton“ in der MIDI-Spalte. Die Harmonien bestehen nur aus Oktaven (−24, −12, +12, +24) für beide Töne, also eine Oktav-Harmonieart wählen (z. B. „Oktave unten und oben“), sonst klingt nur der Grundton mit. Sprungschutz und Glissando-Sperre sind aus und gesperrt angezeigt, ebenso alles, was dann nicht wirkt (andere Voicings, Dreiklang, Harmonie-Modus, Externe Chords); beim Ausschalten gilt wieder das Geigen-Preset. Der zweite Ton folgt allen Einstellungen der Hauptstimme, auch „Nur Töne der Tonart“ und „Ton halten“: Ein Doppelgriff mit einem tonartfremden Ton erklingt nur mit dem passenden Ton. Oktav-Doppelgriffe erkennt die Beta bewusst nicht; mitklingende leere Saiten können auf den tiefen Saiten ab und zu als zweiter Ton erscheinen (die Leersaiten-Dämpfung hilft). Aus: läuft nichts davon mit. |
 | **Solo halten / Harmonie halten** | Freeze: Was auf der Spur gerade klingt, bleibt stehen, bis der Taster wieder gelöst wird; auf der anderen Spur wird weitergespielt. Klingt nichts, wird der nächste Ton eingefroren. „Alle Noten aus“ und „Erkennung aus“ lösen beide. **Harmonie halten** hat zwei Modi: kurz drücken friert den Akkord ein bzw. gibt ihn frei. 4 Sekunden halten (der Knopf zählt herunter) friert sofort ein und schaltet in den **Step-Modus** („Harmonie Step“): Jeder kurze Druck übernimmt dann sofort den gerade gespielten Akkord (MIDI: Note-offs des alten, Note-ons des neuen; Audio: knackfreie Überblendung) und hält ihn bis zum nächsten Druck. Erneut 4 Sekunden halten führt zurück und beendet den Akkord. Das gilt auch für MIDI über den Parameter „Harmonie halten (Taster, 4 s = Step)“ (Note: an = drücken, aus = loslassen; Controller: ab 64 drücken, darunter loslassen; den Fußschalter dafür als Taster einstellen), die Performance-Ansicht und das Kopfnicken (= kurz drücken). Ein rastender Schalter kann nicht lang drücken: ihn auf „Freeze Harmonie“ legen (an/aus wie in 2.2; im Step-Modus nimmt jedes Einschalten den gespielten Akkord, bei einem rastenden Schalter also jedes zweite Umlegen) und den Step-Modus mit „Freeze Harmonie: Step-Modus an/aus“ auf einen zweiten Schalter. Wird „Harmonie halten (Taster …)“ auf den Schalter von „Freeze Harmonie“ gelernt oder umgekehrt, verliert der andere Parameter diese Zuweisung (beide zusammen würden sich aufheben). |
 | **In-Schwelle / Out-Schwelle** | Über der In-Schwelle kann ein Ton beginnen, erst unter der Out-Schwelle endet er. Die Out-Schwelle liegt nie über der In-Schwelle. |
-| **Tracking-Filter** | Fünf Schutzfunktionen in einem Feld. Anstreich-Schutz (wartet am Tonbeginn bis zu 60 ms, wenn auch die Oktave darunter möglich ist) und Oktavsprung-Sperre (ein Oktavsprung im Ton muss bis zu 100 ms anhalten). Sprungschutz: Kurz nach einem Tonbeginn wird ein Sprung ab dem gewählten Intervall erst nach der Sperrzeit gespielt; ein kurz angerissener Nachbarton fällt so weg, ein gewollter Sprung kommt um die Sperrzeit später. Überbrückung: So lange hält der Ton, wenn die Tonhöhe kurz nicht zu erkennen ist (Bogenwechsel), solange der Pegel über der Out-Schwelle bleibt; auf den tiefen Saiten wirkt sie erst ab etwa 45 ms. **Leersaiten-Dämpfung** (ab Werk aus, auch per MIDI, im Geigen-Preset): Klingt eine eben gespielte leere Saite weiter, während auf einer anderen Saite ein neuer Ton beginnt (etwa leere A-Saite, dann Fis auf der E-Saite), wird sie samt Obertönen aus der Erkennung herausgerechnet, für MIDI und Audio-Harmonizer; der neue Ton kommt sofort richtig statt als falscher Zwischenton. Eine frisch angestrichene leere Saite wird nie unterdrückt. Aus: genau wie 2.2, ohne zusätzliche Rechenzeit. |
+| **Tracking-Filter** | Fünf Schutzfunktionen in einem Feld. Anstreich-Schutz (wartet am Tonbeginn bis zu 60 ms, wenn auch die Oktave darunter möglich ist) und Oktavsprung-Sperre (ein Oktavsprung im Ton muss bis zu 100 ms anhalten). Sprungschutz: Kurz nach einem Tonbeginn wird ein Sprung ab dem gewählten Intervall erst nach der Sperrzeit gespielt; ein kurz angerissener Nachbarton fällt so weg, ein gewollter Sprung kommt um die Sperrzeit später. Überbrückung: So lange hält der Ton, wenn die Tonhöhe kurz nicht zu erkennen ist (Bogenwechsel), solange der Pegel über der Out-Schwelle bleibt; auf den tiefen Saiten wirkt sie erst ab etwa 45 ms. **Leersaiten-Dämpfung** (ab Werk aus, auch per MIDI, im Geigen-Preset): Klingt eine eben gespielte leere Saite weiter, während auf einer anderen Saite ein neuer Ton beginnt (etwa leere A-Saite, dann Fis auf der E-Saite), wird sie samt Obertönen aus der Erkennung herausgerechnet, für MIDI und Audio-Harmonizer; der neue Ton kommt sofort richtig statt als falscher Zwischenton. Eine frisch angestrichene leere Saite wird nie unterdrückt. Darunter (2.4, ebenfalls im Geigen-Preset und per MIDI): **Stärke** (0–100 %, Standard 75 %, etwa wie 2.3; 0 % dämpft nichts), **Abklingfenster** (100–2500 ms, Standard 900 ms: so lange nach dem Verlassen der leeren Saite gilt sie als Störquelle; nach dem Einmessen je Saite mit ihrer gemessenen Ausklingzeit skaliert) und **Re-Trigger** (Niedrig, Mittel, Hoch: wie leise ein neuer Strich auf der leeren Saite selbst sein darf, um die Dämpfung sofort aufzuheben; Mittel wie 2.3). Nach einem Einmessen mit 2.4 greift sie nur, wenn der vorige Ton höchstens ±15 Cent von der gemessenen leeren Saite lag, sonst innerhalb eines halben Halbtons um die Nennstimmung. Aus: genau wie 2.2, ohne zusätzliche Rechenzeit. |
 | **Spiel-Überlappung** | 0 bis 1500 ms. Beim Tonwechsel klingt der vorherige Ton so lange weiter. Im MPE-Modus und im Audio-Harmonizer wird er dabei ausgeblendet; auf einem gemeinsamen MIDI-Kanal klingt er in voller Stärke nach, das passt zu Klängen mit eigenem Ausklang. |
 | **Ausklingen** | 0 bis 3000 ms. Fällt der Pegel unter die Out-Schwelle, bleibt der Ton stehen und wird über diese Zeit mit Expression (CC11) ausgeblendet; erst dann kommt Note-Off. Ein neuer Ton beendet das Ausklingen. |
 | **Harmonie-Offset** | −50 % bis 0 %. Die Harmoniestimmen werden um diesen Anteil leiser gesendet (Anschlagstärke und Dynamik-Controller). |
@@ -175,6 +190,7 @@ Expression-Pedale, deshalb können sich Regler anderer Geräte mitbewegen.
 | **Ansprache** | Schnell, Normal, Sicher oder Ganz sicher („Ganz“), siehe [Verzögerung](#verzögerung). Per MIDI: „Ansprache“ wählt wie in 2.2 Schnell, Normal oder Sicher, „Ansprache: Ganz sicher an/aus“ schaltet Ganz sicher. **Ganz sicher** startet einen Ton (MIDI und Audio) erst nach einer sehr sicheren Erkennung (klare Tonhöhe über mehrere Messungen, kein Oktavzweifel). Solange die Erkennung unsicher ist (Bogenwechsel-Kratzen, Oktavzweifel), bleiben die Harmoniestimmen still, MIDI wechselt nie auf eine unsichere Tonhöhe, und die Grafik zeigt rot „unsicher“. Lieber still als falsch; dafür kommt ein Ton etwas später, und auf den tiefen Saiten setzt die Harmonie öfter kurz aus. Klingt der Ton unter der In-Schwelle aus, bleibt die Harmonie dagegen stehen, bis der Pegel unter Out fällt oder ein neuer Ton beginnt. |
 | **Tiefster Ton / Saiten** | Töne darunter werden ignoriert. Höher gesetzt reagieren auch tiefe Lagen schneller. Die Saitenwahl 4/5/6/7 daneben stellt den tiefsten Ton passend ein (G3, C3, F2, B♭1). |
 | **Kammerton A** | Bezugston für die Notenzuordnung, 430 bis 450 Hz. |
+| **Intonationsanzeige** | Unter der großen Note, siehe [Intonationsanzeige](#intonationsanzeige). Ein Klick darauf wählt den Bezug oder blendet sie aus. |
 | **MIDI-Kanal** | Kanal 1 bis 16, oder MPE: jede Note auf einem eigenen Kanal (2 bis 16) mit ±48 Halbtönen Pitch Bend, Dynamik zusätzlich als Channel Pressure. Der Harmonie-Kanal bleibt dabei ein gewöhnlicher Kanal. |
 | **Double: 2. Ton** | Nur mit Double-String-Erkennung: „Hauptkanal“ schickt beide Töne eines Doppelgriffs auf den MIDI-Kanal der Hauptstimme, das braucht dort einen mehrstimmigen Klang; ein einstimmiger (Mono/Legato) Klang spielt nur einen der beiden Töne. „Kanal 1–16“ schickt den zweiten Ton auf diesen Kanal, z. B. zu einer zweiten Instanz des Solo-Klangs in MainStage; er gehört zur MIDI-Hauptstimme, auch auf dem Harmonie-Kanal. Auch per MIDI. |
 | **Alle Noten aus** | Beendet alle Noten, auch eingefrorene, und stellt Pitch Bend und Controller zurück. |
@@ -210,6 +226,24 @@ Ist die Erkennung aus, bleibt die Grafik stehen („Angehalten · Erkennung aus�
 10 Minuten durchsehen, der Zoom bleibt aktiv. Mit der Erkennung an läuft sie wieder live; eine
 gestrichelte senkrechte Linie markiert die Lücke (ebenso die Zeit, in der das Fenster minimiert war).
 
+### Intonationsanzeige
+
+Unter der großen Note (im Hauptfenster und in der Performance-Ansicht) zeigt eine Nadel, wie weit
+der Ton vom Zielton entfernt ist, von −50 bis +50 Cent. Die große Note darüber ist dann genau
+dieser Zielton mit Oktave. Gemessen wird der gleitende Mittelwert der Tonhöhe ohne das Vibrato;
+das helle Band um die Nadel ist die Breite des Vibratos. Innerhalb von ±5 Cent ist die Nadel ruhig
+grün („● sauber“), sonst bernsteinfarben mit „▲ zu hoch“ oder „▼ zu tief“ und der Abweichung in
+großen Zahlen. In den ersten Zehntelsekunden eines Tons bleibt sie grau, bis ein Vibrato-Zyklus
+gemessen ist. Der Notenname wechselt bei einem neuen Anschlag sofort, bei einem gebundenen
+Wechsel nach 20 bis 50 ms; ein weites Vibrato an der Halbtongrenze lässt ihn stehen.
+
+Ein Klick auf die Anzeige wählt den **Bezug**: „Temperiert“ (gleichstufig vom Kammerton aus) oder
+„Rein (Tonart)“: Jede Stufe wird rein über dem Grundton der Tonart gemessen, die gerade gilt (die
+feste Tonart, bei externen Chords die Skala des Akkords, bei Auto-Scale die erkannte Tonart). Die
+große Terz liegt dann etwa 14 Cent tiefer als temperiert. Töne außerhalb der Tonart bleiben
+temperiert. Im selben Menü lässt sich die Anzeige aus- und wieder einblenden (ausgeblendet steht
+dort wieder die frühere Stimm-Linie). Beides wird gespeichert und ist per MIDI schaltbar.
+
 ### Diagnose-Aufnahme
 
 VioLogic hält im Hintergrund laufend die letzten 10 Minuten bereit: das Signal der Geige, den Klang
@@ -219,7 +253,11 @@ Spielen ein Fehler auf, **„Diagnose speichern …“** unten im Hauptfenster d
 wählen. Darin entsteht „VioLogic Diagnose <Datum Uhrzeit>“ mit `input.wav` (Geige),
 `harmony.wav` (Audio-Harmonizer), `tracking.csv` (Erkennung, ein Wert alle ~1,3 ms),
 `midi.csv`/`midi.mid`, `settings.txt`, `settings-changes.csv` und `info.json`. Alle Dateien nutzen
-dieselbe Zeitachse (Spalte `wav_sample` bzw. `time_s` = Position in den WAV-Dateien). Die Aufnahme
+dieselbe Zeitachse (Spalte `wav_sample` bzw. `time_s` = Position in den WAV-Dateien). Seit 2.4
+steht in `tracking.csv` auch, was die Leersaiten-Dämpfung sieht: ob eine leere Saite noch als
+Störquelle ausklingt (`open_string_decay_active`), ihre Frequenz (`detected_fopen_hz`), eine
+gefundene Summenfrequenz (`detected_fsum_hz`), der daraus berechnete Zielton
+(`calculated_ftarget_hz`) und ob er die Gegenprobe bestanden hat (`ftarget_confirmed`). Die Aufnahme
 läuft beim Speichern ohne Unterbrechung weiter. Diesen Ordner zur Fehleranalyse weitergeben.
 
 Unter **Einstellungen → Diagnose** lässt sich die Aufnahme ein- und ausschalten. Ab Werk ist sie an
@@ -264,6 +302,12 @@ halten), „Freeze Harmonie: Step-Modus an/aus“, „Ansprache: Ganz sicher an/
 aus 2.2 wirken wie bisher: „Freeze Harmonie“ schaltet an und aus (passend für einen rastenden
 Schalter; im Step-Modus nimmt jedes Einschalten den gespielten Akkord), „Ansprache“ teilt den
 Controller weiter in Schnell, Normal und Sicher.
+
+Neu in 2.4: „Harmonie-Quelle (Fest / Extern / Auto-Scale)“, „Lock Scale (Auto-Scale)“,
+„Intonationsanzeige“, „Intonation: Bezug (Temperiert / Rein)“, „Piezo Harshness Tame (Audio)“,
+„Low-String Presence (Audio)“ und die drei Einstellungen der Leersaiten-Dämpfung (Stärke,
+Abklingfenster, Re-Trigger). „Externe Chords“ aus 2.3 schaltet weiter zwischen fester Tonart und
+externen Chords.
 
 **Rückmeldung:** Unter „Rückmeldung an“ auf derselben Seite einen Ausgang wählen, den eigenen Port
 „VioLogic Status“ oder einen vorhandenen. Dann sendet VioLogic die Stellung jedes zugewiesenen
@@ -317,6 +361,9 @@ gespielte Ton gerade auf der Kurve liegt.
 | **Tonhöhen-Glättung** | 0 bis 100 %: beruhigt die Tonhöhenkorrektur der Harmoniestimmen (bis 150 ms). Das Vibrato der Geige bleibt hörbar, die Intonation wird weiter korrigiert; neue Töne, ein neuer Strich oder ein Sprung werden sofort übernommen. 0 % klingt wie bisher. Im Sound-Preset, auch per MIDI. |
 | **Stereo-Panorama** | Verteilt die Stimmen links und rechts, Standard ±35 %; die Geige bleibt in der Mitte. |
 | **Harmonie-Pegel** | Lautstärke der Stimmen. |
+| **Piezo Harshness Tame** | 0 bis 100 %, Standard 65 % (2.4): ein mitlaufender Glockenfilter 2,8–4,2 kHz bis −9 dB und ab 6,5 kHz eine sanfte Höhenabsenkung bis −6 dB, umso stärker, je heller Saite und Strich klingen (hohe Saiten, scharfer Strich). Auf Geige und Harmoniestimmen; die Erkennung hört weiter das unveränderte Signal. 0 % schaltet ihn ab. Im Sound-Preset, auch per MIDI. |
+| **Low-String Presence** | 0 bis +6 dB, Standard +2 dB (2.4): Anhebung 1,8–2,8 kHz auf den tiefen Saiten (G, C, F, B♭), gegen einen dumpfen Klang. Im Sound-Preset, auch per MIDI. Beide Regler auf 0 klingt wie 2.3. |
+| **Saite / Lage (geschätzt)** | Anzeige unter den beiden Reglern: nach welcher Saite und Lage sich der EQ gerade richtet, etwa „D-Saite / 3. Lage“. „Klangvergleich“: mit den Klang-Fingerabdrücken aus dem Einmessen, sonst „nach Tonhöhe“ (aus Tonhöhe und den letzten Tönen). |
 | **Auf alle Presets anwenden …** | Übernimmt beide Kurven und den Harmonie-Pegel in jedes gespeicherte Preset, nach einer Rückfrage. Alles andere in den Presets bleibt. |
 
 Ohne Ensemble-Entkopplung kommen die Stimmen etwa eine halbe Schwingung des gespielten Tons
@@ -435,21 +482,45 @@ Pentatonik-Töne“ und „Ton halten“ folgen der Skala des aktuellen Akkords.
 -Modus gehören zum Preset; MIDI-Eingang, Trenn-Note und „Akkord halten“ sind die Einrichtung des
 Keyboards und gelten für alle Presets.
 
+### Auto-Scale
+
+Mit „Harmonie-Quelle: Auto-Scale“ sucht VioLogic laufend die Tonart, in der gespielt wird: aus den
+letzten 8 bis 16 Tönen (**Analysefenster**), lange und betonte Töne zählen mehr, der Schlusston einer
+Phrase und lange Töne zeigen den Grundton. Erkannt werden Dur, Moll, Dorisch, Mixolydisch,
+harmonisch und melodisch Moll. Die Harmonie (MIDI-Harmonie und Audio-Harmonizer), „Nur Töne der
+Tonart“ und die Pentatonik folgen der erkannten Tonart; Voicing und Harmonie-Modus bleiben, wie sie
+eingestellt sind.
+
+Auto-Scale beginnt in der eingestellten Tonart und wechselt erst, wenn es sicher ist: mindestens 6
+gehörte Töne, eine Sicherheit über der **Confidence-Schwelle**, zwei Bestätigungen und zwei Töne,
+die in der bisherigen Tonart fehlen. Ein einzelnes Fis in C-Dur oder chromatische Durchgangstöne
+wechseln also nichts, eine echte Modulation nach einigen Tönen schon. Gewechselt wird nur beim
+Tonbeginn oder in einer Pause, nie mitten in einem Ton.
+
+Neben „Harmonie-Quelle“ steht die erkannte Tonart mit ihrer Sicherheit, etwa „D-Dur · 82 %“. Ein
+Klick darauf hält sie fest (**Lock Scale**, dann „D-Dur · Lock“), ein zweiter Klick gibt sie frei.
+„…“ neben der Harmonie-Quelle öffnet die Einstellungen: Confidence-Schwelle (30–95 %, Standard
+60 %), Analysefenster (8–16 Töne, Standard 12) und Lock Scale. Schwelle und Fenster werden im
+Sound-Preset gespeichert, Lock Scale nicht. Per MIDI: „Harmonie-Quelle (Fest / Extern /
+Auto-Scale)“ und „Lock Scale (Auto-Scale)“. Mit der Double-String-Erkennung ist Auto-Scale aus,
+wie die externen Chords.
+
 ### Automatisches Einmessen
 
 „Einmessen …“ oben im Fenster (oder „Automatisch einmessen …“ im Menü des Geigen-Presets)
-führt in etwa 10 Minuten durch 7 Spielschritte. Am besten am Spielort, mit laufender Anlage.
+führt in etwa 11 Minuten durch 8 Spielschritte. Am besten am Spielort, mit laufender Anlage.
 
 | Schritt | Spielen | Gemessen wird |
 | --- | --- | --- |
 | Ruhe | 3 Sekunden nichts, Saiten abdämpfen | das Grundrauschen |
-| 1 | Leersaiten lang | Pegel pro Saite, Einschwingen, Oktavschutz, Formant-Referenz |
+| 1 | Leersaiten lang, danach frei ausklingen lassen | Pegel pro Saite, Einschwingen, Oktavschutz, Formant-Referenz; genaue Tonhöhe und Ausklingzeit der leeren Saite (2.4) |
 | 2 | Leersaiten kurz, deutlich getrennt | In-/Out-Schwelle, sauberes Ausklingen |
 | 3 | Leersaiten staccato | Anschläge, Knackser beim Bogenwechsel |
 | 4 | Lauf auf jeder Saite, legato | Übergänge ohne Fehlauslöser |
 | 5 | Lauf auf jeder Saite, detaché | das Spielgefühl im Alltag, Saiten-Balance |
 | 6 | Lauf auf jeder Saite, staccato | schnelle Notenfolgen, Oktavsprünge, Neuanschlag |
 | 7 | E-Saite, 3. Lage | die Kurven des Harmonizers im oberen Register |
+| 8 | 3. Lage auf jeder Saite außer E, ein Lauf hinauf und hinunter | Klang-Fingerabdruck der 3. Lage für den Piezo-EQ (2.4) |
 
 Zu Beginn jedes Schritts spielt VioLogic ein kurzes Hörbeispiel über den Hauptausgang vor, passend
 zur Saitenzahl, zu den Tönen und zur Spielweise; die Aufnahme beginnt erst danach. „Beispiel
@@ -466,11 +537,14 @@ mittendrin lässt den gespeicherten Stand, wie er war.
 - **Erkennung** (Verstärkung, In- und Out-Schwelle, Tracking-Filter, tiefster Ton) und die
   **Kamera-Totzone** gehen ins aktive Geigen-Preset.
 - Der **Pegel je Saite** (die Harmonien aller Saiten gleich laut) geht ins Geigen-Preset.
+- Die **Saitendaten** (2.4: Tonhöhe und Ausklingzeit jeder leeren Saite, Klang-Fingerabdruck der 1.
+  und 3. Lage) gehen ins Geigen-Preset. Leersaiten-Dämpfung und Piezo-EQ richten sich danach; ein
+  Geigen-Preset aus 2.3 gilt als nicht eingemessen, bis man neu einmisst.
 - **Audio-Harmonizer** (Formant- und High-Cut-Kurve, Harmonie-Pegel) geht ins aktuelle Preset;
   mit „Auf alle Presets anwenden“ in jedes, der Pegel dabei angepasst an die Zahl der Stimmen
   des Presets.
 - **Normalmodus** stellt nur die vorhandenen Regler ein. **Profimodus** nimmt zusätzlich das
-  Roh-Audio und die Messwerte auf, dazu in Schritt 8 einige Doppelgriffe (für die spätere
+  Roh-Audio und die Messwerte auf, dazu in Schritt 9 einige Doppelgriffe (für die spätere
   Doppelgriff-Erkennung), und legt einen Diagnose-Ordner „VioLogic Einmessen …“ auf den
   Schreibtisch (macOS fragt einmal nach dem Zugriff), um ihn an Claude zu schicken. Der
   Bericht sagt auch, ob neue Werte genügen oder ein neuer Regler oder eine Programmänderung
@@ -656,6 +730,8 @@ Die App ist so aufgebaut, dass Neues an genau einer Stelle dazukommt:
 | Was aus den erkannten Noten gesendet wird (Tonart, Harmonie, Freeze, MPE) | `core/OutputStage.cpp`; die Regeln stehen oben in `core/OutputStage.h` |
 | Externe Chords: Akkorderkennung, Skalen, Modi | `core/Chord.cpp` und `core/ChordTracker.cpp` (Tests `tests/test_chord.h`, `tests/test_chordstage.h`); der MIDI-Eingang `app/ChordInput.cpp`, das Fenster `app/ChordPanel.cpp` |
 | Einmessen: Schritte, Auswertung, Bericht | `core/Calibration*.cpp` (Tests `tests/test_calibration.h`); der Ablauf `app/CalibrationSession.cpp`, das Fenster `app/CalibrationWizard.cpp` |
+| Auto-Scale, Intonationsanzeige, Piezo-EQ (2.4) | `core/AutoScale.cpp`, `core/Intonation.cpp`, `core/StringTone.cpp` und `core/PiezoEq.cpp` (Tests `tests/test_24s.h`, `test_24t.h`, `test_24e.h`); die Fenster `app/AutoScalePanel.cpp`, `app/IntonationView.cpp`, `app/AudioPanel.cpp` |
+| Programmdokumentation | `docs/dokumentation/*.md`, gebaut mit `tools/build-docs.sh` zu `docs/VioLogic-Dokumentation.pdf` |
 | Statuszeile | `MainComponent::updateStatus()`; Reihenfolge: Audio-Eingang, Harmonizer-Ausgang, MIDI-Ausgang, Akkord-Eingang, „Einmessen läuft“, Hinweise, Update |
 
 Regeln, damit es schnell und sicher bleibt:
