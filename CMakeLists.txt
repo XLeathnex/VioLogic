@@ -21,6 +21,7 @@ add_library(violinmidi_core STATIC
     core/DoubleString.cpp
     core/OctaveShifter.cpp
     core/BleedGuard.cpp
+    core/Intonation.cpp
     core/Engine.cpp
     core/SettingsText.cpp
     core/Chord.cpp

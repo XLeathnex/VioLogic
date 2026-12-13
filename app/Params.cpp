@@ -289,6 +289,27 @@ namespace
             list.push_back (p);
         }
 
+        // --- 2.4: the intonation display, app-wide (handled like the other app values)
+        {
+            Param p;
+            p.id = "intonationShow";
+            p.name = text ("Intonationsanzeige");
+            p.kind = Param::Kind::Toggle;
+            p.get = [] (const AppSettings& s) { return s.intonationShow ? 1.0 : 0.0; };
+            p.set = [] (AppSettings& s, double v) { s.intonationShow = v >= 0.5; };
+            list.push_back (p);
+        }
+        {
+            Param p;
+            p.id = "intonationReference";
+            p.name = text ("Intonation: Bezug (Temperiert / Rein)");
+            p.kind = Param::Kind::Choice;
+            p.high = 1;
+            p.get = [] (const AppSettings& s) { return (double) s.intonationReference; };
+            p.set = [] (AppSettings& s, double v) { s.intonationReference = juce::jlimit (0, 1, juce::roundToInt (v)); };
+            list.push_back (p);
+        }
+
         return list;
     }
 }

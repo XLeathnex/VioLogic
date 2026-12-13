@@ -10,6 +10,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "AudioHost.h"
+#include "IntonationView.h"   // 2.4
 #include "Widgets.h"
 
 #include <functional>
@@ -83,6 +84,11 @@ public:
     /** "Zur Hauptansicht". */
     std::function<void()> onClose;
 
+    /** 2.4: the intonation display under the note (its switch and reference come from the main
+        window, which also takes its click menu's choices: intonation().onShown / onReference). */
+    void setIntonation (bool shown, vm::Intonation::Reference);
+    IntonationMeter& intonation() noexcept   { return tuneMeter; }
+
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -95,6 +101,7 @@ private:
     struct Areas
     {
         juce::Rectangle<int> note, played, external, switches, cpu, latency;
+        juce::Rectangle<int> tune;   // 2.4: the intonation display (switched off: the note's detail line)
     };
     Areas areas() const;
 
@@ -106,6 +113,7 @@ private:
 
     std::vector<std::unique_ptr<BigSwitch>> switches;
     juce::TextButton closeButton;
+    IntonationMeter tuneMeter;   // 2.4
 
     // what is shown
     LiveFrame frame;

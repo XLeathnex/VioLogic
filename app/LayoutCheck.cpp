@@ -6,6 +6,7 @@
 #include "CalibrationWizard.h"
 #include "CameraPanel.h"
 #include "FreezeBadge.h"
+#include "IntonationView.h"   // 2.4
 #include "PadHud.h"
 #include "PerformanceView.h"
 #include "PresetBar.h"
@@ -131,6 +132,7 @@ namespace
         else if (dynamic_cast<const PadHud*> (&c) != nullptr)             what = "pad display";
         else if (dynamic_cast<const SplitRow*> (&c) != nullptr)           what = "split row";
         else if (dynamic_cast<const SwapRow*> (&c) != nullptr)            what = "swap row";
+        else if (dynamic_cast<const IntonationMeter*> (&c) != nullptr)    what = "intonation display";   // 2.4
         else                                                              what = c.getName().isNotEmpty() ? "\"" + c.getName() + "\"" : "component";
 
         if (auto* parent = c.getParentComponent(); parent != nullptr && dynamic_cast<const MainComponent*> (parent) == nullptr)
@@ -373,12 +375,13 @@ namespace
                     fail (describe (*c) + " lies across the status line");
 
                 // On the display only its overlays: the switches under the note, the pad display and the freeze badge
-                // over the pitch graph.
+                // over the pitch graph, 2.4: the intonation display under the note.
                 if (display != nullptr && overlaps (r, displayArea))
                 {
                     const bool badge = dynamic_cast<FreezeBadge*> (c) != nullptr, hud = dynamic_cast<PadHud*> (c) != nullptr;
                     const bool noteSwitch = dynamic_cast<juce::Button*> (c) != nullptr && r.getRight() <= displayArea.getX() + kNoteWidth;
-                    if (! (badge || hud || noteSwitch))
+                    const bool tune = dynamic_cast<IntonationMeter*> (c) != nullptr && r.getRight() <= displayArea.getX() + kNoteWidth;
+                    if (! (badge || hud || noteSwitch || tune))
                         fail (describe (*c) + " lies on the live display");
                     else if (! displayArea.contains (r))
                         fail (describe (*c) + " is an overlay of the display but reaches out of it");
@@ -420,6 +423,11 @@ namespace
             const bool wasVisible = performance->isVisible();
             performance->setVisible (true);
             checkTree (*performance, 1);
+            // 2.4: its intonation display, shown or not (off it lies over the note's detail line)
+            const auto& tune = performance->intonation();
+            if (! tune.isVisible() || tune.getWidth() < IntonationMeter::kMinWidth
+                || tune.getHeight() < (tune.isShown() ? IntonationMeter::kMinHeight : 20))
+                fail ("the intonation display of the performance view is " + rectText (tune.getBounds()) + ", too small or hidden");
             performance->setVisible (wasVisible);
         }
 
@@ -480,6 +488,8 @@ namespace
                     fail ("the zoom strip reaches into the right third of the pitch graph, where \"now\" is");
             }
 
+            checkIntonation (*display);   // 2.4
+
             const auto overlay = display->overlayArea();
             if (! overlay.isEmpty())
             {
@@ -519,6 +529,29 @@ namespace
                         fail (describe (*badge) + " reaches into the right third of the pitch graph");
                 }
             }
+        }
+
+        // 2.4: the intonation display lies exactly on the display's tuning band (under the note, above what
+        // goes out and the switches; the pairwise check above keeps it off them), at a usable size.
+        void checkIntonation (const LiveDisplay& display)
+        {
+            const IntonationMeter* meter = nullptr;
+            for (auto* child : view.getChildren())
+                if (auto* m = dynamic_cast<IntonationMeter*> (child))
+                    meter = m;
+            if (meter == nullptr || ! meter->isVisible())
+            {
+                fail ("there is no intonation display on the live display");
+                return;
+            }
+            const auto band = display.tuningArea().translated (display.getX(), display.getY());
+            if (meter->getBounds() != band)
+                fail (describe (*meter) + " is not on the display's tuning band " + rectText (band));
+            if (band.getY() < display.getY() + 24 + 74 || band.getRight() > display.getX() + kNoteWidth)
+                fail ("the tuning band " + rectText (band) + " covers the note or reaches out of the note's part");
+            if (meter->getWidth() < IntonationMeter::kMinWidth || meter->getHeight() < IntonationMeter::kMinHeight)
+                fail (describe (*meter) + " is smaller than " + juce::String (IntonationMeter::kMinWidth) + "x"
+                      + juce::String (IntonationMeter::kMinHeight));
         }
 
         // 4: the columns below the display - items of a name with its control right under it.

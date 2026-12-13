@@ -97,7 +97,8 @@ namespace
         "Die gespielte Note: orange, solange MIDI gesendet wird, gr\xc3\xbcn, solange nur der Audio-Harmonizer "
         "spielt, grau, wenn sie nur geh\xc3\xb6rt wird. Rechts daneben, solange Harmonien klingen, der Akkord, den "
         "alle klingenden T\xc3\xb6ne zusammen bilden, und darunter seine einzelnen T\xc3\xb6ne. Darunter die "
-        "Stimmung von \xe2\x88\x92" "50 bis +50 Cent und die Frequenz, ganz unten, was gerade hinausgeht.";
+        "Stimmung von \xe2\x88\x92" "50 bis +50 Cent und die Frequenz oder, eingeblendet, die Intonationsanzeige (dann ist "
+        "die Note ihr Zielton), ganz unten, was gerade hinausgeht.";
 
     // spec 6, verbatim: over the pitch graph and over the loudness lane, then the part's own text
     const char* const kAnalysisTip =
@@ -711,6 +712,13 @@ juce::Rectangle<int> LiveDisplay::overlayArea() const
     return juce::Rectangle<float> (plot.getX() + (float) kStripInset, top, width, height).toNearestInt();
 }
 
+juce::Rectangle<int> LiveDisplay::tuningArea() const
+{
+    // 2.4: from under the note (its baseline is 74 px down, paintNote) to above "what goes out"
+    const auto note = layout().note;
+    return juce::Rectangle<float> (note.getX(), note.getY() + 74.0f + 10.0f, note.getWidth(), 60.0f).toNearestInt();
+}
+
 void LiveDisplay::resized()
 {
     const auto plot = layout().pitch.toNearestInt();
@@ -784,7 +792,9 @@ void LiveDisplay::paintNote (juce::Graphics& g, juce::Rectangle<float> r)
 {
     const auto& f = current;   // 2.3: also while the graph stands still
     const bool live = f.active || f.heard;
-    const int shown = f.active ? f.note : (f.heard ? juce::roundToInt (f.pitch) : -1);
+    int shown = f.active ? f.note : (f.heard ? juce::roundToInt (f.pitch) : -1);
+    if (const auto tune = vm::Intonation::unpack (f.tune); f.tuneShown && f.enabled && tune.active)
+        shown = tune.note;   // 2.4: the intonation display's target, which its cents refer to
 
     // the note, large: 2.3: orange while MIDI goes out, emerald while only the audio harmonizer
     // plays, grey while it is only heard

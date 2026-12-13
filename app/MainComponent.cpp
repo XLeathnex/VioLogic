@@ -345,6 +345,24 @@ MainComponent::MainComponent (const Options& o) : options (o)
     addChildComponent (padHud);        // while the camera runs (placeOverlays)
     addChildComponent (freezeBadge);   // shown while the harmony is frozen
 
+    // 2.4: the intonation display over the display's tuning band (off: transparent, a click switches
+    // it on again); the performance view has its own, with the same switch and reference
+    addAndMakeVisible (tuneMeter);
+    tuneMeter.onShown = [this] (bool shown)
+    {
+        settings.intonationShow = shown;
+        applyIntonation();
+        saveSettings();
+    };
+    tuneMeter.onReference = [this] (vm::Intonation::Reference reference)
+    {
+        settings.intonationReference = (int) reference;
+        applyIntonation();
+        saveSettings();
+    };
+    performance.intonation().onShown = tuneMeter.onShown;
+    performance.intonation().onReference = tuneMeter.onReference;
+
     // keys in the camera's own window: N, M and fullscreen
     cameraKeys.onKey = [this] (const juce::KeyPress& key)
     {
@@ -1167,9 +1185,18 @@ void MainComponent::applySettingsToControls()
     overlapSlider.setValue (e.overlapMs, quiet);
     releaseSlider.setValue (e.releaseMs, quiet);
     offsetSlider.setValue (e.harmonyOffset * 100.0f, quiet);
+    applyIntonation();   // 2.4
 
     loading = false;
     pushSettings();
+}
+
+void MainComponent::applyIntonation()
+{
+    const auto reference = (vm::Intonation::Reference) juce::jlimit (0, 1, settings.intonationReference);
+    tuneMeter.setShown (settings.intonationShow);
+    tuneMeter.setReference (reference);
+    performance.setIntonation (settings.intonationShow, reference);
 }
 
 void MainComponent::pushSettings()
@@ -3557,6 +3584,23 @@ AudioHost::Meters MainComponent::demoMeters()
     if (step.slide && index > 0 && t < 0.22)
         pitch = steps[index - 1].note + (step.note - steps[index - 1].note) * (t / 0.22);
 
+    {
+        // 2.4: the intonation display: each note a little off in its own way (in tune, sharp, flat)
+        static const float offsets[] = { 2.0f, -3.0f, 9.0f, 1.0f, -12.0f, 3.0f, 4.0f, -2.0f, 1.0f, 0.0f };
+        const bool sliding = step.slide && index > 0 && t < 0.22;
+        pitch += sliding ? 0.0 : offsets[index] * 0.01;
+        const auto tuneKey = vm::Intonation::keyOf (e.keyRoot, e.scaleMode);
+        vm::Intonation::Reading tune;
+        tune.note = sliding ? (int) std::lround (pitch) : step.note;
+        tune.active = true;
+        tune.settled = ! sliding && t > 0.17;
+        tune.temperedCents = sliding ? (float) (pitch - (double) tune.note) * 100.0f : offsets[index];
+        tune.inScale = ((tuneKey.mask >> (tune.note % 12)) & 1u) != 0;
+        tune.keyRoot = tuneKey.root;
+        tune.justOffset = vm::Intonation::justOffsetCents (tune.note, tuneKey);
+        tune.vibrato = 20.0f * (float) juce::jmin (1.0, t / 0.3);
+        m.tune = vm::Intonation::pack (tune);
+    }
     m.pitch = m.outputPitch = (float) pitch;
     m.note = step.note;
     m.voiced = m.active = true;
@@ -3690,6 +3734,8 @@ void MainComponent::timerCallback()
     f.silentWhy = m.silentWhy;
     f.mainOut = f.active && e.midiMain && m.midiOut;   // 2.3: the main note goes out as MIDI (orange bar)
     f.keyTonic = m.keyTonic;
+    f.tune = e.enabled ? m.tune : 0;   // 2.4
+    f.tuneShown = settings.intonationShow;
 
     showChord (m, f);
     // 2.2: minimised or hidden, the main window draws nothing; the meters were still taken above,
@@ -3702,6 +3748,7 @@ void MainComponent::timerCallback()
             display.markGap();   // 2.3: minimised meanwhile; the 10-minute history shows the jump in time
         displaySkipped = false;
         display.push (f, e.a4Hz, e.gateDb, e.gateOffDb);
+        tuneMeter.show (f.tune, e.a4Hz, e.enabled);   // 2.4
         updatePerformance (m, f);   // 2.2
     }
     else
@@ -3994,6 +4041,7 @@ void MainComponent::layoutDock()
 void MainComponent::layoutDisplay (juce::Rectangle<int> displayArea)
 {
     display.setBounds (displayArea);
+    tuneMeter.setBounds (display.tuningArea().translated (displayArea.getX(), displayArea.getY()));   // 2.4
     placeOverlays();
 
     // under the note: the master switch, below it the two freeze buttons side by side, each as wide

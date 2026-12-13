@@ -45,6 +45,10 @@ struct LiveFrame
     bool  audioOut = false;    ///< green: the audio harmonizer plays
     vm::Silent silentWhy = vm::Silent::none;   ///< red: nothing sent although the level is above In
     bool  mainOut = false;     ///< 2.3: the main note(s) go out as MIDI ("MIDI-Hauptstimme"): orange bars
+
+    // 2.4: the intonation display (IntonationView.h)
+    uint64_t tune = 0;         ///< vm::Intonation::pack() of the engine's reading, 0 = none
+    bool  tuneShown = false;   ///< it is shown: the big note is its target while it measures
 };
 
 /** 2.3: the display's history, a ring of the newest frames. Age 0 is the newest; an age older than
@@ -131,6 +135,10 @@ public:
         this component's coordinates, for a translucent overlay (the camera HUD).
         It lies over the older history and never covers "now" or the zoom strip. */
     juce::Rectangle<int> overlayArea() const;
+
+    /** 2.4: the band under the note where the tuning scale and the measured values are painted, in
+        this component's coordinates: the intonation display (IntonationMeter) lies over it. */
+    juce::Rectangle<int> tuningArea() const;
 
     void paint (juce::Graphics&) override;
     void resized() override;

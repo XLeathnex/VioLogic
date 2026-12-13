@@ -291,6 +291,7 @@ PerformanceView::PerformanceView() : system (std::make_unique<SystemLoad>())
     closeButton.setWantsKeyboardFocus (false);
     closeButton.onClick = [this] { if (onClose) onClose(); };
     addAndMakeVisible (closeButton);
+    addAndMakeVisible (tuneMeter);   // 2.4
 }
 
 PerformanceView::~PerformanceView() = default;
@@ -333,10 +334,22 @@ void PerformanceView::update (const LiveFrame& f, const vm::Settings& e, const E
         shownCents += ((pitch - std::round (pitch)) * 100.0f - shownCents) * 0.45f;
     }
     refreshSwitches();
+    tuneMeter.show (f.enabled ? f.tune : 0, e.a4Hz, f.enabled);   // 2.4
     if (isVisible())
     {
         const auto a = areas();
         repaint (a.note.getUnion (a.played).getUnion (a.external));
+    }
+}
+
+void PerformanceView::setIntonation (bool shown, vm::Intonation::Reference reference)
+{
+    tuneMeter.setReference (reference);
+    tuneMeter.setShown (shown);   // (its own click menu may have switched it already)
+    if (tuneMeter.getBounds() != areas().tune)
+    {
+        resized();
+        repaint();
     }
 }
 
@@ -402,6 +415,12 @@ PerformanceView::Areas PerformanceView::areas() const
     a.played = r.reduced (kGap, 0);
     a.note.removeFromRight (kGap);
     a.external.removeFromLeft (kGap);
+    {
+        // 2.4: the intonation display in the lower part of the note's area (off: over the detail line)
+        auto body = a.note.withTrimmedTop (kTitleHeight);
+        a.tune = tuneMeter.isShown() ? body.removeFromBottom (juce::jlimit (IntonationMeter::kMinHeight, 110, body.getHeight() * 45 / 100))
+                                     : body.removeFromBottom (24);
+    }
 
     a.cpu = bottom.removeFromLeft (bottom.getWidth() / 2 - kGap);
     bottom.removeFromLeft (2 * kGap);
@@ -413,6 +432,7 @@ void PerformanceView::resized()
 {
     const auto a = areas();
     closeButton.setBounds (a.external.getRight() - 150, a.external.getY() - 3, 150, 24);
+    tuneMeter.setBounds (a.tune);   // 2.4
 
     auto grid = a.switches.withTrimmedTop (kTitleHeight);
     const int columns = kSwitchColumns;
@@ -455,11 +475,17 @@ void PerformanceView::paintNote (juce::Graphics& g, juce::Rectangle<int> area)
     paintTitle (g, frame.note2 >= 0 ? text ("T\xc3\xb6ne") : text ("Ton"), area);
     auto r = area.withTrimmedTop (kTitleHeight).toFloat();
     const auto& f = frame;
-    const int shown = f.active ? f.note : (f.heard ? juce::roundToInt (f.pitch) : -1);
+    int shown = f.active ? f.note : (f.heard ? juce::roundToInt (f.pitch) : -1);
+    // 2.4: with the intonation display, the target its cents refer to, and the display under it
+    const bool tuneShown = tuneMeter.isShown();
+    if (const auto tune = vm::Intonation::unpack (f.tune); tuneShown && f.enabled && tune.active)
+        shown = tune.note;
+    if (tuneShown)
+        r.removeFromBottom ((float) tuneMeter.getHeight() + 8.0f);
 
     // the note(s): 2.3: orange while MIDI goes out, emerald while only the audio harmonizer plays,
     // grey while only heard; the second one (double-string) beside it
-    const auto detail = r.removeFromBottom (24.0f);
+    const auto detail = tuneShown ? juce::Rectangle<float>() : r.removeFromBottom (24.0f);
     juce::String big;
     juce::Colour colourNow = colour::tertiary;
     if (! f.enabled)
@@ -479,6 +505,8 @@ void PerformanceView::paintNote (juce::Graphics& g, juce::Rectangle<int> area)
     g.drawText (big, r, juce::Justification::centredLeft, false);
 
     g.setFont (font (16.0f));
+    if (tuneShown)
+        return;   // 2.4: the intonation display shows the cents and the frequency
     if (f.enabled && (f.active || f.heard))
     {
         const int c = juce::roundToInt (juce::jlimit (-50.0f, 50.0f, shownCents));

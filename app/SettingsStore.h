@@ -63,6 +63,10 @@ struct AppSettings
     juce::String ownVoicingChosen;    ///< the own voicing chosen last, by name (two may hold the same voices)
     bool midiMainBefore = true;       ///< what "MIDI aus" switched off, for "MIDI an" (also after a restart)
     bool midiHarmonyBefore = true;
+
+    // --- 2.4: the intonation display (IntonationMeter), app-wide, not in presets
+    bool intonationShow = true;       ///< shown under the note (main window, performance view)
+    int  intonationReference = 0;     ///< vm::Intonation::Reference: 0 Temperiert, 1 Rein (Tonart)
 };
 
 class SettingsStore

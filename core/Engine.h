@@ -10,6 +10,7 @@
 #include "ChordTracker.h"
 #include "DoubleString.h"   // 2.2
 #include "Harmonizer.h"
+#include "Intonation.h"     // 2.4
 #include "NoteTracker.h"
 #include "OctaveShifter.h"  // 2.2
 #include "OutputStage.h"
@@ -69,6 +70,8 @@ public:
         float bleedSumHz = 0.0f;       ///< DetectedFSum, Hz (0 = no spectral search this hop)
         float bleedTargetHz = 0.0f;    ///< CalculatedFTarget = fsum - fopen, Hz
         bool  bleedTargetOk = false;   ///< ... passed the cross-check
+        // 2.4: the intonation display (target note, vibrato-free deviation), Intonation::pack(); 0 = none
+        uint64_t tune = 0;
     };
 
     /** One row per analysis hop, for tests, offline analysis and the calibration's telemetry
@@ -176,6 +179,10 @@ public:
     const DoubleString& doubleString() const noexcept        { return doubles; }
     /** 2.3: the open-string bleed suppression (Settings::bleedSuppression; for tests and tools). */
     const BleedGuard& bleedGuard() const noexcept            { return bleed; }
+    /** 2.4: the intonation meter (for tests and tools). */
+    const Intonation& intonation() const noexcept            { return tuner; }
+    /** 2.4: the key the intonation display's just targets are counted in (Settings::harmonySource). */
+    Intonation::Key intonationKey (const Settings& s) const noexcept;
 
 private:
     void configure (const Settings& s);
@@ -185,6 +192,7 @@ private:
     void silenceOutput (const Settings& s, int offset, MidiEventList& out);
     void fillChordMeter() noexcept;
     void pushTrace (const PitchDetector::Result& r, const NoteTracker::Input& in, float levelDb);
+    void tuneHop (const Settings& s, bool voiced, float pitch, float levelDb) noexcept;   // 2.4
     // 2.2 beta: the second string, after the output stage (DoubleString)
     void doubleHop (const Settings& s);
 
@@ -223,6 +231,10 @@ private:
     bool wasEnabled = true;
     Meter currentMeter;
     std::vector<TraceRow>* trace = nullptr;
+
+    // 2.4: the intonation display, once per hop on the detected pitch
+    Intonation tuner;
+    unsigned tuneAttacks = 0;        // NoteTracker::attacks() at the last hop
 
     // 2.1
     ChordTracker chords;
