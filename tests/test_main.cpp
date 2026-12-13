@@ -1390,7 +1390,7 @@ const TestCase kTests[] = {
     // 2.4 (T): the target-note and intonation display
     { "intonation 2.4: steady notes", intonation24Steady },
     { "intonation 2.4: vibrato apart from the mean", intonation24Vibrato },
-    { "intonation 2.4: early, never wrong, never taken back (rates, widths, phases)", intonation24Sweep },
+    { "intonation 2.4: early, never wrong, never against the needle (rates, widths, phases, starts, gaps)", intonation24Sweep },
     { "intonation 2.4: note changes, glides, gaps", intonation24Changes },
     { "intonation 2.4: just intonation in the key", intonation24Just },
     { "intonation 2.4: Kammerton", intonation24A4 },

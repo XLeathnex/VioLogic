@@ -63,7 +63,12 @@ Intonation::State Intonation::classify (float cents, State previous, float slack
         return State::InTune;
     if (away - margin > limit)
         return cents > 0.0f ? State::Sharp : State::Flat;
-    return previous;   // could still go either way: no verdict yet, and one already given is not taken back
+    // it could still go either way: no verdict yet; one already given stays while the needle is on its side
+    // (so a passing wobble of the mean does not blink it off, and it never contradicts the needle)
+    if ((previous == State::InTune && away <= limit) || (previous == State::Sharp && cents > limit)
+        || (previous == State::Flat && cents < -limit))
+        return previous;
+    return State::None;
 }
 
 const char* Intonation::pitchName (int note) noexcept
@@ -106,6 +111,7 @@ void Intonation::prepare (double hopsPerSecond) noexcept
     leapHops = hops (kLeapSec);
     stepHops = hops (kStepSec);
     holdHops = hops (kHoldSec);
+    gapMinHops = hops (kGapSec);
     vibCoeff = (float) (1.0 - std::exp (-1.0 / (kVibratoSec * hopRate)));
     reset();
 }
@@ -116,7 +122,7 @@ void Intonation::reset() noexcept
     boxB.clear();
     ref = vibSquare = vibWeight = 0.0f;
     awayCandidate = -1;
-    awayHops = leapRun = gapHops = 0;
+    awayHops = leapRun = gapHops = unsureHops = 0;
     lastState = State::None;
     const unsigned serial = out.serial;
     out = Reading();
@@ -130,7 +136,7 @@ void Intonation::restart (int note, float pitch) noexcept
     ref = pitch;
     vibSquare = vibWeight = 0.0f;
     awayCandidate = -1;
-    awayHops = leapRun = 0;
+    awayHops = leapRun = unsureHops = 0;
     lastState = State::None;   // a new target: the verdict starts again
     out.note = std::max (0, std::min (127, note));
     out.active = true;
@@ -152,6 +158,14 @@ const Intonation::Reading& Intonation::update (const Input& in) noexcept
             out.provisional = false;
             out.state = State::None;
             lastState = State::None;
+        }
+        else if (out.active)
+        {
+            // the averages count hops: the gap is filled with the mean, so they stay in step with the vibrato.
+            // What the gap misses of the vibrato moves the mean until it has left both averages: provisional.
+            pushMean (out.meanPitch - ref);
+            if (gapHops >= gapMinHops)
+                unsureHops = boxA.len + boxB.len;
         }
         return out;
     }
@@ -204,6 +218,7 @@ const Intonation::Reading& Intonation::update (const Input& in) noexcept
     // vibrato: it only counts towards a new note above. A vibrato's peaks stay well within kStraySemis.
     if (stray)
     {
+        pushMean (out.meanPitch - ref);   // in step with time, as in a gap
         finish (in);
         return out;
     }
@@ -211,11 +226,12 @@ const Intonation::Reading& Intonation::update (const Input& in) noexcept
     // the slow mean: the first average until it holds a whole period, then the second over it. Settled
     // with the first; until the second is full a slow vibrato (4.5 to 6 Hz) may still move the mean by up
     // to a third of its width, so a verdict that this could change waits (Reading::slack()).
-    const float a = boxA.push (pitch - ref);
-    const float mean = ref + (boxA.full() ? boxB.push (a) : a);
+    const float mean = pushMean (pitch - ref);
     out.meanPitch = mean;
     out.settled = boxA.full();
-    out.provisional = boxA.full() && ! boxB.full();
+    if (unsureHops > 0)
+        --unsureHops;
+    out.provisional = boxA.full() && (! boxB.full() || unsureHops > 0);
 
     // a glide: the target follows the mean once it is far enough (no restart: the needle goes on)
     if (std::abs (mean - (float) out.note) > kDriftSemis)
@@ -249,6 +265,12 @@ const Intonation::Reading& Intonation::update (const Input& in) noexcept
 
     finish (in);
     return out;
+}
+
+float Intonation::pushMean (float x) noexcept
+{
+    const float a = boxA.push (x);
+    return ref + (boxA.full() ? boxB.push (a) : a);
 }
 
 void Intonation::finish (const Input& in) noexcept

@@ -85,6 +85,9 @@ bool IntonationMeter::Look::operator== (const Look& o) const noexcept
 void IntonationMeter::show (uint64_t packedReading, float a4Hz, bool detectionOn)
 {
     reading = vm::Intonation::unpack (packedReading);
+    if (reading.note != shownNote)
+        state = State::None;   // a new target (also one this window missed the start of): the verdict starts again
+    shownNote = reading.note;
     a4 = a4Hz > 0.0f ? a4Hz : 440.0f;
     enabled = detectionOn;
     state = enabled && reading.active && reading.settled ? vm::Intonation::classify (reading.centsFor (ref), state, reading.slack())

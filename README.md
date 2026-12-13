@@ -236,8 +236,8 @@ grün („● sauber“), sonst bernsteinfarben mit „▲ zu hoch“ oder „�
 großen Zahlen. Das Urteil (Farbe und Pfeil) kommt nach etwa 0,17 Sekunden, sobald der erste
 Mittelwert steht; davor ist die Nadel grau. Ist das Vibrato breit und der Ton nah an der
 ±5-Cent-Grenze, bleibt sie grau, bis das Urteil eindeutig ist, spätestens nach knapp 0,4 Sekunden,
-wenn auch der zweite Mittelwert das Vibrato herausgerechnet hat. Ein gegebenes Urteil wird nicht
-wieder grau. Einzelne Fehlmessungen (Oktav- oder Periodenfehler über wenige Millisekunden)
+wenn auch der zweite Mittelwert das Vibrato herausgerechnet hat. Farbe und Pfeil widersprechen nie
+der Nadel; ein Bogenwechsel mitten im Vibrato bringt die Messung nicht aus dem Takt. Einzelne Fehlmessungen (Oktav- oder Periodenfehler über wenige Millisekunden)
 bewegen weder die Nadel noch die Vibrato-Breite. Der Notenname wechselt bei einem neuen Anschlag sofort, bei einem gebundenen
 Wechsel nach 20 bis 50 ms; ein weites Vibrato an der Halbtongrenze lässt ihn stehen.
 

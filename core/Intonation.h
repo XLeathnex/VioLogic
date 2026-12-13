@@ -71,7 +71,7 @@ public:
     {
         bool  active = false;      ///< a note is measured (voiced, or a short gap after it)
         bool  settled = false;     ///< the mean covers a whole vibrato period since the target changed
-        bool  provisional = false; ///< settled on the first average only: a slow vibrato may still move the mean (slack())
+        bool  provisional = false; ///< settled on the first average only, or a gap still in the averages: a slow vibrato may still move the mean (slack())
         int   note = -1;           ///< the target, MIDI note; -1 = none yet
         float meanPitch = 0.0f;    ///< the vibrato-free pitch, fractional MIDI note
         float temperedCents = 0.0f;///< meanPitch - note, in cents
@@ -101,8 +101,8 @@ public:
 
     /** Flat / in tune / sharp for a deviation, with hysteresis: `previous` in tune stays in tune up to
         kInTuneCents + kStateHysteresisCents. `slack`: the deviation may still be off by this much; a verdict
-        it could change is not given: then `previous` stays (None: no verdict yet; a verdict already given is
-        not taken back while the slack is still there). */
+        it could change is not given: then `previous` stays while the deviation is still on its side (a
+        verdict never contradicts the needle), otherwise None (no verdict yet). */
     static State classify (float cents, State previous, float slack = 0.0f) noexcept;
 
     /** The reading in one 64-bit word, for the meters between the audio thread and the window
@@ -127,6 +127,7 @@ public:
     static constexpr float  kStraySemis = 1.5f;    ///< a hop this far from the target that starts nothing is a stray (octave, period error): not averaged
     static constexpr float  kDriftSemis = 0.62f;   ///< the mean this far away (a glide): the target follows
     static constexpr double kHoldSec = 0.12;       ///< the pitch may vanish this long within a note
+    static constexpr double kGapSec = 0.010;       ///< a gap this long within a note makes the reading provisional again
     static constexpr double kVibratoSec = 0.25;    ///< the vibrato width's smoothing
     static constexpr int    kMaxBox = 512;         ///< hops per moving average at most (750 hops/s: 125 and 156)
 
@@ -144,16 +145,18 @@ private:
 
     void restart (int note, float pitch) noexcept;
     void finish (const Input& in) noexcept;
+    float pushMean (float x) noexcept;   // x = pitch - ref into both averages; the mean (absolute)
 
     double hopRate = 750.0;
     float vibCoeff = 1.0f;
-    int leapHops = 15, stepHops = 38, holdHops = 90;
+    int leapHops = 15, stepHops = 38, holdHops = 90, gapMinHops = 8;
 
     Box boxA, boxB;
     float ref = 0.0f;          // the pitch the averages are measured from (numerical range)
     float vibSquare = 0.0f;    // mean square of the excursion, semitones^2
     float vibWeight = 0.0f;    // the same smoothing of a constant 1: corrects vibSquare for its start at 0
     int awayCandidate = -1, awayHops = 0, leapRun = 0, gapHops = 0;
+    int unsureHops = 0;        // after a gap: hops until its fill has left both averages (provisional till then)
     State lastState = State::None;
     Reading out;
 };

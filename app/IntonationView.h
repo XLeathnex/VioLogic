@@ -65,6 +65,7 @@ private:
     void showMenu();
 
     vm::Intonation::Reading reading;
+    int shownNote = -1;   // the target of the last frame shown
     vm::Intonation::State state = vm::Intonation::State::None;   // with the hysteresis of classify()
     vm::Intonation::Reference ref = vm::Intonation::Reference::Tempered;
     float a4 = 440.0f;

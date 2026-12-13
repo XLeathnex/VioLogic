@@ -703,7 +703,8 @@ der In-Schwelle liegt oder der Tracker eine Note hält.
   wäre die Breite im ersten Viertel einer Sekunde nur etwa 55 bis 70 % der wahren.
 - **Ausreißer** (`kStraySemis` = 1,5 Halbtöne): Ein Hop, der so weit vom Zielton liegt und keinen
   neuen Ton beginnt (etwa ein Oktav- oder Periodenfehler des Detectors für einige Millisekunden),
-  geht weder ins Mittel noch in die Vibrato-Breite. Er zählt nur für die Frage, ob ein neuer Ton
+  geht weder ins Mittel noch in die Vibrato-Breite (an seiner Stelle zählt das Mittel selbst, wie in
+  einer Lücke, siehe unten). Er zählt nur für die Frage, ob ein neuer Ton
   beginnt (nächster Punkt). Die Spitzen eines Vibratos bleiben weit darunter.
 - **Zielton mit Hysterese:** sofort neu nach einer Pause über 120 ms, bei einem Anschlag des
   Trackers (`onset`), bei einem Sprung über 0,85 Halbtöne, der 20 ms hält, oder einem Schritt über
@@ -719,9 +720,11 @@ der In-Schwelle liegt oder der Tracker eine Note hält.
   `Intonation::classify` mit einem Spielraum (`Reading::slack()`) = Vibrato-Breite × 0,4
   (`kProvisionalShare`). „Sauber“ gilt dann nur, wenn |Cent| + Spielraum innerhalb der Grenze
   liegt, „zu hoch“ oder „zu tief“ nur, wenn |Cent| − Spielraum darüber liegt. Dazwischen bleibt
-  der vorige Zustand: noch kein Urteil (`State::None`, die Nadel bleibt grau), und ein schon
-  gegebenes Urteil wird nicht zurückgenommen; es wechselt nur, wenn das Gegenteil eindeutig ist.
-  Vor dem ersten vollen Mittel gibt es kein Urteil, in der Engine wie im Fenster. Damit der
+  ein schon gegebenes Urteil stehen, solange die Nadel auf seiner Seite der Grenze steht (so lässt
+  ein kurzes Wackeln des Mittels es nicht aus- und angehen); sonst gibt es kein Urteil
+  (`State::None`, die Nadel ist grau). Farbe und Pfeil widersprechen der Nadel also nie. Vor dem
+  ersten vollen Mittel gibt es kein Urteil, in der Engine wie im Fenster; das Fenster beginnt bei
+  jedem neuen Zielton von vorn, auch wenn es dessen Anfang nicht gesehen hat. Damit der
   Spielraum reicht, ist die Vibrato-Breite in dieser Zeit mindestens die halbe Spannweite der
   Tonhöhe über das letzte 1/6 s: Dieses Fenster enthält mindestens drei Viertel einer Periode
   (4,5 bis 7 Hz) und damit mindestens 0,85 der Breite; der Spielraum ist also mindestens 0,34 der
@@ -729,6 +732,17 @@ der In-Schwelle liegt oder der Tracker eine Note hält.
   Spielraum null: Farbe und Pfeil kommen nach etwa 0,17 s. Ein breites Vibrato nahe der
   ±5-Cent-Grenze wartet, bis das Urteil eindeutig ist, spätestens bis das zweite Mittel nach etwa
   0,38 s voll ist; dann ist der Spielraum null und jedes Urteil fällt.
+- **Lücken im Ton** (ein Bogenwechsel, bis 120 ms): Die Mittel zählen Hops, nicht Zeit. Damit sie
+  mit dem Vibrato im Takt bleiben, füllt `pushMean` jeden Hop der Lücke (und jeden Ausreißer) mit
+  dem aktuellen Mittel. Was die Lücke vom Vibrato verpasst, verschiebt das Mittel noch, bis die
+  Füllung beide Mittel verlassen hat; so lange (`unsureHops`, etwa 0,38 s ab 10 ms Lücke) ist die
+  Messung wieder vorläufig, mit demselben Spielraum. Ohne das zeigten 1 589 von 9 072 Testtönen
+  nach einer Lücke kurz ein falsches Urteil.
+- **Grenzen:** Für ein Vibrato unter 4,5 Hz reicht der Spielraum nicht ganz (bei 4 Hz lässt das
+  erste Mittel 0,41 der Breite übrig); das Urteil kann dort in der vorläufigen Zeit kurz falsch
+  sein, folgt aber der Nadel. Bei einem Rutscher in den Ton oder einem Vibrato, das erst nach dem
+  Anschlag einsetzt, hinkt das Mittel selbst hinterher; das Urteil folgt der Nadel, auch wenn
+  beide dann kurz danebenliegen.
 - **Bezug:** Die Engine misst immer temperiert und gibt zusätzlich den Abstand der reinen Stufe mit
   (`justOffset`); das Fenster wählt den Bezug. „Rein (Tonart)“ misst jede Skalenstufe als
   5-Limit-Intervall über dem Grundton der aktiven Tonart: 1/1, 16/15, 9/8, 6/5, 5/4, 4/3, 45/32,
@@ -742,7 +756,9 @@ der In-Schwelle liegt oder der Tracker eine Note hält.
   0,01 Cent). Es geht als `Engine::Meter::tune` → `AudioHost::Meters::tune` (ein Atomic) →
   `LiveFrame::tune` und kommt nie zerrissen an. Das Fenster (`IntonationMeter::show`) urteilt für
   den gewählten Bezug selbst, mit demselben Spielraum.
-- **Kosten:** unter 0,1 µs pro Hop (gemessen 42 bis 94 ns, je nach Last des Testrechners).
+- **Kosten:** unter 0,1 µs pro Hop (gemessen 42 bis 94 ns, je nach Last des Testrechners); in der
+  vorläufigen Zeit kommt die Spannweite über das erste Mittel dazu (125 Vergleiche, etwa 0,17 µs
+  pro Hop).
 
 ::: hinweis
 **Warum in der Engine und nicht im Fenster:** Vor der Integration lag nahe, die Anzeige im
@@ -786,10 +802,13 @@ kostet dieselbe Rechnung ein paar Dutzend Operationen pro Hop.
   4 Cent kein Urteil; −20 Cent mit 8 Cent zu tief; 9 Cent mit 5 Cent kein Urteil). Ein Raster aus
   24 990 Tönen (Vibrato 4,5 bis 7 Hz in sechs Stufen, Breite 0 bis ±50 Cent, Abweichung −12 bis
   +12 Cent in halben Cent, 12 Startphasen) zeigt kein eingeschwungenes Urteil, dem die gespielte
-  Abweichung widerspricht, kein Urteil, das zurück auf „kein Urteil“ fällt, und jeden Ton bis
-  0,385 s beurteilt; stehende Töne nach dem ersten Mittel. 4 838 der Töne haben ihr Urteil vor
-  0,2 s (vor allem ohne oder mit schmalem Vibrato). Vor dieser Korrektur zeigte dasselbe Raster 32
-  Töne mit kurz falschem und 3 802 mit zurückgenommenem Urteil. Vibrato 4,5–7 Hz
+  Abweichung widerspricht, keines gegen die Nadel, und jeden Ton bis 0,385 s beurteilt; stehende
+  Töne nach dem ersten Mittel. 4 838 der Töne haben ihr Urteil vor 0,2 s (vor allem ohne oder mit
+  schmalem Vibrato); bei 4 fällt es kurz zurück auf „kein Urteil“, weil die Nadel selbst über die
+  Grenze wandert. Vor dieser Korrektur zeigte dasselbe Raster 32 Töne mit kurz falschem und 3 802
+  mit zurückgenommenem Urteil. 2 700 Töne mit Rutscher in den Ton (−40 Cent über 100 ms) oder
+  wachsendem Vibrato: kein Urteil gegen die Nadel. 9 072 Töne mit einer Lücke von 30, 60 oder
+  100 ms mitten im Vibrato: kein falsches Urteil. Vibrato 4,5–7 Hz
   ±40 Cent ohne Flackern und mit der Breite auf 15 % genau; ein Namenwechsel nach 18,7 ms bei
   Sprüngen und nach 49,3 ms bei einem 25 Cent zu tiefen Halbtonschritt, mit genau einem Neustart.
   Kurze Fehler des Detectors (eine Oktave hinauf, eine Oktave oder 19 Halbtöne hinunter; je 1 Hop,

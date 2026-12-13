@@ -135,77 +135,149 @@ void intonation24Vibrato()
     }
 }
 
-// review 2.4: the verdict comes early but is never wrong and never taken back. Every vibrato rate the display
-// is made for (4.5 to 7 Hz), widths 0 to +-50 ct, deviations -12 to +12 ct and 12 start phases: no settled
-// verdict the played deviation contradicts, no verdict that goes back to none, every note judged by 0.4 s.
-void intonation24Sweep()
+// review 2.4: the verdict comes early, never contradicts the needle and is never wrong for a steady vibrato.
+struct T24Judged
+{
+    bool judged = false, gone = false, wrong = false, against = false, again = false;
+    double firstAt = -1.0;
+    std::string firstWrong;
+};
+
+/** One note (pitch curve in cents around A4, <= -1000 = unvoiced) through a fresh meter: its verdicts against
+    the played deviation `centre` (wrong beyond `tol`) and against the needle. From `judgeFrom` s on. */
+template <typename Cents>
+T24Judged t24Judge (vm::Intonation& meter, double seconds, double centre, double tol, Cents cents, double judgeFrom = 0.0)
 {
     using S = vm::Intonation::State;
+    T24Judged j;
+    meter.reset();
+    unsigned serial = 0;
+    t24Feed (meter, 0.0, seconds, [&] (double t) { const double c = cents (t); return c <= -1000.0 ? 0.0 : 69.0 + c / 100.0; },
+             [&] (double t, const vm::Intonation::Reading& r)
+    {
+        if (t == 0.0)
+            serial = r.serial;
+        if (! r.settled || ! r.active)
+            return;
+        // the label and the needle: in tune within 6 ct (hysteresis), sharp/flat beyond 5
+        j.against = j.against || (r.state == S::InTune && std::abs (r.cents) > 6.0f) || (r.state == S::Sharp && r.cents <= 5.0f)
+                    || (r.state == S::Flat && r.cents >= -5.0f);
+        if (t < judgeFrom)
+            return;
+        if (r.state != S::None && ! j.judged)
+        {
+            j.judged = true;
+            j.firstAt = t;
+        }
+        j.gone = j.gone || (j.judged && r.state == S::None);
+        const bool wrongHere = (r.state == S::InTune && std::abs (centre) > 6.0 + tol) || (r.state == S::Sharp && centre < 5.0 - tol)
+                            || (r.state == S::Flat && centre > -5.0 + tol);
+        if (wrongHere && ! j.wrong)
+        {
+            char b[200];
+            std::snprintf (b, sizeof (b), "%s at %.3f s (needle %.2f ct, vibrato %.1f, slack %.2f%s)", t24State (r.state), t, r.cents, r.vibrato,
+                           r.slack(), r.provisional ? ", provisional" : "");
+            j.firstWrong = b;
+        }
+        j.wrong = j.wrong || wrongHere;
+    });
+    // a vibrato reaching beyond 0.6 semitones may move the target (then the averages start again)
+    j.again = meter.reading().serial != serial;
+    return j;
+}
+
+void intonation24Sweep()
+{
     const double rates[] = { 4.5, 5.0, 5.5, 6.0, 6.5, 7.0 };
     const double widths[] = { 0.0, 5.0, 10.0, 15.0, 20.0, 30.0, 40.0, 50.0 };
     constexpr int kPhases = 12;
-    long long notes = 0, wrong = 0, withdrawn = 0, late = 0, early = 0, steadyLate = 0, restarted = 0;
-    std::string firstWrong, firstWithdrawn;
     vm::Intonation meter;
     meter.prepare (kT24Hops);
-    for (double rate : rates)
-        for (double width : widths)
-            for (int ci = -24; ci <= 24; ++ci)
-                for (int ph = 0; ph < (width > 0.0 ? kPhases : 1); ++ph)
-                {
-                    const double centre = ci * 0.5, phase = 2.0 * kPi * ph / kPhases;
-                    const double tol = 0.03 * width + 0.25;   // what both averages leave of the vibrato, and rounding
-                    meter.reset();
-                    bool judged = false, gone = false, bad = false;
-                    double firstAt = -1.0;
-                    unsigned serial = 0;
-                    t24Feed (meter, 0.0, 0.6, [&] (double t) { return 69.0 + (centre + width * std::sin (2.0 * kPi * rate * t + phase)) / 100.0; },
-                             [&] (double t, const vm::Intonation::Reading& r)
+
+    // a steady vibrato from the start: early, never wrong, judged by 0.385 s, steady notes at once
+    {
+        long long notes = 0, wrong = 0, gone = 0, against = 0, late = 0, early = 0, steadyLate = 0, restarted = 0;
+        std::string firstWrong;
+        for (double rate : rates)
+            for (double width : widths)
+                for (int ci = -24; ci <= 24; ++ci)
+                    for (int ph = 0; ph < (width > 0.0 ? kPhases : 1); ++ph)
                     {
-                        if (t == 0.0)
-                            serial = r.serial;
-                        if (! r.settled)
-                            return;
-                        if (r.state != S::None && ! judged)
-                        {
-                            judged = true;
-                            firstAt = t;
-                        }
-                        gone = gone || (judged && r.state == S::None);
-                        const bool wrongHere = (r.state == S::InTune && std::abs (centre) > 6.0 + tol)
-                                            || (r.state == S::Sharp && centre < 5.0 - tol)
-                                            || (r.state == S::Flat && centre > -5.0 + tol);
-                        if (wrongHere && ! bad && firstWrong.empty())
-                        {
-                            char b[256];
-                            std::snprintf (b, sizeof (b), "%.1f Hz +-%.0f ct around %+.1f ct, phase %d: %s at %.3f s (%.2f ct, vibrato %.1f, slack %.2f)",
-                                           rate, width, centre, ph, t24State (r.state), t, r.cents, r.vibrato, r.slack());
-                            firstWrong = b;
-                        }
-                        bad = bad || wrongHere;
-                    });
-                    ++notes;
-                    wrong += bad ? 1 : 0;
-                    withdrawn += gone ? 1 : 0;
-                    if (gone && firstWithdrawn.empty())
-                    {
-                        char b[128];
-                        std::snprintf (b, sizeof (b), "%.1f Hz +-%.0f ct around %+.1f ct, phase %d", rate, width, centre, ph);
-                        firstWithdrawn = b;
+                        const double centre = ci * 0.5, phase = 2.0 * kPi * ph / kPhases;
+                        const auto j = t24Judge (meter, 0.6, centre, 0.03 * width + 0.25,
+                                                 [&] (double t) { return centre + width * std::sin (2.0 * kPi * rate * t + phase); });
+                        ++notes;
+                        wrong += j.wrong ? 1 : 0;
+                        gone += j.gone ? 1 : 0;
+                        against += j.against ? 1 : 0;
+                        restarted += j.again ? 1 : 0;
+                        late += ! j.again && (! j.judged || j.firstAt > 0.385) ? 1 : 0;
+                        early += j.judged && j.firstAt < 0.2 ? 1 : 0;
+                        steadyLate += width == 0.0 && (! j.judged || j.firstAt > 0.17) ? 1 : 0;
+                        if (j.wrong && firstWrong.empty())
+                            firstWrong = std::to_string (rate) + " Hz +-" + std::to_string ((int) width) + " ct around " + std::to_string (centre)
+                                         + " ct: " + j.firstWrong;
                     }
-                    // a vibrato reaching beyond 0.6 semitones may move the target (then the averages start again)
-                    const bool again = meter.reading().serial != serial;
-                    restarted += again ? 1 : 0;
-                    late += ! again && (! judged || firstAt > 0.385) ? 1 : 0;
-                    early += judged && firstAt < 0.2 ? 1 : 0;
-                    steadyLate += width == 0.0 && (! judged || firstAt > 0.17) ? 1 : 0;
-                }
-    info ("%lld notes: %lld judged before 0.2 s; wrong %lld, taken back %lld, not judged by 0.385 s %lld (%lld with a new target: +-50 ct beside the centre)",
-          notes, early, wrong, withdrawn, late, restarted);
-    check (wrong == 0, "%lld notes with a wrong settled verdict, the first: %s", wrong, firstWrong.c_str());
-    check (withdrawn == 0, "%lld notes whose verdict went back to none, the first: %s", withdrawn, firstWithdrawn.c_str());
-    check (late == 0, "%lld notes without a verdict by 0.385 s", late);
-    check (steadyLate == 0, "%lld steady notes judged after the first average", steadyLate);
+        info ("steady vibrato, %lld notes: %lld judged before 0.2 s; wrong %lld, against the needle %lld, back to none %lld, "
+              "not judged by 0.385 s %lld (%lld with a new target: +-50 ct beside the centre)", notes, early, wrong, against, gone, late, restarted);
+        check (wrong == 0, "%lld notes with a wrong settled verdict, the first: %s", wrong, firstWrong.c_str());
+        check (against == 0, "%lld notes with a verdict against the needle", against);
+        check (gone * 1000 <= notes, "%lld notes whose verdict went back to none (the needle crossed the border)", gone);
+        check (late == 0, "%lld notes without a verdict by 0.385 s", late);
+        check (steadyLate == 0, "%lld steady notes judged after the first average", steadyLate);
+    }
+
+    // starts that are not steady (a scoop into the note, a vibrato that grows): the needle lags there, but the
+    // label never contradicts it
+    {
+        long long notes = 0, against = 0;
+        for (double rate : { 4.5, 5.5, 6.5 })
+            for (double width : { 0.0, 20.0, 40.0 })
+                for (int ci = -12; ci <= 12; ++ci)
+                    for (int ph = 0; ph < 6; ++ph)
+                    {
+                        const double centre = ci, phase = 2.0 * kPi * ph / 6.0;
+                        const auto scoop = t24Judge (meter, 0.6, centre, 0.0, [&] (double t)
+                        {
+                            return centre - (t < 0.1 ? 40.0 * (1.0 - t / 0.1) : 0.0) + width * std::sin (2.0 * kPi * rate * t + phase);
+                        });
+                        const auto grow = t24Judge (meter, 0.6, centre, 0.0, [&] (double t)
+                        {
+                            return centre + width * std::min (1.0, std::max (0.0, (t - 0.05) / 0.1)) * std::sin (2.0 * kPi * rate * t + phase);
+                        });
+                        notes += 2;
+                        against += (scoop.against ? 1 : 0) + (grow.against ? 1 : 0);
+                    }
+        info ("scoops and growing vibrato, %lld notes: against the needle %lld", notes, against);
+        check (against == 0, "%lld notes with a verdict against the needle", against);
+    }
+
+    // a bow change (a gap of 30 to 100 ms) inside a held vibrato note: the averages stay in step, no wrong verdict
+    {
+        long long notes = 0, wrong = 0, against = 0;
+        std::string firstWrong;
+        for (double rate : rates)
+            for (double width : { 10.0, 20.0, 30.0, 40.0 })
+                for (double gap : { 0.03, 0.06, 0.1 })
+                    for (int ci = -10; ci <= 10; ++ci)
+                        for (int pos = 0; pos < 6; ++pos)
+                        {
+                            const double centre = ci, at = 0.6 + 0.07 * pos;
+                            const auto j = t24Judge (meter, 1.6, centre, 0.03 * width + 0.25, [&] (double t)
+                            {
+                                return t >= at && t < at + gap ? -1000.0 : centre + width * std::sin (2.0 * kPi * rate * t);
+                            }, 0.4);
+                            ++notes;
+                            wrong += j.wrong ? 1 : 0;
+                            against += j.against ? 1 : 0;
+                            if (j.wrong && firstWrong.empty())
+                                firstWrong = std::to_string (rate) + " Hz +-" + std::to_string ((int) width) + " ct around " + std::to_string (centre)
+                                             + " ct, gap " + std::to_string ((int) (gap * 1000)) + " ms at " + std::to_string (at) + " s: " + j.firstWrong;
+                        }
+        info ("a gap in a vibrato note, %lld notes: wrong %lld, against the needle %lld", notes, wrong, against);
+        check (wrong == 0, "%lld notes with a wrong verdict after a gap, the first: %s", wrong, firstWrong.c_str());
+        check (against == 0, "%lld notes with a verdict against the needle", against);
+    }
 }
 
 void intonation24Changes()
