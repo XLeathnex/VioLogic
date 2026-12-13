@@ -147,9 +147,9 @@ falschen Hop eine neue Schicht. 2.3 hat dafür zwei Wächter in `core/AudioGuard
 - **`CertainGate`** für „Ganz sicher“ (siehe 5.3): `Frame::mute` beendet die Stimmen in 5 ms, sie
   kommen über 15 ms zurück.
 
-Ergebnis laut CHANGELOG 2.3: Knackser in den Einmess-Aufnahmen 317 → 30 (Harmonizer allein) und
-476 → 103 (mit Grundton). (Der Kopfkommentar von `AudioGuards.h` nennt 36 und 114 – vermutlich ein
-Zwischenstand; siehe die Liste fraglicher Stellen.)
+Ergebnis laut CHANGELOG 2.3: Knackser in den Einmess-Aufnahmen 317 → 30 (mit Grundton in Harmonien)
+und 476 → 103 (ohne); starke Pegelsprünge beim Saitenwechsel 69 → 16. (Der Kopfkommentar von `AudioGuards.h` nennt 36 und 114 – vermutlich ein
+Zwischenstand vor der letzten Korrektur.)
 
 ### Tonhöhen-Glättung (2.3)
 

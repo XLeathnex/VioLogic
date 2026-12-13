@@ -151,8 +151,8 @@ virtuellen Port sofort zurück. Die Alternative (eine Queue zu einem eigenen MID
 zusätzlichen Thread-Wechsel und damit Latenz und Jitter kosten. (2) Der Zeitstempel `sampleOffset`
 der Ereignisse wird beim Senden nicht genutzt: alle Ereignisse eines 256er-Stücks gehen zum
 Zeitpunkt seiner Verarbeitung hinaus. Der dadurch entstehende Jitter ist höchstens ein Stück
-(bei 64 Samples Puffer: 1,3 ms) und liegt unter dem Hop-Raster der Erkennung. Beides ist in der
-Liste fraglicher Stellen für die Integration vermerkt.
+(bei 64 Samples Puffer: 1,3 ms) und liegt unter dem Hop-Raster der Erkennung. Wer hier etwas ändert,
+sollte beides im Blick behalten.
 :::
 
 ## Der Message-Thread
