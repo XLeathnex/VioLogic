@@ -121,6 +121,13 @@ ProfileStore::Opened ProfileStore::open (const juce::String& json, vm::Settings&
         // never a change made there
         if (lastVersion.isNotEmpty() && updpolicy::compareVersions (lastVersion.toStdString(), "2.3.0") < 0)
             seen.bleedSuppression = active->values.bleedSuppression;
+        // 2.4: nor does one before 2.4 know the Leersaiten-Daempfung's options
+        if (lastVersion.isNotEmpty() && updpolicy::compareVersions (lastVersion.toStdString(), "2.4.0") < 0)
+        {
+            seen.bleedStrength = active->values.bleedStrength;
+            seen.bleedWindowMs = active->values.bleedWindowMs;
+            seen.bleedRetrigger = active->values.bleedRetrigger;
+        }
         const auto changed = vm::outsideChanges (seen, active->values);
         if (! changed.empty() && lastVersion.isNotEmpty() && lastVersion != runningVersion)
         {
@@ -372,7 +379,7 @@ juce::StringArray ProfileStore::selfTest()
                 "2.0's clamp of the dead zone is no outside change, and the profile's 0.2 stays");
     }
 
-    // The settings table: the preset image has no profile key, the profile keys are the first kProfileTableFields of kProfileFields (2.3: 14).
+    // The settings table: the preset image has no profile key, the profile keys are the first kProfileTableFields of kProfileFields (2.3: 14, 2.4: 17).
     {
         const vm::Settings e;
         expect (fields::toVar (e).hasProperty ("gainDb") && ! fields::toVar (e, fields::Part::presetImage).hasProperty ("gainDb"),

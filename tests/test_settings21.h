@@ -112,8 +112,9 @@ inline void settingsTable21()
     // The scope column: the 13 values of the instrument profile and the wiring.
     const std::vector<std::string> profile = { "lowestNote", "gainDb", "gateDb", "gateOffDb", "octaveAttackGuard", "octaveAttackMs",
                                                "octaveSustainGuard", "octaveSustainMs", "jumpGuard", "jumpIntervalSemis",
-                                               "jumpWindowMs", "jumpLockMs", "bridgeMs", "bleedSuppression" };   // 2.3: + bleedSuppression
-    check (sf::keysOf (sf::Field::Scope::profile) == profile, "the profile rows are the 14 of the instrument profile");
+                                               "jumpWindowMs", "jumpLockMs", "bridgeMs", "bleedSuppression",   // 2.3: + bleedSuppression
+                                               "bleedStrength", "bleedWindowMs", "bleedRetrigger" };          // 2.4: + its options
+    check (sf::keysOf (sf::Field::Scope::profile) == profile, "the profile rows are the 17 of the instrument profile");
     check (sf::keysOf (sf::Field::Scope::wiring) == std::vector<std::string> { "dryKill" }, "the wiring row is dryKill");
 
     // The new fields: defaults, round trip through the table and the text, clamping.
@@ -237,11 +238,12 @@ inline void settingsKeepOnPresetLoad()
 
     const std::vector<std::string> expected = { "lowestNote", "gainDb", "gateDb", "gateOffDb", "octaveAttackGuard", "octaveAttackMs",
                                                 "octaveSustainGuard", "octaveSustainMs", "jumpGuard", "jumpIntervalSemis",
-                                                "jumpWindowMs", "jumpLockMs", "bridgeMs", "dryKill", "bleedSuppression" };   // 2.3
+                                                "jumpWindowMs", "jumpLockMs", "bridgeMs", "dryKill", "bleedSuppression",   // 2.3
+                                                "bleedStrength", "bleedWindowMs", "bleedRetrigger" };   // 2.4
     std::string list;
     for (const auto& k : kept)
         list += k + " ";
-    check (kept == expected, "kept exactly the 14 profile fields and dryKill, found: %s", list.c_str());
+    check (kept == expected, "kept exactly the 17 profile fields and dryKill, found: %s", list.c_str());
 
     // Nothing outside the table changes: curves, voices, the fields the app fills in.
     check (loaded.formantCurve == preset.formantCurve && loaded.freeVoicing == preset.freeVoicing && loaded.voicingVoices == preset.voicingVoices,

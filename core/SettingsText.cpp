@@ -191,10 +191,10 @@ const std::vector<Field>& table()
         // since 2.3
         inProfile (flag ("bleedSuppression", &E::bleedSuppression)),   // 2.3: "Leersaiten-D\xc3\xa4mpfung", Geigen-Preset
         number ("harmonyPitchSmoothing", &E::harmonyPitchSmoothing, 0.0, 1.0),  // 2.3: Tonhöhen-Glättung (missing: 0, as 2.2)
-        // since 2.4: the open-string suppression's options (missing: the defaults, which behave as 2.3)
-        number ("bleedStrength",  &E::bleedStrength, 0.0, 1.0),
-        number ("bleedWindowMs",  &E::bleedWindowMs, 100.0, 2500.0),
-        whole  ("bleedRetrigger", &E::bleedRetrigger, 0, 2),
+        // since 2.4: the open-string suppression's options, Geigen-Preset like the switch (missing: the defaults)
+        inProfile (number ("bleedStrength",  &E::bleedStrength, 0.0, 1.0)),
+        inProfile (number ("bleedWindowMs",  &E::bleedWindowMs, 100.0, 2500.0)),
+        inProfile (whole  ("bleedRetrigger", &E::bleedRetrigger, 0, 2)),
         // since 2.4 (S): Auto-Scale, per Sound-Preset (missing: the defaults); "Lock Scale" is not stored
         number ("autoScaleConfidence", &E::autoScaleConfidence, 0.3, 0.95),
         whole  ("autoScaleNotes", &E::autoScaleNotes, 8, 16),

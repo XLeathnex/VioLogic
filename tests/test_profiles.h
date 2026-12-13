@@ -436,16 +436,16 @@ void profilesTableAgrees()
 {
     using namespace profiletest;
 
-    // The rows marked profile are exactly kProfileFields[0..13] (2.3: + bleedSuppression); then the camera's key and the level curve.
+    // The rows marked profile are exactly kProfileFields[0..16] (2.3: + bleedSuppression; 2.4: + its three options); then the camera's key and the level curve.
     const auto keys = vm::settingsfile::keysOf (Field::Scope::profile);
-    check (keys.size() == 14 && vm::kProfileTableFields == 14, "14 profile rows in the table (got %d)", (int) keys.size());
+    check (keys.size() == 17 && vm::kProfileTableFields == 17, "17 profile rows in the table (got %d)", (int) keys.size());
     std::set<std::string> fromTable (keys.begin(), keys.end()), fromProfile;
     for (int i = 0; i < vm::kProfileTableFields; ++i)
         fromProfile.insert (vm::kProfileFields[i].key);
-    check (fromTable == fromProfile && fromProfile.size() == 14, "the table's profile rows are kProfileFields[0..13]");
-    check (std::string (vm::kProfileFields[vm::kProfileDeadZoneField].key) == "padDeadZone", "the 14th value is the camera's padDeadZone");
+    check (fromTable == fromProfile && fromProfile.size() == 17, "the table's profile rows are kProfileFields[0..16]");
+    check (std::string (vm::kProfileFields[vm::kProfileDeadZoneField].key) == "padDeadZone", "after them the camera's padDeadZone");
     check (std::string (vm::kProfileFields[vm::kProfileLevelCurveField].key) == vm::settingsfile::kHarmonyLevelCurve,
-           "the 15th value is the harmony level curve (2.2)");
+           "then the harmony level curve (2.2)");
     int profileCurves = 0;
     for (const auto& c : vm::settingsfile::curves())
         if (c.inProfile)

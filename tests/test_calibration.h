@@ -1544,7 +1544,7 @@ void calibFields()
         }
     }
     check (into.formantCurve == from.formantCurve && into.hiCutCurve == from.hiCutCurve, "both curves copied");
-    check (copied + 2 == 17, "17 calibrated fields (%d table rows + 2 curves; 2.3: + bleedSuppression)", copied);
+    check (copied + 2 == 20, "20 calibrated fields (%d table rows + 2 curves; 2.3: + bleedSuppression; 2.4: + its options)", copied);
     check (into.voicingVoices == untouched.voicingVoices && into.freeVoicing == untouched.freeVoicing, "the voices stay");
 
     // the value sets round trip

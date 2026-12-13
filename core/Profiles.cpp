@@ -23,6 +23,9 @@ const ProfileField kProfileFields[kProfileFieldCount] = {
     { "bridgeMs",           "\xc3\x9c" "berbr\xc3\xbc" "ckung" },
     { "lowestNote",         "Tiefster Ton" },
     { "bleedSuppression",   "Leersaiten-D\xc3\xa4mpfung" },   // 2.3
+    { "bleedStrength",      "Leersaiten-D\xc3\xa4mpfung: St\xc3\xa4rke" },          // 2.4
+    { "bleedWindowMs",      "Leersaiten-D\xc3\xa4mpfung: Abklingfenster" },     // 2.4
+    { "bleedRetrigger",     "Leersaiten-D\xc3\xa4mpfung: Re-Trigger" },         // 2.4
     { "padDeadZone",        "Kamera-Totzone" },
     { "harmonyLevelCurve",  "Pegel je Saite" }   // 2.2
 };
@@ -89,8 +92,11 @@ namespace
             case 11: return ! near (a.bridgeMs, b.bridgeMs);
             case 12: return a.lowestNote != b.lowestNote;
             case 13: return a.bleedSuppression != b.bleedSuppression;   // 2.3
-            case 14: return ! near (a.deadZone, b.deadZone);
-            case 15: return ! sameCurve (a.levelCurve, b.levelCurve);
+            case 14: return ! near (a.bleedStrength, b.bleedStrength);   // 2.4
+            case 15: return ! near (a.bleedWindowMs, b.bleedWindowMs);
+            case 16: return a.bleedRetrigger != b.bleedRetrigger;
+            case kProfileDeadZoneField: return ! near (a.deadZone, b.deadZone);
+            case kProfileLevelCurveField: return ! sameCurve (a.levelCurve, b.levelCurve);
             default: return false;
         }
     }
@@ -107,6 +113,9 @@ ProfileValues ProfileValues::of (const Settings& s, float zone) noexcept
     v.lowestNote = s.lowestNote;                 v.deadZone = zone;
     v.levelCurve = s.harmonyLevelCurve;
     v.bleedSuppression = s.bleedSuppression;     // 2.3
+    v.bleedStrength = s.bleedStrength;           // 2.4
+    v.bleedWindowMs = s.bleedWindowMs;
+    v.bleedRetrigger = s.bleedRetrigger;
     std::copy (std::begin (s.stringCal), std::end (s.stringCal), std::begin (v.stringCal));   // 2.4
     for (int i = 0; i < kMaxStrings; ++i)
         for (int k = 0; k < tone::kPositions; ++k)
@@ -124,6 +133,9 @@ void ProfileValues::applyTo (Settings& s) const noexcept
     s.lowestNote = lowestNote;
     s.harmonyLevelCurve = levelCurve;
     s.bleedSuppression = bleedSuppression;       // 2.3
+    s.bleedStrength = bleedStrength;             // 2.4
+    s.bleedWindowMs = bleedWindowMs;
+    s.bleedRetrigger = bleedRetrigger;
     std::copy (std::begin (stringCal), std::end (stringCal), std::begin (s.stringCal));   // 2.4
     for (int i = 0; i < kMaxStrings; ++i)
         for (int k = 0; k < tone::kPositions; ++k)
@@ -144,6 +156,9 @@ ProfileValues ProfileValues::clamped() const noexcept
     v.bridgeMs = clampTo (v.bridgeMs, 0.0f, 200.0f);
     v.lowestNote = clampTo (v.lowestNote, kAbsLowestNote, 60);
     v.deadZone = clampTo (v.deadZone, kMinDeadZone, kMaxDeadZone);
+    v.bleedStrength = std::isfinite (v.bleedStrength) ? clampTo (v.bleedStrength, 0.0f, 1.0f) : 0.75f;      // 2.4
+    v.bleedWindowMs = std::isfinite (v.bleedWindowMs) ? clampTo (v.bleedWindowMs, 100.0f, 2500.0f) : 900.0f;
+    v.bleedRetrigger = clampTo (v.bleedRetrigger, 0, 2);
     v.levelCurve = curve::sanitised (v.levelCurve, curve::kLevelLowDb, curve::kLevelHighDb, curve::defaultLevel());
     // 2.4: implausible measurements count as not measured
     for (auto& c : v.stringCal)
