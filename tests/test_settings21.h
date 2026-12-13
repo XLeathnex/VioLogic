@@ -90,7 +90,8 @@ inline void settingsTable21()
     };
     const auto& table = sf::table();
     const size_t n = std::size (old);
-    check (table.size() == n + 4 + 6 + 3, "table: %d rows, expected %d (2.0) + 4 (2.1) + 6 (2.2) + 3 (2.3: doubleChannel, bleedSuppression, harmonyPitchSmoothing)", (int) table.size(), (int) n);
+    const size_t added24 = 3;   // 2.4: bleedStrength, bleedWindowMs, bleedRetrigger
+    check (table.size() == n + 4 + 6 + 3 + added24, "table: %d rows, expected %d (2.0) + 4 (2.1) + 6 (2.2) + 3 (2.3: doubleChannel, bleedSuppression, harmonyPitchSmoothing) + %d (2.4)", (int) table.size(), (int) n, (int) added24);
     for (size_t i = 0; i < n && i < table.size(); ++i)
     {
         const auto& f = table[i];
