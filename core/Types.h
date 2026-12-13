@@ -77,8 +77,17 @@ enum class Articulation : int
 enum class HarmonySource : int
 {
     FixedKey       = 0, ///< keyRoot / scaleMode, as in 2.0
-    ExternalChords = 1  ///< the chords of a MIDI keyboard (ChordTracker)
+    ExternalChords = 1, ///< the chords of a MIDI keyboard (ChordTracker)
+    AutoScale      = 2  ///< 2.4: the key and scale found in the notes just played ("Auto-Scale")
 };
+
+/** 2.4: what the calibration measured of one string of the Geigen-Preset (index 0 = its lowest string). */
+struct StringCal
+{
+    float openHz  = 0.0f;   ///< exact pitch of the open string, 0 = not measured
+    float decayMs = 0.0f;   ///< how long the open string rings after the bow leaves it (falls 40 dB), 0 = not measured
+};
+constexpr int kMaxStrings = 7;
 
 /** How the voices follow external chords (OutputStage R9). */
 enum class ChordMode : int
@@ -184,6 +193,21 @@ struct Settings
     bool         bleedSuppression = false;  ///< "Leersaiten-Dämpfung": a ringing open string is masked once a new note starts on another pitch (detection for MIDI and audio)
     float        harmonyPitchSmoothing = 0.0f; ///< "Tonhöhen-Glättung" of the audio harmonizer, 0 .. 1 (0 = as 2.2)
     int          doubleChannel  = 0;        ///< 2.3 "2. Ton auf": the double-string second note's channel, 0 = midiChannel (2.2), 1 .. 16 = that channel (a mono patch on the main channel plays only one note)
+
+    // --- 2.4: open-string suppression (BleedGuard; only with bleedSuppression on)
+    float        bleedStrength  = 0.75f;    ///< "Open-String Suppression Strength", 0 .. 1: depth of the comb on the open string and weight of the sum-frequency extraction
+    float        bleedWindowMs  = 900.0f;   ///< "Open-String Decay Window", 100 .. 2500 ms, scaled per string by stringCal[].decayMs
+    int          bleedRetrigger = 1;        ///< "Re-Trigger Sensitivity": 0 Low, 1 Medium, 2 High (how soft a new stroke on the open string itself may be to lift the suppression)
+    StringCal    stringCal[kMaxStrings];    ///< Geigen-Preset: the open strings as the calibration measured them (none measured: the nominal tuning from a4Hz)
+
+    // --- 2.4: adaptive piezo EQ, on the audio output only (dry and harmonizer voices); the detection keeps the raw signal
+    float        piezoTame      = 0.65f;    ///< "Piezo Harshness Tame", 0 .. 1 (0 = off): bell cut 2.8 .. 4.2 kHz up to -9 dB and the air shelf from 6.5 kHz up to -6 dB, by the string-brightness index
+    float        lowPresenceDb  = 2.0f;     ///< "Low-String Presence", 0 .. +6 dB (0 = off): peak at 1.8 .. 2.8 kHz, inverse to the string-brightness index
+
+    // --- 2.4: Auto-Scale (harmonySource == AutoScale)
+    float        autoScaleConfidence = 0.6f; ///< how sure the key finder must be before the harmony follows a new key, 0.3 .. 0.95
+    int          autoScaleNotes = 12;        ///< notes in the analysis window, 8 .. 16
+    bool         autoScaleLock  = false;     ///< "Lock Scale": the key found stays. Not stored (like the freezes).
 
     // --- MPE: every note on its own channel 2..16, bend range 48 (OutputStage)
     bool         mpe            = false;
