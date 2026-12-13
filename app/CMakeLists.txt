@@ -98,6 +98,7 @@ target_sources(ViolinMIDI PRIVATE
     LayoutCheck.cpp
     # 2.2
     PerformanceView.cpp
+    IntonationView.cpp
     # 2.3
     Diagnosis.cpp)
 

@@ -88,6 +88,7 @@ void Engine::prepare (double sampleRate)
     tracker.prepare (fs / (double) hop);
     stage.prepare (fs / (double) hop);
     chords.prepare (fs / (double) hop);   // timing only: the chord and its key stay
+    tuner.prepare (fs / (double) hop);    // 2.4
     lastRevoices = stage.revoiceCount();
     harmonizer.prepare (fsIn);
     harmonizerSec = 0.0;   // 2.2
@@ -130,6 +131,7 @@ void Engine::reset()
     stage.reset();
     lastRevoices = stage.revoiceCount();
     doubles.reset();   // 2.2
+    tuner.reset();     // 2.4
     hopFill = 0;
     decimPhase = 0;
     currentMeter = Meter();
@@ -722,6 +724,7 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
         currentMeter = Meter();
         currentMeter.levelDb = (float) (10.0 * std::log10 (detector.meanSquare (window) + 1.0e-12));
         fillChordMeter();
+        tuner.reset();   // 2.4: no detection, no intonation
         return;
     }
     wasEnabled = true;
@@ -854,6 +857,7 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
     // 2.2: the jump guard keeps a leap back (display)
     currentMeter.jumpBlocked = tracker.jumpHeld();
     fillChordMeter();
+    tuneHop (s, in.voiced, in.pitch, levelDb);   // 2.4
 
     // 2.2 beta: the second string; while doubleString is off nothing of it runs
     if (s.doubleString)
@@ -908,6 +912,34 @@ void Engine::doubleHop (const Settings& s)
         }
         currentMeter.audioVoiceCount = n;
     }
+}
+
+// 2.4: the intonation display. The detector's pitch of every hop (the vibrato is measured, not
+// sampled at the display's 30 frames a second); a pitch counts above In or while a note sounds.
+void Engine::tuneHop (const Settings& s, bool voiced, float pitch, float levelDb) noexcept
+{
+    Intonation::Input in;
+    in.voiced = voiced && pitch > 0.0f && (tracker.isActive() || levelDb >= s.gateDb);
+    in.pitch = pitch;
+    in.a4Hz = cfgA4;
+    in.key = intonationKey (s);
+    in.reference = Intonation::Reference::Tempered;   // the window chooses (Reading::centsFor)
+    const unsigned attacks = tracker.attacks();
+    in.onset = attacks != tuneAttacks;
+    tuneAttacks = attacks;
+    currentMeter.tune = Intonation::pack (tuner.update (in));
+}
+
+Intonation::Key Engine::intonationKey (const Settings& s) const noexcept
+{
+    // External chords: the chord's scale (its root is the tonic the just intervals count from).
+    // 2.4 (integrator): with AutoScale, the key area S detects; until then the fixed key.
+    if (s.harmonySource == HarmonySource::ExternalChords)
+    {
+        const chord::Context& c = chords.context();
+        return Intonation::keyOf (c.scaleRoot, c.scaleSteps, 7);
+    }
+    return Intonation::keyOf (s.keyRoot, s.scaleMode);
 }
 
 void Engine::fillChordMeter() noexcept

@@ -20,6 +20,7 @@
 #include "ChordInput.h"
 #include "ChordPanel.h"
 #include "FreezeBadge.h"
+#include "IntonationView.h"   // 2.4
 #include "MidiRemote.h"
 #include "PadHud.h"
 #include "PerformanceView.h"
@@ -269,6 +270,7 @@ private:
     void launchCallout (std::unique_ptr<juce::Component> content, juce::Component& anchor);
 
     void applySettingsToControls();
+    void applyIntonation();     // 2.4: the intonation display's switch and reference from the settings
     void pushSettings();        // controls -> engine and settings file
     void saveSettings();        // the only way to disk: every save of the settings file goes through here
     AppSettings forDisk() const;      // what is written: the settings (a calibration draft never, 2.1)
@@ -454,6 +456,7 @@ private:
     IconButton fullscreenButton;     // header right (2.1)
     PadHud padHud;                   // over the display while the pad moves values
     FreezeBadge freezeBadge;         // over the display while the harmony is frozen (2.1)
+    IntonationMeter tuneMeter;       // 2.4: over the display's tuning band, under the note
     juce::TextButton masterButton;   // these three sit on the display, under the note
     juce::TextButton freezeSoloButton, freezeHarmonyButton;
     // 2.3

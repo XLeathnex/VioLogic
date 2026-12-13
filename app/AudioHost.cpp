@@ -105,6 +105,7 @@ AudioHost::Meters AudioHost::takeMeters() noexcept
     m.midiOut = mMidiOut.exchange (false);   // 2.3
     m.audioOut = mAudioOut.exchange (false);
     m.silentWhy = (vm::Silent) mSilentWhy.exchange (0);
+    m.tune = mTune.load();   // 2.4
     m.audioVoiceCount = juce::jlimit (0, vm::scale::kMaxVoices, mAudioVoiceCount.load());
     for (int i = 0; i < m.audioVoiceCount; ++i)
         m.audioVoice[i] = mAudioVoice[i].load();
@@ -408,6 +409,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
         mAudioOut.store (true);
     if (meter.silentWhy != vm::Silent::none)
         mSilentWhy.store ((int) meter.silentWhy);
+    mTune.store (meter.tune);   // 2.4
     const int voices = juce::jlimit (0, vm::scale::kMaxVoices, meter.audioVoiceCount);
     for (int i = 0; i < voices; ++i)
         mAudioVoice[i].store (meter.audioVoice[i]);
