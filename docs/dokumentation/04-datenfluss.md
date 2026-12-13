@@ -146,7 +146,9 @@ Rohsignals (`toneEst.push`, vor der Verstärkung) und rechnet nur, solange der A
 läuft. Die Analyse sieht vom EQ nichts.
 
 Wird zwischen Harmonizer und OctaveShifter umgeschaltet (Double-String an/aus), blendet die Engine
-20 ms über (`kModeFadeMs`), damit kein Knacks entsteht.
+20 ms über (`kModeFadeMs`), damit kein Knacks entsteht. Seit 2.4 bekommt dabei auch der
+ausblendende Prozessor den entzerrten Eingang, über eine eigene Kopie des Piezo-EQ (`fadeEq`,
+Puffer `fadeIn`).
 
 ## Was aus der Engine herauskommt
 

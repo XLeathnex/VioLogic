@@ -194,8 +194,8 @@ VioLogic speichert auf drei Ebenen, mit klar getrennten Zuständigkeiten:
   Erkennungswerte, die Leersaiten-Dämpfung und seit 2.4 ihre drei Optionen –, die Kamera-Totzone und
   die Pegelkurve pro Saite). Seit 2.4 trägt ein Geigen-Preset außerdem die **Saitendaten** des
   Einmessens: Tonhöhe und Ausklingzeit jeder leeren Saite (`stringCal`) und ihre
-  Klang-Fingerabdrücke in der 1. und 3. Lage (`stringTone`), im Profil-JSON unter eigenen
-  Schlüsseln; ein Profil von 2.3 hat sie nicht, seine Saiten gelten als nicht gemessen. Ein
+  Klang-Fingerabdrücke in der 1. und 3. Lage (`stringTone`), je absoluter Saite (Index 0 = B♭1 …
+  6 = E5, Kapitel 8.3), im Profil-JSON unter eigenen Schlüsseln; ein Profil von 2.3 hat sie nicht, seine Saiten gelten als nicht gemessen. Ein
   Sound-Preset ändert diese Werte nicht (`keepOnPresetLoad`), das Einmessen setzt sie für das aktive
   Profil. Die Profile
   stehen als ein JSON-Text unter `"instrumentProfiles"` in derselben Datei und werden **in einem

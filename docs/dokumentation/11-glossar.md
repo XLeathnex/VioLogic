@@ -39,7 +39,7 @@
 | **Lage (1., 3.)** | Stellung der linken Hand: Die 1. Lage reicht von der leeren Saite bis zur Quinte, die 3. von der Quarte bis zur Oktave. Derselbe Ton klingt in der 3. Lage auf der tieferen Saite wärmer. |
 | **Leersaiten-Dämpfung** | `BleedGuard`: rechnet eine nachklingende leere Saite per Kammfilter heraus (2.3; 2.4 mit Stärke, Abklingfenster, Re-Trigger, Summenfrequenz). |
 | **Legato-Wechsel** | Tonwechsel ohne neuen Bogen: Note-on neu, dann Note-off alt, weiche Anschlagstärke. |
-| **Lock Scale** | `autoScaleLock`: Auto-Scale behält die gefundene Tonart; nicht gespeichert, bleibt wie die Freezes beim Laden eines Sound-Presets erhalten. |
+| **Lock Scale** | `autoScaleLock`: Auto-Scale behält die gefundene Tonart; nicht gespeichert. Beim Laden eines Sound-Presets bleibt es nur, wenn beide Presets Auto-Scale mit derselben Start-Tonart nutzen; eine andere Harmonie-Quelle löst es. |
 | **Low-String Presence** | `lowPresenceDb` (2.4): Anhebung 1,8–2,8 kHz auf den tiefen Saiten durch den Piezo-EQ, 0 bis +6 dB. |
 | **MainStage** | Apples Live-Software, die die MIDI-Noten mit Instrumenten spielt. |
 | **Marke** | Punkt des Phasenrasters im Abstand einer Periode, um den ein Grain zentriert wird. |
@@ -54,7 +54,7 @@
 | **Re-Trigger** | `bleedRetrigger` (2.4): wie leise ein neuer Strich auf der leeren Saite die Unterdrückung aufheben darf. |
 | **Rein (Bezug)** | Intonation gegen die reinen 5-Limit-Intervalle über dem Grundton der aktiven Tonart. |
 | **Ringing Hold** | Ein ausklingender Ton behält seine Tonhöhe, wenn die Schätzung auf einen Oberton kippt (2.3.1). |
-| **Saitendaten** | Was das Einmessen (2.4) pro Saite misst und im Geigen-Preset speichert: Tonhöhe und Ausklingzeit der leeren Saite (`stringCal`), Klang-Fingerabdrücke (`stringTone`). |
+| **Saitendaten** | Was das Einmessen (2.4) pro Saite misst und im Geigen-Preset speichert: Tonhöhe und Ausklingzeit der leeren Saite (`stringCal`), Klang-Fingerabdrücke (`stringTone`); je absoluter Saite, Index 0 = B♭1 … 6 = E5. |
 | **Schicht (Layer)** | Satz von Harmonizer-Stimmen; ein neuer Anschlag beginnt eine neue Schicht. |
 | **Sound-Preset** | Preset 1–128 mit allen musikalischen Einstellungen; Programmwechsel n−1. |
 | **Sprung-Wächter (Sprungschutz)** | Ein weiter Sprung kurz nach Notenbeginn muss `jumpLockMs` halten. |
