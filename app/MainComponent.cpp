@@ -3699,7 +3699,7 @@ AudioHost::Meters MainComponent::demoMeters()
         vm::Intonation::Reading tune;
         tune.note = sliding ? (int) std::lround (pitch) : step.note;
         tune.active = true;
-        tune.settled = ! sliding && t > 0.17;
+        tune.settled = ! sliding && t > 0.37;   // both averages full (Intonation::kMeanA + kMeanB)
         tune.temperedCents = sliding ? (float) (pitch - (double) tune.note) * 100.0f : offsets[index];
         tune.inScale = ((tuneKey.mask >> (tune.note % 12)) & 1u) != 0;
         tune.keyRoot = tuneKey.root;
