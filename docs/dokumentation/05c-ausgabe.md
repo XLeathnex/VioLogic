@@ -1,7 +1,7 @@
 ## Ausgabestufe: `OutputStage` {#outputstage}
 
 Der NoteTracker entscheidet, *was die Geige spielt*. Die Ausgabestufe (`core/OutputStage.h/.cpp`,
-gut 2200 Zeilen mit Kopf) entscheidet, *was davon gesendet wird*: Tonart-Filter, „Ton halten“, die
+knapp 2300 Zeilen mit Kopf) entscheidet, *was davon gesendet wird*: Tonart-Filter, „Ton halten“, die
 Harmoniestimmen auf einem zweiten Kanal, externe Akkorde, Freeze, MPE, Nachklingen und der zweite
 Ton von Double-String. Sie ist echtzeitsicher: feste Zustandsgrößen, keine Allokation, keine Locks.
 
@@ -125,6 +125,8 @@ Note sofort, eine nicht mehr erlaubte klingende Note auch (mit ihrer Harmonie), 
 weiter und ihre Harmonie wird getauscht, falls nötig. Ändern sich Voicing oder Harmonie-Kanal, wird
 geprüft, ob die neuen Einstellungen *genau die klingenden Stimmen* verlangen – dann passiert nichts.
 Verlässt die Harmonie einen Kanal, werden dort Bend und Controller in die Ruhestellung gebracht.
+Seit 2.4 gilt für einen Tonartwechsel durch Auto-Scale, der mit einem Notenbeginn zusammenfällt,
+zusätzlich R5e (Kapitel 8.4).
 
 ### R6: MPE
 

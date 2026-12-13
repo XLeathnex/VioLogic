@@ -226,15 +226,15 @@ Zusammenspiel. Die wichtigsten Wechselwirkungen:
 | der Hauptschalter aus ist | endet alles einmal (CC123), danach nur Pegelmessung; Akkord-Keyboard läuft weiter | `Engine::analyseHop`, `silenceOutput` |
 | MIDI-Hauptstimme aus ist | läuft alles weiter (auch Harmonie, Harmonizer, Freeze); nur die Ausgabe wird abgeschnitten, beim Einschalten werden Controller nachgesendet | `Engine::filterMidiOutputs` |
 | MPE an ist | Bend-Bereich 48, Kanäle 2–16, Harmonie-Kanal wird übersprungen, Ausblenden auch über Channel Pressure, kein Double-String-Ton | `Engine::effective`, R6, R8c, R10 |
-| Double-String an ist | Sprung-Wächter aus, Harmonie nur Oktaven, Harmonizer → OctaveShifter (20 ms Überblendung) | `DoubleString::restrict`, R4h, `kModeFadeMs` |
+| Double-String an ist | Sprung-Wächter aus, Harmonie nur Oktaven, Harmonizer → OctaveShifter (20 ms Überblendung); Auto-Scale pausiert, gefundene Tonart und Lock bleiben | `DoubleString::restrict`, R4h, `kModeFadeMs`, `autoScaleHop` |
 | „Ganz sicher“ gewählt ist | Detector-Fenster wie „Sicher“, C1–C3 im Tracker, `CertainGate` stummt den Harmonizer bei Zweifel | 5.3, 5.6 |
 | externe Chords aktiv sind | Filter-Maske = Akkord-Skala, Stimmen nach Chord-Modus, neue Akkorde stimmen um (MIDI und Audio gleiten) | R9, `Frame::revoice` |
 | Glissando-Sperre an ist | MIDI-Harmonie und Audio-Stimmen bleiben bei Rutschern auf dem letzten Anschlag | R4g, `GlissDetector`, `Engine::updateHarmonizerFrame` |
 | Freeze Harmonie scharf ist, aber nichts klingt | die nächste Harmonie wird eingefroren; im Audio erst nach 0,25 s Ton | R7a, `kFreezeLeadInSec` |
 | Ton halten an ist | gehaltene Noten werden nicht gebogen, klingen nicht nach (R8f) und enden unter Out | R1c, R2, R8f |
 | die Kamera eine Bogenumkehr ankündigt | genügt ein flacherer Einbruch für einen neuen Strich; ohne Kamera exakt 2.0-Verhalten | B1–B7 |
-| ein Sound-Preset geladen wird | bleiben Geigen-Preset-Werte (seit 2.4 auch die Optionen der Leersaiten-Dämpfung und die Saitendaten) und Verkabelung; Freezes und Auto-Scale-Lock werden nicht gespeichert; der Piezo-EQ kommt aus dem Preset | `keepOnPresetLoad`, `SettingsText` |
+| ein Sound-Preset geladen wird | bleiben Geigen-Preset-Werte (seit 2.4 auch die Optionen der Leersaiten-Dämpfung und die Saitendaten) und Verkabelung; Freezes und Auto-Scale-Lock werden nicht gespeichert und bleiben, wie sie sind; der Piezo-EQ kommt aus dem Preset | `keepOnPresetLoad`, `SettingsText`, `PresetStore::load` |
 | die Leersaiten-Dämpfung aus ist | läuft nichts davon, Verhalten exakt wie 2.2 | `BleedGuard` |
 | der Audio-Harmonizer läuft | schätzt VioLogic Saite und Lage und führt den Piezo-EQ nach; Geige und Stimmen bekommen ihn, die Erkennung nie; ohne Harmonizer rechnet beides nicht | `Engine::renderVoices`, `StringToneEstimator` |
-| Auto-Scale die Harmonie-Quelle ist | rechnet die Ausgabestufe mit der gefundenen Tonart: Harmonie, Tonart- und Pentatonik-Filter, damit auch die Audio-Stimmen; der Finder hört vor dem Filter; externe Chords wirken nicht; mit Double-String aus | `Engine::keyed`, `autoScaleHop`, R5e |
+| Auto-Scale die Harmonie-Quelle ist | rechnet die Ausgabestufe mit der gefundenen Tonart: Harmonie, Tonart- und Pentatonik-Filter, damit auch die Audio-Stimmen; der Finder hört vor dem Filter; externe Chords wirken nicht; Live-Akkordnamen in der gefundenen Tonart; mit Double-String pausiert; erneut gewählt startet er von der festen Tonart | `Engine::keyed`, `autoScaleHop`, `fillAutoMeter`, R5e |
 | die Intonationsanzeige „Rein (Tonart)“ zeigt | zählen die Stufen der aktiven Tonart: feste Tonart, Akkord-Skala der externen Chords oder die Tonart von Auto-Scale | `Engine::intonationKey` |

@@ -244,11 +244,11 @@ ein MIDI-Ereignis mit derselben Sample-Nummer geschahen im selben Augenblick.
 
   | Spalte | Inhalt |
   |------------|--------------------|
-  | `open_string_decay_active` | 1, solange eine verlassene leere Saite im Abklingfenster über dem Rauschen klingt |
+  | `open_string_decay_active` | 1, solange die leere Saite im Abklingfenster als bekannte Störfrequenz gilt: nach dem Verlassen über dem Rauschen, und während der Wächter im Fenster maskiert, auch bevor der Tracker sie verlässt |
   | `detected_fopen_hz` | ihre Frequenz in Hz (leer, wenn nicht aktiv) |
-  | `detected_fsum_hz` | die Summenfrequenz der letzten Suche in Hz (nur während der Maske; leer: keine) |
-  | `calculated_ftarget_hz` | f_sum − f_open aus den beiden Spalten davor (leer, wenn eine fehlt) |
-  | `ftarget_confirmed` | 1, wenn f_target die Gegenprobe im Restspektrum bestand |
+  | `detected_fsum_hz` | die Summenfrequenz in Hz, nur in Hops, in denen die Suche lief (höchstens jeder 4. maskierte Hop im Fenster) und eine Spitze fand; sonst leer |
+  | `calculated_ftarget_hz` | f_sum − f_open aus den beiden Spalten davor, also nur in denselben Hops (leer, wenn eine fehlt) |
+  | `ftarget_confirmed` | 1, wenn f_target in diesem Hop die Gegenprobe im Restspektrum bestand |
 
 ::: warum
 Viele Fehler der Erkennung zeigen sich nur live auf der Bühne und lassen sich nicht nachstellen.

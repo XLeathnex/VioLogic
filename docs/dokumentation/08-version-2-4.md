@@ -12,7 +12,7 @@ Summenfrequenz-Rechnung, ein **Einmessen der 1. und 3. Lage** mit einem lagenabh
 
 | Teil | Stand | Code | Tests |
 |------------|------|------------------|----------|
-| Leersaiten-Unterdrückung mit Summenfrequenz (8.2) | integriert | `core/BleedGuard.*`, neu `core/Fft.h`; `core/DiagRing.h`, `core/DiagExport.h`; `app/TrackingPanel.*` | `tests/test_bleed24.h`, 6 Gruppen „bleed 2.4“ |
+| Leersaiten-Unterdrückung mit Summenfrequenz (8.2) | integriert | `core/BleedGuard.*`, neu `core/Fft.h`; `core/DiagRing.h`, `core/DiagExport.h`; `app/TrackingPanel.*` | `tests/test_bleed24.h`, 7 Gruppen „bleed 2.4“ |
 | Einmessen 1./3. Lage, Piezo-EQ (8.3) | integriert | neu `core/StringTone.*`, `core/PiezoEq.*`, `core/CalibrationTone.cpp`; `core/Calibration*`, `Engine::renderVoices`; `app/AudioPanel.*` | `tests/test_24e.h`, 8 Gruppen „tone 2.4“, „piezo EQ 2.4“, „string data 2.4“ |
 | Auto-Scale (8.4) | integriert | neu `core/AutoScale.*`, `app/AutoScalePanel.*`; Regel R5e in `core/OutputStage.*` | `tests/test_24s.h`, 8 Gruppen „auto-scale 2.4“ |
 | Zielton- und Intonationsanzeige (8.5) | integriert | neu `core/Intonation.*`, `app/IntonationView.*` | `tests/test_24t.h`, 7 Gruppen „intonation 2.4“ |
@@ -20,26 +20,27 @@ Summenfrequenz-Rechnung, ein **Einmessen der 1. und 3. Lage** mit einem lagenabh
 Leersaiten-Unterdrückung, Auto-Scale und Intonationsmessung hängen sich in `Engine::analyseHop`
 ein, der Saiten-Schätzer und der Piezo-EQ direkt dahinter in `Engine::process` (Kapitel 4). Was
 ausgeschaltet ist, rechnet nicht; Schätzer und EQ laufen nur mit dem Audio-Harmonizer. Mit allen
-vier Teilen laufen **232 Testgruppen** fehlerfrei (Linux, Release-Build, im Rahmen dieser
+vier Teilen laufen **233 Testgruppen** fehlerfrei (Linux, Release-Build, im Rahmen dieser
 Dokumentation geprüft). Die Werkseinstellungen ändern keine Note: Auf dem zusammengeführten Stand
 ist die MIDI-Ausgabe aller 46 Einmess-Aufnahmen mit den Werkseinstellungen byte-gleich mit 2.3.1.
 Leersaiten-Dämpfung und Audio-Harmonizer (und mit ihm der Piezo-EQ) sind ab Werk aus. Den Klang
-eines eingeschalteten Harmonizers ändert 2.4 dagegen: Der Piezo-EQ startet auch in alten Presets mit
-65 % und +2 dB (8.3).
+eines eingeschalteten Harmonizers ändert 2.4 dagegen mit Absicht: Die Spezifikation legt die
+Werkswerte des Piezo-EQ auf 65 % und +2 dB fest, und mit ihnen starten auch alte Presets. Das ist
+eine bewusste Ausnahme von der Regel, dass neue Funktionen mit dem alten Verhalten starten (8.3).
 
 Die neuen Felder und wo sie gespeichert werden:
 
 | Feld | Bereich, Voreinstellung | Gespeichert | Bedeutung |
 |-------------|------------|--------------|--------------------|
 | `bleedStrength` | 0…1, 0,75 | Geigen-Preset | „Stärke“: Tiefe des Kammfilters, Ersetzungsschwelle, Gegenprobe (8.2) |
-| `bleedWindowMs` | 100…2500 ms, 900 | Geigen-Preset | „Abklingfenster“ nach dem Verlassen der leeren Saite |
+| `bleedWindowMs` | 100…2500 ms, 900 | Geigen-Preset | „Abklingfenster“: so lange nach dem Verlassen gilt die leere Saite als bekannte Störfrequenz und läuft die Summenfrequenz-Suche |
 | `bleedRetrigger` | 0/1/2 (Niedrig/Mittel/Hoch), 1 | Geigen-Preset | „Re-Trigger“: wie leise ein neuer Strich auf der leeren Saite sein darf |
 | `StringCal { openHz, decayMs }`, `stringCal[7]` | 0 = nicht gemessen | Geigen-Preset (eigener Schlüssel) | gemessene Frequenz und Ausklingzeit (−40 dB) jeder leeren Saite; das Einmessen füllt sie (8.3) |
 | `tone::Print`, `stringTone[7][2]` | nicht gemessen | Geigen-Preset (eigener Schlüssel) | Klang-Fingerabdruck jeder Saite in der 1. und 3. Lage (8.3) |
 | `harmonySource` | neu Wert 2 = `AutoScale` | Sound-Preset | dritte „Harmonie-Quelle“; 2.3 liest den Wert 2 als 1 (Externe Chords) |
 | `autoScaleConfidence` | 0,3…0,95, 0,6 | Sound-Preset | „Confidence-Schwelle“ für einen Tonartwechsel |
 | `autoScaleNotes` | 8…16, 12 | Sound-Preset | „Analysefenster“ in Noten |
-| `autoScaleLock` | an/aus | nicht gespeichert | „Lock Scale“ (wie die Freezes) |
+| `autoScaleLock` | an/aus | nicht gespeichert | „Lock Scale“; bleibt wie die Freezes beim Laden eines Sound-Presets erhalten |
 | `intonationShow` | an | App-weit (`AppSettings`) | Intonationsanzeige ein-/ausgeblendet |
 | `intonationReference` | 0 = Temperiert, 1 = Rein (Tonart) | App-weit (`AppSettings`) | „Bezug“ der Anzeige |
 | `piezoTame`, `lowPresenceDb` | 0…1, 0,65 bzw. 0…+6 dB, +2 | Sound-Preset | „Piezo Harshness Tame“ und „Low-String Presence“ des Piezo-EQ (8.3) |
@@ -66,7 +67,8 @@ f_target = f_sum − f_open.
 Protokollwerte. Neu ist nur `core/Fft.h`, eine kleine FFT (Radix 2, komplex, in place; Tabellen in
 `prepare()`, `transform()` allokiert nie; nur Header). Die neue Schnittstelle: `setOptions(Settings)`,
 `configure(main, lowestNote, a4, highestNote)` (neu: der höchste Ton begrenzt die Suche),
-`decayActive()`, `detectedOpenHz()`, `detectedSumHz()`, `calculatedTargetHz()`, `targetConfirmed()`.
+`decayActive()`, `detectedOpenHz()`, `detectedSumHz()`, `calculatedTargetHz()`, `targetConfirmed()`
+und für Tests und Werkzeuge `decayHops()` (die Zahl der Hops mit `decayActive()`).
 
 ### Scharf schalten mit eingemessenen Saiten
 
@@ -98,18 +100,46 @@ A-Saite nach 23 ms); 0 % maskiert nichts und ergibt so viele Noten wie der ausge
 
 ### Abklingfenster
 
-- Das Fenster zählt ab dem Hop, in dem der **Tracker die leere Saite verlässt**
-  (`afterOpenHops`). Ist es abgelaufen, wird der Wächter entschärft, auch wenn die Saite noch
-  klingt. Wie in 2.3 endet er auch früher, wenn die Saite verklungen ist (unter 0,3 % der Energie
-  für 30 Hops).
+Das Fenster begrenzt nur den Teil von 2.4, nicht die Dämpfung als Ganzes:
+
+- **Zählung:** ab dem Hop, in dem der **Tracker die leere Saite verlässt** (`afterOpenHops`;
+  solange er auf ihr ist, steht der Zähler auf 0). Ist das Fenster der Saite überschritten, setzt
+  `update()` das Merkmal `windowOver`.
+- **Was im Fenster gilt:** Die Saite ist eine bekannte Störfrequenz, und die Summenfrequenz wird
+  gesucht (nächster Abschnitt). Nach dem Fenster fallen beide weg: `decide()` überspringt die
+  Suche, sobald `windowOver` gesetzt ist.
+- **Was weiterläuft:** die Dämpfung von 2.3, also Kammfilter und Ersatz der Schätzung. Der Wächter
+  bleibt scharf, bis die Saite verklungen ist; wie in 2.3 wird er erst entschärft, wenn sie
+  30 Hops lang unter 0,3 % der Energie liegt und der Tracker auf einer anderen Note ist
+  (`deadHops`). Das Fenster selbst entschärft ihn nie.
 - **Pro Saite skaliert:** Mit gemessenen Ausklingzeiten wird das Fenster einer Saite mit
   `decayMs` ÷ Mittel der gemessenen Saiten multipliziert, begrenzt auf 0,5×…2× (tiefe Saiten
   klingen länger). Ohne Messung gilt der eingestellte Wert für alle Saiten.
-- **`decayActive()`** („OpenStringDecayActive“): Der Tracker hat die leere Saite verlassen, sie
-  macht noch mindestens 1 % der Energie aus, und ihre Energie liegt höchstens 20 dB unter der
-  Out-Schwelle (`kNoiseUnderOutDb`). Dann gilt f_open als bekannte Störfrequenz.
-- Test „decay window, scaled per string“: 82 maskierte Hops bei 100 ms, 1182 bei 2500 ms und 152
-  bei 100 ms auf einer eingemessenen, lang klingenden Saite.
+- **`decayActive()`** („OpenStringDecayActive“) = `decay || (mask && ! windowOver)`. `decay` heißt:
+  innerhalb des Fensters, der Tracker hat die leere Saite verlassen, sie macht noch mindestens 1 %
+  der Energie aus, und ihre Energie liegt höchstens 20 dB unter der Out-Schwelle
+  (`kNoiseUnderOutDb`). Dazu zählt jeder Hop, in dem der Wächter innerhalb des Fensters maskiert,
+  auch bevor der Tracker die Saite verlässt. Solange `decayActive()` gilt, ist f_open die bekannte
+  Störfrequenz, die das Protokoll mitschreibt.
+
+::: warum
+In einer früheren Fassung von 2.4 endete mit dem Fenster auch die Dämpfung von 2.3. Bei den Werkseinstellungen (900 ms)
+fiel dann ein lange gehaltener Ton über einer langsam ausklingenden leeren Saite nach dem Fenster
+eine Oktave tiefer: In der Testszene (A-Saite, danach F♯5 2,5 s gehalten, die Saite klingt bei
+−20 dB mit 3 dB/s ab) wurde aus F♯5 ein F♯4. 2.3.1 tat das nicht, weil seine Dämpfung bis zum
+Verklingen der Saite läuft. Deshalb begrenzt das Fenster nur noch den neuen Teil.
+:::
+
+- **Test „decay window, scaled per string“:** Er zählt die Hops mit aktivem 2.4-Teil
+  (`decayHops()`): 82 bei 100 ms, 1182 bei 2500 ms und 152 bei 100 ms auf einer eingemessenen, lang
+  klingenden Saite. Maskiert sind in allen drei Fällen 1182 Hops, Fehltöne gibt es mit keinem
+  Fenster.
+- **Test „a note held long after a slowly ringing open string“:** die Szene aus dem Kasten,
+  3 Rausch-Startwerte × Saite bei −23 und −20 dB × Abklingen mit 3 und 6 dB/s × Fenster 100,
+  900 und 2500 ms, mit den gemessenen Ausklingzeiten des Geigers (G 1,5 s, D 3,6 s, A 2,0 s,
+  E 1,9 s). Verlangt ist: nie mehr Fehltöne als 2.3 in derselben Szene, und mit den
+  Werkseinstellungen bei −20 dB und 3 dB/s kein Oktavsprung. Gemessen: in allen 36 Fällen
+  0 Fehltöne (2.3: 0), Latenz 23,4 ms bei −23 dB und 24,8 ms bei −20 dB.
 
 ### Re-Trigger
 
@@ -127,9 +157,10 @@ In den Testszenen erscheint die neu angestrichene leere Saite nach 30,1 ms (Nied
 
 ### Summenfrequenz
 
-1. **Wann:** nur während der Maske, wenn die Schätzung des zweiten Detectors auf dem
-   Kammfilter-Signal nicht klar ist (Klarheit < 0,8 oder auf der leeren Saite), und dann nur
-   jeden 4. Hop (`kSumEvery`).
+1. **Wann:** nur während der Maske und innerhalb des Abklingfensters, wenn die Schätzung des
+   zweiten Detectors auf dem Kammfilter-Signal nicht klar ist (Klarheit < 0,8 oder auf der leeren
+   Saite), und dann nur jeden 4. Hop (`kSumEvery`). Ob sie in einem Hop lief, merkt sich der
+   Wächter (`searched`).
 2. **Spektrum:** die letzten 2048 Samples des Kammfilter-Ausgangs (`kSumSize`; leere Saite samt
    Obertönen schon entfernt), Hann-Fenster, FFT aus `core/Fft.h`.
 3. **Spitzen:** die sechs stärksten Spitzen (`kSumPeaks`) oberhalb von f_open + tiefster Ton; jede
@@ -155,11 +186,20 @@ keinmal.
 
 `Engine::Meter` bekommt `bleedDecay`, `bleedOpenHz`, `bleedSumHz`, `bleedTargetHz` und
 `bleedTargetOk`. Die Hop-Zeile von `DiagRing` bleibt bei 72 Byte: Sie speichert zwei 16-Bit-Werte in
-1/100 Halbton (A4 = 440 Hz): `bleedOpen` (f_open, nur solange `decayActive()`) und `bleedSum`
-(f_sum; negativ, wenn f_target die Gegenprobe nicht bestand). Die Datei `tracking.csv` hat fünf neue
-Spalten (Kapitel 5.13): `open_string_decay_active`, `detected_fopen_hz`, `detected_fsum_hz`,
-`calculated_ftarget_hz` (die Differenz der beiden gespeicherten Werte, leer, wenn einer fehlt) und
-`ftarget_confirmed`.
+1/100 Halbton (A4 = 440 Hz): `bleedOpen` und `bleedSum`.
+
+- **`bleedOpen`** ist f_open, solange `decayActive()` gilt, also auch in jedem Hop, in dem der
+  Wächter innerhalb des Fensters maskiert, bevor der Tracker die leere Saite verlässt.
+- **`bleedSum`** ist f_sum, aber nur in den Hops, in denen die Suche lief (`searched`, höchstens
+  jeder 4. maskierte Hop im Fenster) und eine Spitze fand; sonst 0. Negativ heißt: f_target bestand
+  die Gegenprobe nicht. `detectedSumHz()` und `calculatedTargetHz()` geben außerhalb dieser Hops 0
+  zurück, die Engine übernimmt sie nur aus Hops, in denen `decide()` lief.
+
+Weil jede Suche im Fenster läuft und dort `decayActive()` gilt, steht zu jedem f_sum ein f_open in
+der Zeile (der Test „sum frequency“ prüft das). Die Datei `tracking.csv` hat fünf neue Spalten
+(Kapitel 5.13): `open_string_decay_active`, `detected_fopen_hz`, `detected_fsum_hz`,
+`calculated_ftarget_hz` (f_sum − f_open aus den beiden gespeicherten Werten, leer, wenn einer
+fehlt) und `ftarget_confirmed`.
 
 ### Einordnung, Kosten und Bedienung
 
@@ -175,6 +215,11 @@ Spalten (Kapitel 5.13): `open_string_decay_active`, `detected_fopen_hz`, `detect
   „Leersaiten-Dämpfung“ drei Unterzeilen: „Stärke“ (0–100 %, 75 %), „Abklingfenster“
   (100–2500 ms, 900 ms) und „Re-Trigger“ mit Niedrig/Mittel/Hoch. Sie sind gedimmt und gesperrt,
   solange die Leersaiten-Dämpfung aus ist; das Fenster wird dafür 576 statt 486 Pixel hoch.
+  Die Tooltips sagen, was die Regler tun. „Stärke“: 0 % = keine Unterdrückung, 75 % = etwa wie
+  in 2.3. „Abklingfenster“: So lange nach dem Verlassen gilt die leere Saite als bekannte
+  Störfrequenz, und der neue Ton wird zusätzlich über die Summenfrequenz gesucht; die Dämpfung wie
+  in 2.3 bleibt, bis die Saite verklungen ist; mit eingemessenen Saiten wird das Fenster je Saite
+  skaliert. „Re-Trigger“: Mittel = wie in 2.3.
 - **MIDI:** `bleedStrength`, `bleedWindowMs` (Regler) und `bleedRetrigger` (Auswahl), Kapitel 6.
 
 ### Messungen und Grenzen
@@ -195,6 +240,9 @@ Spalten (Kapitel 5.13): `open_string_decay_active`, `detected_fopen_hz`, `detect
   Nennstimmung mit ±0,35 Halbtönen wie in 2.3 und ein unskaliertes Abklingfenster. Eine Saite ohne
   brauchbare Messung bleibt auch nach dem Einmessen bei diesem Verfahren.
 - **Das Abklingfenster zählt ab dem Verlassen der leeren Saite**, nicht ab dem Ende des Strichs.
+  Es begrenzt nur den Teil von 2.4 (bekannte Störfrequenz, Summenfrequenz); wie lange eine
+  klingende leere Saite gedämpft wird, entscheidet wie in 2.3 ihr Verklingen. Ein kurzes Fenster
+  macht die Dämpfung also nicht kürzer.
 - **Die Summenfrequenz ersetzt auf echten Daten praktisch nie** (siehe oben). Sie ist eine
   Gegenprobe und ein Protokollwert, kein eigener Erkennungsweg.
 
@@ -205,6 +253,9 @@ Kammfilter-Signal (die Messung oben). (2) Sie wollte die Unterdrückung nur für
 der Code behält für die übrigen das Verfahren von 2.3. (3) Der Auslöser bleibt der Anschlag aus
 2.3 (der Rest steigt um 6 dB in 40 ms, Kapitel 5.7); ein eigener Zustandsautomat ist nicht
 dazugekommen. Die Frage, welcher Weg bei Widerspruch gewinnt, ist damit entschieden: der Kammfilter.
+(4) Sie nennt das Abklingfenster die „maximale Wirkdauer“; der Code begrenzt damit nur den Teil von
+2.4, die Dämpfung von 2.3 läuft bis zum Verklingen der Saite (Begründung im Abschnitt
+„Abklingfenster“).
 :::
 
 ## Einmessen der 1. und 3. Lage und Piezo-EQ {#v24-einmessen}
@@ -441,11 +492,12 @@ damit alle eingemessenen Schwellen verschoben.
   0,5; die Präsenz ist für G, C, F und B♭ gedacht. Die Latenz der Stimmen bleibt bei 5 Samples.
 - **Kosten:** 0,111 s ohne und 0,115 s mit EQ und Schätzer für 14 s Audio, also +0,03 % der
   Echtzeit.
-- **Ab Werk aktiv:** Anders als die übrigen neuen Funktionen hat der Piezo-EQ Werkswerte ungleich
-  null (65 %, +2 dB), und Presets ohne die neuen Schlüssel laden sie. Wer den Audio-Harmonizer
-  benutzt, hört nach dem Update also einen anderen Klang; den von 2.3 ergeben 0 % und 0 dB
-  (bitgleich). Das weicht von der Regel ab, dass neue Funktionen mit dem alten Verhalten starten
-  (Kapitel 7).
+- **Ab Werk aktiv, mit Absicht:** Die Spezifikation legt die Werkswerte selbst fest: „Piezo
+  Harshness Tame“ 65 % und „Low-String Presence“ +2 dB. Der Code übernimmt sie, und Presets ohne die
+  neuen Schlüssel laden sie ebenfalls. Das ist eine bewusste, von der Spezifikation verlangte
+  Ausnahme von der Regel, dass neue Funktionen mit dem alten Verhalten starten (Kapitel 7). Wer den
+  Audio-Harmonizer benutzt, hört nach dem Update also einen anderen Klang; den von 2.3 ergeben
+  0 % und 0 dB (bitgleich). Die Noten ändert der EQ nie.
 - **Grenzen:** Schätzer und EQ laufen nur mit dem Audio-Harmonizer; die MIDI-Ausgabe berühren sie
   nie. Ohne Fingerabdruck der 3. Lage bleibt die Lage eine Schätzung aus Tonbereich und Kontext.
   Ob die Absenkung auf der eigenen Geige richtig klingt, kann nur der Geiger beurteilen.
@@ -487,9 +539,15 @@ Audio) folgen ihr. Code: `core/AutoScale.h/.cpp` (`vm::AutoScale`), in der Engin
   nur am Anfang einer Note und am Ende einer Phrase (Pause ≥ 0,2 s, `kPhraseRestSec`), nie mitten in
   einem klingenden Ton. Ein einzelnes Fis in C-Dur oder chromatische Durchgänge wechseln deshalb nie.
 - **Start und Lock:** Bis genug Noten gehört sind, gilt die eingestellte Tonart (`keyRoot`,
-  `scaleMode`); eine neue Wahl dort startet den Finder von ihr neu. `prepare()` (neue Abtastrate,
-  neuer Puffer) behält die gefundene Tonart. Mit „Lock Scale“ bleibt die geltende Tonart, es wird
-  nichts entschieden.
+  `scaleMode`); eine neue Wahl dort startet den Finder von ihr neu, mit leerem Fenster. Ebenso
+  startet er neu, wenn Auto-Scale wieder als Harmonie-Quelle gewählt wird, nachdem eine andere
+  gewählt war. Maßgebend ist dabei die Wahl des Nutzers (`autoChosen`, `autoWasChosen` in der
+  Engine), nicht die vom Double-String-Modus eingeschränkte. Mit „Lock Scale“ bleibt die geltende
+  Tonart, es wird nichts entschieden.
+- **Was die Tonart behält:** `prepare()` (neue Abtastrate, neuer Puffer), `reset()`, der
+  Hauptschalter aus (`silenceOutput`) und das Beenden (`shutdown`) lassen Fenster und gefundene
+  Tonart stehen. Sie rufen `autoKey.forgetNote()`: Die Note, die der Finder gerade hörte, ist
+  vergessen, denn ihr Ende sieht er nicht mehr.
 - **Echtzeit:** feste Größen, keine Allokation; gerechnet wird nur an Notenanfängen und
   Phrasenenden. Der Kostentest misst 2200 Noten in 10,9 ms, also etwa 5 µs pro Note.
 
@@ -510,12 +568,23 @@ Ausgabestufe (`silenceOutput` und das Beenden). Daraus folgt:
   externen Chords die Akkord-Skala). Weil der Finder vor dem Filter hört, bleiben Modulationen
   trotzdem hörbar.
 - Der `ChordTracker` und alles andere behalten die Einstellungen des Nutzers; externe Chords wirken
-  bei Auto-Scale nicht. Im Double-String-Modus ist Auto-Scale aus wie die externen Chords
-  (`DoubleString::restrict`).
+  bei Auto-Scale nicht.
+- **Double-String-Modus pausiert Auto-Scale nur.** `DoubleString::restrict` stellt die
+  Harmonie-Quelle auf „Feste Tonart“ wie bei externen Chords; der Finder hört dann nichts und
+  vergisst nur die laufende Note (`forgetNote`). Die gefundene Tonart und „Lock Scale“ bleiben, und
+  nach dem Modus macht Auto-Scale mit ihnen weiter, ohne Neustart.
 - **Neue Regel R5e:** Fällt ein Wechsel auf den Anfang einer Note, ruft die Engine vor
   `stage.process` `stage.keyFollowsNote()`. Dann tauscht R5a die ausklingende Harmonie nicht mehr
   aus; sie endet mit ihrer Note, und die Harmonie der neuen Note entsteht in der neuen Tonart. Ohne
   diese Regel entstünden Harmonienoten der Länge null.
+- **R5e, wenn die alte Note weiterläuft:** Hat R5e die Harmonie der alten Tonart behalten, merkt
+  sich `applySettings` das (`harmKeyStale`). Am Ende desselben `process()`-Aufrufs prüft die
+  Ausgabestufe: Klingt noch eine Note mit Harmonie und passen deren Stimmen nicht zur neuen Tonart,
+  endet die Harmonie und entsteht in der neuen Tonart neu (`endTriad`, `startTriad`). Das betrifft
+  eine Note, die trotz neuem Anschlag weiterläuft, etwa wenn der Tonart-Filter den neuen Ton
+  verschluckt und „Ton halten“ den alten stehen lässt, oder wenn die Glissando-Sperre ihn hält.
+  Eine im selben Hop begonnene Note hat ihre Harmonie schon in der neuen Tonart; dann ändert sich
+  nichts.
 
 ::: hinweis
 **Nicht über den Akkord-Kontext:** Vor der Integration lag der Weg der externen Chords nahe
@@ -543,8 +612,14 @@ und für Auto-Scale war nur die eine Regel R5e nötig.
   `harmonySource` bleibt der Fußschalter „Externe Chords“ (seit 2.1): an = externe Chords, aus =
   feste Tonart nur, wenn vorher externe Chords aktiv waren. Ein Controller auf 127 darf mit einer
   alten Zuweisung nicht plötzlich Auto-Scale wählen.
+- **Akkordnamen in der gefundenen Tonart:** Bei Auto-Scale setzt `fillAutoMeter` den Messwert
+  `keyTonic` auf die Tonmenge der gefundenen Tonart (`chord::homeCollection`), nach
+  `fillChordMeter`. Die Live-Akkordnamen der klingenden Töne (Anzeige neben der Note und
+  Performance-Ansicht) werden damit in der gefundenen Tonart erkannt und geschrieben (mit Kreuz-
+  oder b-Vorzeichen), nicht in der Starttonart.
 - **Speichern:** `autoScaleConfidence` und `autoScaleNotes` im Sound-Preset; „Lock Scale“ nicht.
-  Eine Datei mit `harmonySource=2` lädt 2.3 als „Externe Chords“.
+  Wie die Freezes bleibt „Lock Scale“ beim Laden eines Sound-Presets so, wie es ist
+  (`PresetStore::load`). Eine Datei mit `harmonySource=2` lädt 2.3 als „Externe Chords“.
 
 ### Messungen und Grenzen
 
@@ -553,7 +628,11 @@ und für Auto-Scale war nur die eine Regel R5e nötig.
   0,89), aber nicht bei einem einzelnen Fis; chromatische Durchgänge wechseln nicht. Durch die ganze
   Engine: kein Fis in der Harmonie vor der Modulation, danach das letzte D mit Fis harmonisiert,
   keine Harmonienoten der Länge null, der Tonart-Filter lässt nach dem Wechsel Fis durch, die
-  Audio-Stimme liegt +4 Halbtöne.
+  Audio-Stimme liegt +4 Halbtöne. Weiter: Ein B4 (H), das Tonart-Filter und „Ton halten“ stehen
+  lassen, während C♯5 außerhalb von G-Dur verschluckt wird, bekommt nach dem Wechsel C-Dur → G-Dur
+  die Harmonie B–D–F♯, mit R5e wie mit R5a. Die Akkordnamen stehen in der gefundenen Tonart; ein
+  eingerastetes G-Dur übersteht den Double-String-Modus; erneut gewählt startet Auto-Scale von der
+  festen Tonart.
 - **Unverändert ohne Auto-Scale:** Alle neuen Wege hängen an der Harmonie-Quelle; R5e wirkt nur,
   wenn die Engine ihr Merkmal setzt. Die MIDI-Ausgabe der Einmess-Aufnahmen und des
   2.3-Diagnose-Mitschnitts ist byte-gleich mit der 2.4-Basis.
@@ -580,14 +659,23 @@ der In-Schwelle liegt oder der Tracker eine Note hält.
 - **Vibrato getrennt:** Zwei gleitende Mittelwerte hintereinander, über 1/6 s und 1/4,8 s, haben
   Nullstellen bei 6 und 4,8 Hz. Von einem Vibrato ±40 Cent zwischen 4,5 und 7 Hz bleiben im Mittel
   höchstens 1,2 Cent (gemessen: 6 Hz 0,0, 4,5 Hz 0,8, 7 Hz 1,2 Cent). Das zweite Mittel beginnt erst,
-  wenn das erste eine volle Periode hat; die ersten ~167 ms eines Tons gilt die Messung als nicht
-  eingeschwungen (`settled`). Getrennt davon: der Ausschlag jetzt (`excursion`) und die
-  Vibrato-Breite (halbe Spitze-Spitze aus einem Effektivwert mit 250 ms Glättung, `vibrato`).
+  wenn das erste eine volle Periode hat. **Eingeschwungen** (`settled`) ist die Messung erst, wenn
+  auch das zweite voll ist, also etwa 0,37 s nach Beginn eines Tons (1/6 s + 1/4,8 s): Mit dem
+  ersten allein verschiebt ein langsames Vibrato (4,5 bis 6 Hz) das Mittel noch um bis zu ein
+  Drittel seiner Breite. Getrennt davon: der Ausschlag jetzt (`excursion`) und die Vibrato-Breite
+  (halbe Spitze-Spitze aus einem Effektivwert mit 250 ms Glättung, `vibrato`).
+- **Ausreißer** (`kStraySemis` = 1,5 Halbtöne): Ein Hop, der so weit vom Zielton liegt und keinen
+  neuen Ton beginnt (etwa ein Oktav- oder Periodenfehler des Detectors für einige Millisekunden),
+  geht weder ins Mittel noch in die Vibrato-Breite. Er zählt nur für die Frage, ob ein neuer Ton
+  beginnt (nächster Punkt). Die Spitzen eines Vibratos bleiben weit darunter.
 - **Zielton mit Hysterese:** sofort neu nach einer Pause über 120 ms, bei einem Anschlag des
   Trackers (`onset`), bei einem Sprung über 0,85 Halbtöne, der 20 ms hält, oder einem Schritt über
   0,7 Halbtöne, der 50 ms hält. Ein langsames Gleiten verschiebt ihn, sobald das Mittel 0,62
   Halbtöne entfernt ist. Ein Vibrato von ±40 Cent nahe der Halbtongrenze ändert nichts; Lücken bis
   120 ms behalten alles.
+- **Ohne Audiogerät keine alte Messung:** Stoppt das Gerät, setzt `AudioHost::audioDeviceStopped`
+  den Messwert auf 0 (`mTune`), und das Hauptfenster gibt ihn nur weiter, solange die Engine
+  eingeschaltet ist und das Gerät läuft. Die Anzeige bleibt also nicht auf dem letzten Ton stehen.
 - **Zustand:** „sauber“ innerhalb ±5 Cent (`kInTuneCents`), bleibt es bis 6 Cent (1 Cent
   Hysterese gegen Flackern), sonst „zu hoch“ oder „zu tief“.
 - **Bezug:** Die Engine misst immer temperiert und gibt zusätzlich den Abstand der reinen Stufe mit
@@ -618,8 +706,9 @@ kostet dieselbe Rechnung ein paar Dutzend Operationen pro Hop.
   ±50 Cent eine Pfeilspitze am Rand. Das helle Band um die Nadel ist die Vibrato-Breite.
 - **Wertzeile:** ▲ „zu hoch“ / ▼ „zu tief“ / ● „sauber“ (gezeichnet, keine Schriftzeichen) und die
   Cent-Zahl groß in der Zustandsfarbe. **Infozeile:** der Bezug („Temperiert“, „Rein über C“,
-  „Temperiert (außer Tonart)“, „Rein: keine Tonart“), „Vibrato ±NN ct“, wo Platz ist, und die
-  Zielfrequenz.
+  „Temperiert (außer Tonart)“, „Rein: keine Tonart“; mit Bezug „Rein“ und noch ohne Messung
+  „Rein (Tonart)“, denn die Tonart steht erst mit dem ersten Ton fest), „Vibrato ±NN ct“, wo Platz
+  ist, und die Zielfrequenz.
 - **Hauptfenster:** eine deckende Fläche über dem Stimmband der Live-Anzeige
   (`LiveDisplay::tuningArea()`, unter der großen Note, über „MIDI-Note …“, 202 × 60 logische Pixel,
   im Vollbild mitskaliert). Solange sie zu sehen ist, ist die große Note der **Zielton**.
@@ -640,8 +729,11 @@ kostet dieselbe Rechnung ein paar Dutzend Operationen pro Hop.
 
 - **Tests** (7 Gruppen): stehende Töne (+3 Cent sauber, ±12 Cent zu hoch/tief); Vibrato 4,5–7 Hz
   ±40 Cent ohne Flackern und mit der Breite auf 15 % genau; ein Namenwechsel nach 18,7 ms bei
-  Sprüngen und nach 49,3 ms bei einem 25 Cent zu tiefen Halbtonschritt, mit genau einem Neustart;
-  ein Oktavfehler von 12 ms ändert nichts. Rein: E4 in C-Dur liegt 13,7 Cent unter temperiert, ein
+  Sprüngen und nach 49,3 ms bei einem 25 Cent zu tiefen Halbtonschritt, mit genau einem Neustart.
+  Kurze Fehler des Detectors (eine Oktave hinauf, eine Oktave oder 19 Halbtöne hinunter; je 1 Hop,
+  4, 12 und 15 ms) ändern weder den Zielton noch die Nadel (unter 1 Cent) noch die Vibrato-Breite
+  (unter 5 Cent). Bei einem Vibrato um einen sauberen Ton zeigt kein eingeschwungener Hop etwas
+  anderes als „sauber“, auch nicht gleich nach dem Einschwingen. Rein: E4 in C-Dur liegt 13,7 Cent unter temperiert, ein
   reines E4 zeigt „Rein“ 0 Cent. Kammerton 442: ein Ton mit 442 Hz zeigt 0 Cent, mit 440 als
   Kammerton +7,85 Cent. Durch die ganze Engine: Ein Vibrato-E4 mit +2 Cent ist in jedem Block sauber,
   der Schritt E4 → Fis4 wird nach 21,3 ms gelesen.
@@ -650,6 +742,7 @@ kostet dieselbe Rechnung ein paar Dutzend Operationen pro Hop.
 - **„Verzögerungsfrei“** heißt im Code: Der **Name** folgt nach 20 ms (Sprung) bzw. 50 ms (Schritt)
   oder sofort bei einem Anschlag. Die **Nadel** zeigt ein Mittel über etwa eine Vibrato-Periode
   (Gruppenlaufzeit ≈ 190 ms), wie es die Spezifikation mit dem „gleitenden Mittelwert“ verlangt.
+  Farbe und Urteil gelten erst ab dem Einschwingen nach etwa 0,37 s; bis dahin ist die Nadel grau.
 - **Grenzfall:** Ein Vibrato breiter als ±45 Cent, dessen Mitte mehr als etwa 40 Cent neben der
   Note liegt, kann den Zielton gelegentlich kippen; der Ton ist dann ohnehin fast einen Viertelton
   daneben.
@@ -671,5 +764,4 @@ kostet dieselbe Rechnung ein paar Dutzend Operationen pro Hop.
 - **In der App zu prüfen:** das Fenster „Audio-Harmonizer“ ist jetzt 772 Pixel hoch und muss auf
   den kleinsten unterstützten Bildschirm passen; der Assistent einmal von Schritt 7 über Schritt 8
   bis zum Ende (Profimodus bis Schritt 9).
-- **CHANGELOG-Abschnitt 2.4.0** für alle vier Teile.
 - Danach: `tools/build-docs.sh` neu ausführen.
