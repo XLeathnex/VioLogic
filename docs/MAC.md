@@ -6,7 +6,7 @@ für den Bühnenbetrieb. Der [VioLogic-Lauf auf macOS](https://github.com/XLeath
 bestand am 14.12.2026 mit Commit `73c0208` den Universal-Build, die VMP-Tests,
 je 236 Gruppen auf Apple Silicon und über Rosetta, den bisherigen virtuellen MIDI-Test,
 die Bundle-, Updater- und Installationstests und die Paketierung. Der Runner besaß keinen
-Aufbau mit der Band. Virtualogic wurde in der Cloud nur unter Linux gebaut und geprüft.
+Aufbau mit der Band. Der [Virtualogic-Workflow](https://github.com/XLeathnex/VirtualLogic/actions) enthält einen separaten arm64-Build mit nativem Selbsttest.
 Messwerte und Prüfumfang stehen in der [Matrix](IMPLEMENTATION_STATUS.md).
 
 ## Durchführung

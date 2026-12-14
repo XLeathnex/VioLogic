@@ -1,5 +1,5 @@
 # VMP 1.0 · Arbeitsfassung
-Kanonische Fassung in XLeathnex/Virtualogic unter docs/protocol, identischer Snapshot in XLeathnex/VioLogic.
+Kanonische Fassung in XLeathnex/VirtualLogic unter docs/protocol, identischer Snapshot in XLeathnex/VioLogic.
 Freie Implementierung ohne Gebühren. Vertrag, Vektoren, Simulator und Vmp.h unter 0BSD.
 Anwendungsprofil für MIDI 1.0. Keine Audioübertragung, kein Echo.
 

@@ -1,4 +1,4 @@
-# VioLogic 2.5 und Virtualogic 0.9 · Anforderungsmatrix
+# VioLogic 2.5 und Virtualogic 0.9.1 · Anforderungsmatrix
 
 Prüfstand vom 14.12.2026 für Entwicklungsauftrag 1.0, VMP 1.0. **Keine Bühnenfreigabe.**
 V bezeichnet den Checkout von VioLogic, B den separaten Checkout von Virtualogic.
@@ -37,7 +37,7 @@ die Latenzabnahme. Die interne Zeitbasis arbeitet mit Samplepositionen.
 
 |ID|Pflicht und Umsetzung|Prüfung und Grenze|Stand|
 |---|---|---|---|
-|P0-01|V Historie, B eigene Git-Historie, getrennte CMake- und CI-Dateien|Lokale Builds, V Feature-Branch auf GitHub. B benötigt privates Repository und Schreibzugriff|Teilweise|
+|P0-01|V Historie, B eigene Git-Historie, getrennte CMake- und CI-Dateien|Getrennte Branches in [VioLogic](https://github.com/XLeathnex/VioLogic/tree/feature/vmp-routing) und [VirtualLogic](https://github.com/XLeathnex/VirtualLogic/tree/feature/live-band)|Geprüft|
 |P0-02|V app/SettingsStore, Bundle ViolinMIDI, Updateweg|Bestehende Migrationstests und Selbsttest. Installation und Rückfall im Mac-Workflow bestanden|Geprüft|
 |P0-03|V tools/compare-core.py, tests/test_main.cpp|236 Gruppen und zwei synthetische WAV-Raten. Originalaufnahmen fehlen|Teilweise|
 |P0-04|Beide docs/protocol, protocol.sha256, protocol.cmake|Gleiche Prüfsummen für Vertrag, Lizenz, Simulator, Vektoren, Decoder und Tests|Geprüft|
@@ -53,14 +53,14 @@ die Latenzabnahme. Die interne Zeitbasis arbeitet mit Samplepositionen.
 |M-03|B app/Ports.h, core/Control.h, fünf Eingänge, Kanalfilter, Expression und RPN|Noten, Velocity null, Bend und Akkorde. CoreMIDI, Hotplug und Dauerlast mit mehreren Eingängen offen|Teilweise|
 |M-04|B app/Playback.h, core/Control.h, interne Zeitbasis, FA/FB/FC/F8|Pulszählung, Continue und Abbruch nach 650 ms. Jitter und Gleichlauf mit einem Hardware-Master offen|Teilweise|
 |M-05|B core/Control.h, app/Main.cpp, Kontextpriorität, Timeout und Stop|Unklare Tonart, Sessionwechsel, Songvorrang, Freeze, Pausen und Antworten. Verbindungsabbruch am Gerät offen|Teilweise|
-|B-01|B CMakeLists.txt, app/Main.cpp, app/Playback.h, Standalone und Transport|Nativer Linux-Start im Selbsttest, synthetischer Audio-Callback, Panik. Mac-Bundle offen|Teilweise|
-|B-02|B core/Music.cpp, Song, Folge, Akkordsymbole, Bass, Umkehrung und Pausen|Akkordparser, Fünf-Teile-Demo, 496 Schritte ohne Loop, feste Folge und Seed|Geprüft|
+|B-01|B CMakeLists.txt, app/Main.cpp, app/Playback.h, Standalone und Transport|Nativer Linux-Start im Selbsttest, synthetischer Audio-Callback, Panik. Mac-Bundle und CI siehe unten|Teilweise|
+|B-02|B core/Music.cpp, Song, Folge, Akkordsymbole, Bass, Umkehrung und Pausen|Akkordparser, sieben Teile in Leuchtspur, 496 Schritte ohne Loop, feste Folge und Seed|Geprüft|
 |B-03|B app/Main.cpp, Raster, Teilverwaltung, Undo/Redo, Noten-Editor|Layout und Rücknahme automatisiert. Zusammenhängender Tastatur- und Editiertest auf macOS offen|Teilweise|
 |B-04|B app/Ports.h und core/Music.cpp, MIDI-Import, Loop und Fixierung|PPQ-Datei, zu kurze Datei, feste Anschläge und Längen. Import quantisiert auf Sechzehntel|Geprüft|
-|B-05|B core/Project.cpp, Format 2 und Demos in Format 1|Rundlauf, abgeschnittene Daten, fehlende Klang-ID, WAV-Render beider Demos. Formatgrenzen siehe Handbuch|Geprüft|
+|B-05|B core/Project.cpp, Format 3 mit Import der Formate 1 und 2|Rundlauf, abgeschnittene Daten, fehlende Klang-ID, WAV-Render beider Demos. Formatgrenzen siehe Handbuch|Geprüft|
 |B-06|B core/Music.cpp, Rollen, Stimmenführung, Artikulation über Notenlänge, Persönlichkeiten und Schluss|Regelbasierte Varianten, Übergänge, Walking-Bass und Antworten. Musikalische Güte und Verteilung in großer Besetzung offen|Teilweise|
 |B-07|B core/Music.h und Music.cpp, 20 Stile, Kombination, 16 Stimmungen, sieben Feels und kreative Makros|Unterschiedliche Ereignisfolgen bei Stil-, Stimmungs- und Parameterwechseln. Einzelner Hörvergleich aller Kombinationen offen|Teilweise|
-|B-08|B core/Sound.h und Sound.cpp, Backend und zehn Syntheseklänge|Alle Patches erzeugen endliche, hörpegelrelevante Signale bei beiden Raten. Keine Bewertung der Klangästhetik|Geprüft|
+|B-08|B core/Sound.h und Sound.cpp, Backend, sechs Instrumente mit 208 Aufnahmen und fünf Syntheseklänge|Alle Patches erzeugen endliche, hörpegelrelevante Signale bei beiden Raten. Keine Bewertung der Klangästhetik|Geprüft|
 |B-09|B app/Main.cpp und core/Sound.cpp, Musiker-ID, Pan, Mute, Solo, Master und Raum|Zwei gleiche Rollen, isolierter Kanal, Stille nach Ausklang, Stereo- und Clipmessung. Hörtest von Schaltvorgängen offen|Teilweise|
 |B-10|B core/Control.h, app/Main.cpp, MIDI-Learn, CC, Note, Program, Port, Kurve und Flanke|Makro, Übernahme, Schalter und gespeicherte Zuordnungen. Physische Pedale und individuelle Setups offen|Teilweise|
 |B-11|B core/Music.cpp, Szenen, Solo bis Orchester, Fill, Break, Aufbau, Hold, Antwort, Vor/Zurück|Szenen-Endwerte, Sperre und Pause, Belastungslauf mit Morphing, Ausgänge werden geglättet. Hörtest offen|Teilweise|
@@ -68,7 +68,7 @@ die Latenzabnahme. Die interne Zeitbasis arbeitet mit Samplepositionen.
 |B-13|B app/Main.cpp, Stereo, Geräte, Puffer, Rate und Kanalpaar|JUCE-Geräteauswahl. Keine Hardwareprüfung, kein MainStage oder Logic in der Cloud|Teilweise|
 |Q-01|B tests/soak.cpp, tools/render.cpp, Last und Reproduzierbarkeit|Sechs Offline-Läufe über jeweils 300 und weitere sechs über je 1800 Sekunden, Details unten|Geprüft|
 |Q-02|Beide docs/MAC.md|30 Minuten auf Apple Silicon, vollständige CPU-, RAM-, Latenz-, Dropout- und Hörabnahme|Offen|
-|Q-03|B docs/HANDBUCH.md, docs/SOUNDS.md, V docs/VioLogic-Dokumentation.pdf, beide CHANGELOG.md|Anleitungen und PDF erstellt. Gemeinsame Übergabe mit zweitem GitHub-PR offen|Teilweise|
+|Q-03|B docs/HANDBUCH.md, docs/SOUNDS.md, V docs/VioLogic-Dokumentation.pdf, beide CHANGELOG.md|Anleitungen und PDF erstellt. Beide Entwicklungszweige auf GitHub|Geprüft|
 
 ## Reproduktion unter Linux
 
@@ -112,13 +112,14 @@ sowie `tools/interop.sh ../VioLogic`. Für Sanitizer den B-Core zusätzlich mit
   deterministische Zufallsbytes. Der gegenseitige Test führt echte Publisher-Bytes und
   die unabhängige Simulation durch die Empfängerlogik. Der virtuelle Linux-Rechner
   besitzt keinen ALSA-Sequenzer. Ein Betrieb über zwei reale MIDI-Ports wurde nicht simuliert.
-- Leuchtspur bei 48 kHz ergab 3 597 176 Stereoframes, Spitzenwert 0,455159 und RMS 0,053606.
-  Nachtfahrt ergab 3 122 441 Frames, Spitzenwert 0,521661 und RMS 0,079724.
-  Die fünfminütigen Belastungsläufe mit 64, 128 und 256 Samples erreichten bei 44,1 kHz
-  jeweils 0,510467, bei 48 kHz jeweils 0,513775. In allen acht Ausgaben waren die Zähler
-  für Übersteuerungen und vorzeitig ersetzte Stimmen null. Die Läufe rechnen schneller als
-  Echtzeit und liefern keinen Nachweis für eine störungsfreie Live-Sitzung.
-- Die Klänge sind synthetisch. Gewichte und Muster ersetzen keine Abnahme durch Musiker.
+- Leuchtspur bei 48 kHz ergab 4 248 558 Stereoframes, Spitzenwert 0,645477 und RMS 0,102019.
+  Nachtfahrt ergab 3 402 667 Frames, Spitzenwert 0,608779 und RMS 0,119376. Beide
+  Renderings ohne Ereignisse im Übersteuerungszähler und ohne Stimmenersetzung.
+  ffmpeg mit ebur128 und True Peak meldete −17,7 LUFS und −3,8 dBTP für Leuchtspur,
+  −16,4 LUFS und −4,3 dBTP für Nachtfahrt.
+- Die neue Bank ist im Programm eingebettet. Tests lesen alle 208 Einträge und prüfen
+  Lage, Länge, Auswahl, Pegel und Abspielgeschwindigkeit. Die Wirkung der Arrangements
+  auf Musiker und die Eignung als Begleitung einer Geige sind noch offen.
   Die heuristische Skalenwahl nutzt bestätigten VMP-Kontext. Ohne diesen bleibt die
   gespeicherte Tonart als Rahmen. Es gibt keine automatische Bestimmung der Spieltechnik.
   Die Band gibt Stereo aus. Plugins, externe Einzelspuren und Rückkanal gehören nicht zu V1.
@@ -164,11 +165,10 @@ Harmonizer. Für einen fairen Vergleich der laufenden Apps mit und ohne VMP blei
   keinen Runner. Der [Entwurf für VioLogic](https://github.com/XLeathnex/VioLogic/pull/1)
   bleibt bis zur gemeinsamen Abnahme offen.
 
-### Abschließender Teststand
+### Frühere Prüfstände · VioLogic 2.5 und Virtualogic 0.9.0
 
-Der Programmstand von V ist `73c0208787585f8a4b982e2f5ddc6fbe5e3f4930`, der von B
-`1788b5ba9922314de7e04f9a70d14bae98e807d0`. Nach diesen Prüfständen wurde lediglich
-die Dokumentation ergänzt.
+Der geprüfte Programmstand von V war `73c0208787585f8a4b982e2f5ddc6fbe5e3f4930`, der von B
+`1788b5ba9922314de7e04f9a70d14bae98e807d0`. Für B gelten die jüngeren Messungen zu 0.9.1 oben.
 
 - V bestand den macOS-Workflow am 14.12.2026. Beide Prozessorpfade meldeten je
   236 Testgruppen ohne Fehler. Der Intel-Code lief über Rosetta. Snapshot, Decoder,
@@ -190,3 +190,11 @@ die Dokumentation ergänzt.
   In allen sechs Läufen null Übersteuerungen und null vorzeitig ersetzte Stimmen.
   Die aktuellere Projektformatierung berührt diesen DSP-Pfad nicht. Die geprüfte Dauer
   beschreibt erzeugtes Audiomaterial und ersetzt nicht den Test unter Echtzeitbedingungen.
+
+
+### GitHub und aktuelle Mac-Prüfung
+
+Die Mac-Prüfungen und Artefakte sind den jeweiligen Commits zugeordnet.
+[VioLogic PR 1](https://github.com/XLeathnex/VioLogic/pull/1) und
+[Virtualogic CI](https://github.com/XLeathnex/VirtualLogic/actions) dokumentieren
+den laufenden Stand. Ein grüner Build gibt die Bühne nicht frei.
