@@ -48,6 +48,11 @@ jobs:
       - name: Build
         run: cmake --build build --parallel "$(sysctl -n hw.ncpu)"
 
+      - name: VMP snapshot, decoder and tracker
+        run: |
+          shasum -a 256 -c protocol.sha256
+          ctest --test-dir build -R '^(publisher|protocol)$' --output-on-failure
+
       - name: Core tests (Apple Silicon)
         run: ./build/violinmidi_tests
 
