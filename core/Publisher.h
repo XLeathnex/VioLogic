@@ -46,6 +46,44 @@ inline bool melody(const MidiEvent &e, const Settings &s) {
     return false;
   return s.midiMain && (s.mpe || ch == s.midiChannel);
 }
+// One confirmed melody voice per MIDI/MPE channel. Keep the actual On and
+// pitch so an overrun can recover without guessing a key or velocity.
+struct MelodySnapshot {
+  MidiEvent note[16]{}, pitch[16]{};
+  void accept(const MidiEvent &e) noexcept {
+    const auto channel = e.bytes[0] & 15;
+    auto &held = note[channel];
+    switch (e.bytes[0] >> 4) {
+    case 14:
+      pitch[channel] = e;
+      break;
+    case 9:
+      if (e.bytes[2]) {
+        held = e;
+        break;
+      }
+      [[fallthrough]];
+    case 8:
+      if (held.bytes[1] == e.bytes[1])
+        held = {};
+      break;
+    case 11:
+      if (e.bytes[1] == 120 || e.bytes[1] == 123)
+        held = {};
+      if (e.bytes[1] == 121)
+        pitch[channel] = {};
+      break;
+    }
+  }
+  template <class Sink> void restore(Sink send) const {
+    for (int i = 0; i < 16; ++i)
+      if (note[i].bytes[0]) {
+        if (pitch[i].bytes[0])
+          send(pitch[i]);
+        send(note[i]);
+      }
+  }
+};
 struct Publisher {
   int seq = 0, session = 0;
   int64_t heartbeat = -1000, refresh = -1000, performance = -1000, quiet = -1;

@@ -19,23 +19,25 @@ class VmpPanel final : public juce::Component, private juce::Timer {
     context.setToggleState(config.vmpContext, dontSendNotification);
     context.setEnabled(vmp::configured().valid());
     check.setEnabled(port.status == 1);
-    String channel = engine.mpe
-                         ? "MPE 2–16   /   ±48"
-                         : ("Kanal " + String(engine.midiChannel) + "   /   ±" +
-                            String(engine.bendRangeSemis, 1));
+    String channel = engine.mpe ? juce::String::fromUTF8("MPE 2–16   /   ±48")
+                                : ("Kanal " + String(engine.midiChannel) +
+                                   juce::String::fromUTF8("   /   ±") +
+                                   String(engine.bendRangeSemis, 1));
     if (!engine.midiMain)
       channel = "Hauptstimme aus";
     else if (!engine.mpe && engine.triad &&
              engine.midiChannel == engine.triadChannel)
-      channel = "Gesperrt – getrennte Kanäle wählen";
-    route.setText("Melodie    ·    " + channel, dontSendNotification);
-    state.setText(String(port.status == 1  ? "Port offen"
-                         : port.status < 0 ? "Portfehler – neuer Versuch"
-                                           : "Port geschlossen") +
-                      "    /    " + String(port.packets.load()) +
-                      " gesendet    /    " + String(port.drops.load()) +
-                      " verworfen",
+      channel = juce::String::fromUTF8("Gesperrt – getrennte Kanäle wählen");
+    route.setText(juce::String::fromUTF8("Melodie    ·    ") + channel,
                   dontSendNotification);
+    state.setText(
+        String(port.status == 1 ? "Port offen"
+               : port.status < 0
+                   ? juce::String::fromUTF8("Portfehler – neuer Versuch")
+                   : "Port geschlossen") +
+            "    /    " + String(port.packets.load()) + " gesendet    /    " +
+            String(port.drops.load()) + " verworfen",
+        dontSendNotification);
   }
 
 public:
@@ -46,16 +48,21 @@ public:
       addAndMakeVisible(c);
     title.setText("VioLogic VMP    /    1.0", juce::dontSendNotification);
     title.setFont(juce::Font(juce::FontOptions(23.f).withStyle("Bold")));
-    info.setText(vmp::configured().valid()
-                     ? "Nur diesen Port als Melodiequelle verbinden. Kanäle im "
-                       "Hauptfenster einstellen."
-                     : "Standard-MIDI verfügbar. SysEx benötigt eine "
-                       "Hersteller-ID. Nur einen Melodieport verbinden.",
-                 juce::dontSendNotification);
-    hint.setText("Nur für diese Sitzung. Ausgang im Audio-Harmonizer wählen. "
-                 "Vor dem Einschalten Rückwege schließen und direktes "
-                 "Monitoring am Interface abschalten.",
-                 juce::dontSendNotification);
+    info.setText(
+        vmp::configured().valid()
+            ? juce::String::fromUTF8(
+                  "Nur diesen Port als Melodiequelle verbinden. Kanäle im "
+                  "Hauptfenster einstellen.")
+            : juce::String::fromUTF8(
+                  "Standard-MIDI verfügbar. SysEx benötigt eine "
+                  "Hersteller-ID. Nur einen Melodieport verbinden."),
+        juce::dontSendNotification);
+    hint.setText(
+        juce::String::fromUTF8(
+            "Nur für diese Sitzung. Ausgang im Audio-Harmonizer wählen. "
+            "Vor dem Einschalten Rückwege schließen und direktes "
+            "Monitoring am Interface abschalten."),
+        juce::dontSendNotification);
     on.onClick = [this, changed] {
       config.vmp = on.getToggleState();
       changed();

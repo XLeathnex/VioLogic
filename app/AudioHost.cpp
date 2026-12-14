@@ -298,6 +298,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
         }
     }
     send (events);
+    if (! events.empty()) vmpPort.capture (engine, settings, events, 0.0);
 
     const bool sound = settings.audioHarmony && firstOut != nullptr;
 

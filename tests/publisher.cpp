@@ -59,10 +59,61 @@ int main(int argc, char **) {
   CHECK(!vm::melody(e, s));
   e.bytes[0] = 0xef;
   CHECK(vm::melody(e, s));
+  vm::MelodySnapshot snap;
+  e.bytes[1] = 4;
+  e.bytes[2] = 68;
+  snap.accept(e);
+  e.bytes[0] = 0x9f;
+  e.bytes[1] = 57;
+  snap.accept(e);
+  int restored = 0;
+  snap.restore([&](vm::MidiEvent m) {
+    CHECK(m.bytes[0] == (restored ? 0x9f : 0xef));
+    CHECK(m.bytes[2] == 68);
+    ++restored;
+  });
+  CHECK(restored == 2);
+  e.bytes[2] = 0;
+  snap.accept(e);
+  snap.restore([](vm::MidiEvent) { CHECK(false); });
   vm::Engine engine;
   engine.prepare(48000);
   CHECK(vm::observe(engine, s).chord == -1);
   CHECK(vm::observe(engine, s).mask == 0xab5);
   s.harmonySource = vm::HarmonySource::AutoScale;
   CHECK(vm::observe(engine, s).source == 0);
+
+  // Exercise the real tracker and pass a second session to a consumer.
+  s = {};
+  s.keyRoot = 5;
+  p = {};
+  p.session = 134;
+  vm::MidiEventList events;
+  events.reserve(engine.maxEventsFor(480));
+  bool playing = false, ended = false, on = false, off = false;
+  float block[480];
+  for (int t = 0; t < 260; ++t) {
+    for (int i = 0; i < 480; ++i)
+      block[i] =
+          t < 100 ? .28f * std::sin((t * 480 + i) * 220 * 6.28318530718 / 48000)
+                  : 0.f;
+    events.clear();
+    engine.process(block, 480, s, events);
+    for (auto &m : events)
+      if (vm::melody(m, s) && m.bytes[1] == 57) {
+        on |= (m.bytes[0] & 240) == 144 && m.bytes[2] > 0;
+        off |= (m.bytes[0] & 240) == 128 ||
+               ((m.bytes[0] & 240) == 144 && !m.bytes[2]);
+      }
+    p.update(vm::observe(engine, s), t * 10, [&](vmp::Message m) {
+      playing |= m.type == vmp::Performance && m.data[0] == 1;
+      ended |= m.type == vmp::Phrase && m.data[0] == 2;
+      auto frame = vmp::encode(d.id, m);
+      CHECK(frame.size);
+      if (argc > 1)
+        std::cout.write(reinterpret_cast<const char *>(frame.bytes),
+                        frame.size);
+    });
+  }
+  CHECK(on && off && playing && ended);
 }

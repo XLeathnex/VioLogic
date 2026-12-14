@@ -15,12 +15,15 @@ class VmpPort {
   vm::SpscRing<Frame> frames{128};
   vm::SpscRing<Event> notes{2048};
   std::atomic<unsigned> epoch{1};
+  std::atomic<int> camera{0};
   std::atomic<bool> wanted{false}, quit{false}, test{false};
   std::thread worker;
-  bool wasActive = false;
+  vm::MelodySnapshot snapshot;
+  bool wasActive = false, recovering = false;
   double untilFrame = 0;
   int routing = -1;
   void lost() {
+    recovering = true;
     ++drops;
     ++epoch;
   }
@@ -30,7 +33,7 @@ class VmpPort {
     vm::Publisher publisher;
     unsigned current = 0;
     bool live = false;
-    int64_t nextAttempt = 0, last = 0;
+    int64_t nextAttempt = 0, last = 0, testOff = 0;
     auto wire = [&](vmp::Message m) {
       auto p = vmp::encode(vmp::configured(), m);
       if (p.size && port) {
@@ -38,7 +41,17 @@ class VmpPort {
         ++packets;
       }
     };
+    auto endTest = [&] {
+      if (testOff && port) {
+        port->sendMessageNow(juce::MidiMessage::noteOff(1, 69));
+        ++packets;
+      }
+      testOff = 0;
+    };
     auto stop = [&] {
+      endTest();
+      camera = 0;
+      test = false;
       if (port) {
         for (int i = 0; i < 2048; ++i)
           if (held[size_t(i)])
@@ -88,8 +101,11 @@ class VmpPort {
           if (!held[k])
             continue;
           held.reset(k);
-        } else if (t == 144)
+        } else if (t == 144) {
+          if (k == 69)
+            endTest();
           held.set(k);
+        }
         last = now;
         port->sendMessageNow(juce::MidiMessage(b, e.midi.size));
         ++packets;
@@ -104,10 +120,18 @@ class VmpPort {
           live = true;
         }
       }
-      if (port && test.exchange(false) && held.none()) {
+      if (int event = camera.exchange(0); event && live && context) {
+        auto m = vmp::make(vmp::Gesture, {event, vmp::U, vmp::U});
+        m.seq = publisher.seq;
+        publisher.seq = (publisher.seq + 1) & 16383;
+        wire(m);
+      }
+      if (testOff && now >= testOff)
+        endTest();
+      if (port && test.exchange(false) && held.none() && !testOff) {
         port->sendMessageNow(juce::MidiMessage::noteOn(1, 69, (juce::uint8)64));
-        port->sendMessageNow(juce::MidiMessage::noteOff(1, 69));
-        packets += 2;
+        testOff = now + 140;
+        ++packets;
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(port ? 1 : 25));
     }
@@ -125,6 +149,10 @@ public:
     if (on && !worker.joinable())
       worker = std::thread([this] { run(); });
   }
+  void gesture(int type) {
+    if (status == 1 && wanted && context)
+      camera = type;
+  }
   void signal() {
     if (status == 1)
       test = true;
@@ -136,6 +164,8 @@ public:
   }
   void reset() {
     ++epoch;
+    snapshot = {};
+    recovering = false;
     wasActive = false;
     untilFrame = 0;
   }
@@ -153,13 +183,26 @@ public:
       routing = mode;
     }
     wasActive = true;
+    if (status != 1)
+      recovering = true;
+    if (recovering && status == 1 && notes.freeSpace() >= 32) {
+      recovering = false;
+      snapshot.restore([&](vm::MidiEvent m) {
+        Event e{epoch.load(), m};
+        notes.push(&e, 1);
+      });
+    }
     for (auto &m : events)
       if (vm::melody(m, s)) {
+        if (s.doubleString && (m.bytes[0] & 240) == 144 && m.bytes[2] &&
+            (m.bytes[0] & 15) + 1 == s.doubleChannel &&
+            m.bytes[1] == engine.meter().note2 &&
+            m.bytes[1] != engine.meter().note)
+          continue;
+        snapshot.accept(m);
         Event e{epoch.load(), m};
-        if (!notes.push(&e, 1)) {
+        if (!recovering && !notes.push(&e, 1))
           lost();
-          break;
-        }
       }
     untilFrame -= dt;
     if (untilFrame <= 0) {

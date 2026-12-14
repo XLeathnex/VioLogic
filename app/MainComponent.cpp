@@ -3384,8 +3384,16 @@ void MainComponent::cameraFrame (const juce::Image& preview, const cam::Pose& po
         gesture = gestures.update (pose, cameraSettings.gestures);
     }
     // 2.2: nod and shake can each be switched off (camera window, MIDI)
-    if (gesture == cam::Gesture::Nod && cameraSettings.nodOn)            cameraAction (cameraSettings.nodAction);
-    else if (gesture == cam::Gesture::Shake && cameraSettings.shakeOn)   cameraAction (cameraSettings.shakeAction);
+    if (gesture == cam::Gesture::Nod && cameraSettings.nodOn)
+    {
+        host.vmpPort.gesture (3);
+        cameraAction (cameraSettings.nodAction);
+    }
+    else if (gesture == cam::Gesture::Shake && cameraSettings.shakeOn)
+    {
+        host.vmpPort.gesture (4);
+        cameraAction (cameraSettings.shakeAction);
+    }
 
     if (cameraPanel != nullptr)
         cameraPanel->showFrame (preview, pose, pad, gesture);
