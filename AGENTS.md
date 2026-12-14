@@ -148,3 +148,13 @@ Ein paar Stolpersteine:
   festgelegt: `app/CalibrationWizard.cpp`, `app/MainComponent.cpp`, `core/CalibrationReport.cpp`,
   `README.md`). Nach dem Wechsel des Werkzeugs neutral formulieren (etwa „zum Weitergeben für das
   nächste Update“), aber erst nach Rücksprache mit dem Nutzer.
+
+## Git-Identität
+
+Bei Arbeit für den Repository-Inhaber vor dem ersten Commit eines neuen Checkouts
+mit `gh api user --jq .login` das aktive Konto prüfen. Für **XLeathnex** einmal
+`tools/owner-identity.sh --install` ausführen. Das richtet ausschließlich im
+aktuellen Checkout den Namen, die GitHub-No-Reply-Adresse und Prüfungen vor Commit
+und Push ein. Bei abweichendem Konto oder vorhandenen eigenen Hooks die Ursache
+klären. Fremde Beiträge behalten ihre eigene Autorenschaft. Andere Mitwirkende
+verwenden ihre persönlichen Git-Einstellungen.

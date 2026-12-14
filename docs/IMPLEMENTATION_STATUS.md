@@ -15,7 +15,7 @@ bleiben die Signalquelle. Der zusätzliche Ausgang hängt hinter dem bisherigen 
 Das vorhandene OutputRouting bietet bereits Gerät und Kanalpaar. Kein zweiter Audiotreiber.
 Der Core und das Format der bestehenden MIDI-Ereignisse bleiben unverändert.
 
-B beginnt mit `53c7c45` (Lizenz). Beide Anwendungen nutzen C++17 und JUCE 9.0.6.
+B beginnt mit `296bfe9` (Lizenz). Beide Anwendungen nutzen C++17 und JUCE 9.0.6.
 Für die eigenständige Band wird die AGPL-3.0-Option von JUCE verwendet.
 Die Wahl vermeidet ein weiteres Audio-Framework und unterstützt Geräteauswahl, native
 Fenster, CoreAudio und CoreMIDI. Nachteil sind die Lizenzpflichten bei Weitergabe.
@@ -124,6 +124,12 @@ sowie `tools/interop.sh ../VioLogic`. Für Sanitizer den B-Core zusätzlich mit
   gespeicherte Tonart als Rahmen. Es gibt keine automatische Bestimmung der Spieltechnik.
   Die Band gibt Stereo aus. Plugins, externe Einzelspuren und Rückkanal gehören nicht zu V1.
 
+- Virtualogic 0.9.1 bestand sechs weitere Offline-Durchläufe über je 1800 Sekunden
+  mit Morphing, Fills und Steigerungen. Für 64, 128 und 256 Frames je Block ergaben
+  sich bei 44,1 kHz maximal 0,659181 und bei 48 kHz maximal 0,659492. Alle sechs
+  Durchläufe blieben ohne Übersteuerungsmeldung und ohne vorzeitige Stimmenersetzung.
+  Diese Messung umfasst keinen Gerätetreiber.
+
 ### Rechenzeit der Referenzwerkzeuge
 
 Pro Kombination ein Aufwärmlauf und fünf Messungen mit wechselnder Reihenfolge.
@@ -159,7 +165,7 @@ Harmonizer. Für einen fairen Vergleich der laufenden Apps mit und ohne VMP blei
   Soft-Takeover, Triggerflanken und Pitch-Bend-Bereich ab. Das Rücksetzen einer Sitzung
   verwirft veralteten Kontext. AddressSanitizer und UndefinedBehaviorSanitizer meldeten
   in B bei den Protokoll- und Musiktests mit beiden Bytefolgen keinen Fehler.
-- Der vollständige Sender-/Empfängertest lief mit V `73c0208` und dem eigenständigen
+- Der vollständige Sender-/Empfängertest lief mit V `31bcdd6` und dem eigenständigen
   B-Code. Der zweite [macOS-Lauf](https://github.com/XLeathnex/VioLogic/actions/runs/49353205952)
   enthält den V-Programmstand einschließlich des Workflow-Tests. Der erste Lauf erhielt
   keinen Runner. Der [Entwurf für VioLogic](https://github.com/XLeathnex/VioLogic/pull/1)
@@ -167,8 +173,8 @@ Harmonizer. Für einen fairen Vergleich der laufenden Apps mit und ohne VMP blei
 
 ### Frühere Prüfstände · VioLogic 2.5 und Virtualogic 0.9.0
 
-Der geprüfte Programmstand von V war `73c0208787585f8a4b982e2f5ddc6fbe5e3f4930`, der von B
-`1788b5ba9922314de7e04f9a70d14bae98e807d0`. Für B gelten die jüngeren Messungen zu 0.9.1 oben.
+Die dateigleichen Stände nach der Korrektur der Git-Identität sind für V `31bcdd6ed3db34755b133d65f7e98905bbc472ec`, für B
+`88a0a3c0466416f0c7094cd08e1fa71eae0d5e3c`. Für B gelten die jüngeren Messungen zu 0.9.1 oben.
 
 - V bestand den macOS-Workflow am 14.12.2026. Beide Prozessorpfade meldeten je
   236 Testgruppen ohne Fehler. Der Intel-Code lief über Rosetta. Snapshot, Decoder,

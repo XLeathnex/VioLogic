@@ -3,7 +3,7 @@
 **Status offen.** Kein Zugriff auf einen Mac mit Audiointerface, Geige, Pedalen,
 BlackHole und MainStage oder Logic in der Linux-Umgebung. Hier stehen keine Messwerte
 für den Bühnenbetrieb. Der [VioLogic-Lauf auf macOS](https://github.com/XLeathnex/VioLogic/actions/runs/49353205952)
-bestand am 14.12.2026 mit Commit `73c0208` den Universal-Build, die VMP-Tests,
+bestand am 14.12.2026 mit dem dateigleichen Stand von `31bcdd6` den Universal-Build, die VMP-Tests,
 je 236 Gruppen auf Apple Silicon und über Rosetta, den bisherigen virtuellen MIDI-Test,
 die Bundle-, Updater- und Installationstests und die Paketierung. Der Runner besaß keinen
 Aufbau mit der Band. Der [Virtualogic-Workflow](https://github.com/XLeathnex/VirtualLogic/actions) enthält einen separaten arm64-Build mit nativem Selbsttest.
