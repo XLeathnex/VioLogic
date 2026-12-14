@@ -4,6 +4,8 @@ Der Abschnitt einer Version erscheint in der App unter Einstellungen, wenn man d
 
 ## 2.5.0
 
+- VMP trennt auch den zweiten Ton auf dem gemeinsamen Kanal von der Hauptstimme. Beim Stopp wird ein über den Port gesendetes Haltepedal gelöst. Ein erneuter Anschlag derselben Note schließt die vorige Note ab.
+
 - Neuer optionaler Ausgang **VioLogic VMP** in den Einstellungen. Hauptstimme mit Pitch-Bend, Dynamik, Testimpuls und Statusanzeige. Ein gemeinsamer Kanal für Hauptstimme und aktive Harmonie sperrt den zusätzlichen Melodiepfad.
 - VMP 1.0 ergänzt Tonart, bekannte externe Akkorde, Ausdruck, Phrasen, Glissando und aktivierte Kopfgesten. Ohne zugewiesene SysEx-ID bleibt die Übertragung im regulären Build auf Standard-MIDI beschränkt. Keine Schätzung von Tempo oder Spieltechnik.
 - Optionaler Direktmonitor bei ausgeschaltetem Harmonizer. Vorher Rückkopplungen und doppeltes Monitoring ausschließen. Der Schalter wird beim Start zurückgesetzt.

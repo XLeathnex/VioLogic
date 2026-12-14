@@ -59,6 +59,23 @@ int main(int argc, char **) {
   CHECK(!vm::melody(e, s));
   e.bytes[0] = 0xef;
   CHECK(vm::melody(e, s));
+  {
+    vm::Settings strings;
+    strings.doubleString = true;
+    vm::MidiEvent second;
+    second.bytes[0] = 0x90;
+    second.bytes[1] = 64;
+    second.bytes[2] = 91;
+    CHECK(!vm::melody(second, strings, 57, 64));
+    CHECK(vm::melody(second, strings, 64, 64));
+    CHECK(vm::melody(second, strings, 64, 57));
+    strings.doubleChannel = 3;
+    strings.mpe = true;
+    second.bytes[0] = 0x92;
+    CHECK(!vm::melody(second, strings, 57, 64));
+    second.bytes[2] = 0;
+    CHECK(vm::melody(second, strings, 57, 64));
+  }
   vm::MelodySnapshot snap;
   e.bytes[1] = 4;
   e.bytes[2] = 68;

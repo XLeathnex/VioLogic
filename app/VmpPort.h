@@ -1,7 +1,8 @@
 #pragma once
 #include "Publisher.h"
+#include "SpscRing.h"
 #include <bitset>
-#include <juce_audio_utils/juce_audio_utils.h>
+#include <juce_audio_devices/juce_audio_devices.h>
 #include <thread>
 class VmpPort {
   struct Frame {
@@ -30,6 +31,7 @@ class VmpPort {
   void run() {
     std::unique_ptr<juce::MidiOutput> port;
     std::bitset<2048> held;
+    std::bitset<16> sustain;
     vm::Publisher publisher;
     unsigned current = 0;
     bool live = false;
@@ -53,6 +55,10 @@ class VmpPort {
       camera = 0;
       test = false;
       if (port) {
+        for (int ch = 0; ch < 16; ++ch)
+          if (sustain[size_t(ch)])
+            port->sendMessageNow(
+                juce::MidiMessage::controllerEvent(ch + 1, 64, 0));
         for (int i = 0; i < 2048; ++i)
           if (held[size_t(i)])
             port->sendMessageNow(
@@ -64,13 +70,14 @@ class VmpPort {
       }
       live = false;
       held.reset();
+      sustain.reset();
       publisher = {};
       publisher.session = juce::Random::getSystemRandom().nextInt(16384);
     };
     while (!quit) {
       int64_t now = int64_t(juce::Time::getMillisecondCounterHiRes());
       if (current != epoch ||
-          ((live || held.any()) && last && now - last > 500)) {
+          ((live || held.any() || sustain.any()) && last && now - last > 500)) {
         stop();
         current = epoch.load();
       }
@@ -97,6 +104,8 @@ class VmpPort {
         auto &b = e.midi.bytes;
         auto k = size_t((b[0] & 15) * 128 + b[1]);
         int t = b[0] & 240;
+        if (t == 176 && (b[1] == 64 || b[1] == 121))
+          sustain.set(b[0] & 15, b[1] == 64 && b[2] >= 64);
         if (t == 128 || (t == 144 && !b[2])) {
           if (!held[k])
             continue;
@@ -104,6 +113,11 @@ class VmpPort {
         } else if (t == 144) {
           if (k == 69)
             endTest();
+          if (held[k]) {
+            port->sendMessageNow(
+                juce::MidiMessage::noteOff(1 + (b[0] & 15), b[1]));
+            ++packets;
+          }
           held.set(k);
         }
         last = now;
@@ -193,12 +207,7 @@ public:
       });
     }
     for (auto &m : events)
-      if (vm::melody(m, s)) {
-        if (s.doubleString && (m.bytes[0] & 240) == 144 && m.bytes[2] &&
-            (m.bytes[0] & 15) + 1 == s.doubleChannel &&
-            m.bytes[1] == engine.meter().note2 &&
-            m.bytes[1] != engine.meter().note)
-          continue;
+      if (vm::melody(m, s, engine.meter().note, engine.meter().note2)) {
         snapshot.accept(m);
         Event e{epoch.load(), m};
         if (!recovering && !notes.push(&e, 1))

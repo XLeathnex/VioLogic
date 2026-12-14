@@ -40,9 +40,16 @@ inline Observation observe(const Engine &engine, const Settings &s) {
   a.pitch = m.voiced ? m.pitch : 0;
   return a;
 }
-inline bool melody(const MidiEvent &e, const Settings &s) {
+inline bool melody(const MidiEvent &e, const Settings &s, int primary = -1,
+                   int secondary = -1) {
   const int ch = (e.bytes[0] & 15) + 1;
   if (s.triad && ch == s.triadChannel)
+    return false;
+  // Zero means that the second string shares the main channel. Its
+  // attack must not replace the primary note in the recovery snapshot.
+  const int secondChannel = s.doubleChannel ? s.doubleChannel : s.midiChannel;
+  if (s.doubleString && ch == secondChannel && (e.bytes[0] & 240) == 144 &&
+      e.bytes[2] && e.bytes[1] == secondary && secondary != primary)
     return false;
   return s.midiMain && (s.mpe || ch == s.midiChannel);
 }
