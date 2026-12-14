@@ -40,7 +40,7 @@ namespace
 }
 
 SettingsPanel::SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateManager& updateManager, MidiRemote& remote, int firstPage,
-                              DiagnosisRecorder* diagnosis)
+                              DiagnosisRecorder* diagnosis, juce::Component* vmp)
     : updates (updateManager),
       // No outputs here (2.1): the harmony output is chosen in the harmonizer window. With
       // separate input and output devices, JUCE then shows no output box and keeps the output
@@ -48,7 +48,7 @@ SettingsPanel::SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateMan
       selector (deviceManager, 1, 1, 0, 0, false, false, false, false),
       mapping (remote)
 {
-    static const char* names[] = { "Audio", "MIDI-Steuerung", "Version", "Diagnose" };
+    static const char* names[] = { "Audio", "MIDI-Steuerung", "Version", "Diagnose", "VMP" };
     for (int i = 0; i < kPages; ++i)
     {
         auto& b = pageButtons[i];
@@ -73,6 +73,9 @@ SettingsPanel::SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateMan
     {
         pageButtons[3].setVisible (false);
     }
+    outputPage.reset (vmp);
+    if (vmp) addChildComponent (*vmp);
+    else pageButtons[4].setVisible (false);
     addAndMakeVisible (pageRow);
 
     addChildComponent (selector);
@@ -157,6 +160,7 @@ void SettingsPanel::changeListenerCallback (juce::ChangeBroadcaster*)
 void SettingsPanel::showPage (int index)
 {
     page = index;
+    if (outputPage) outputPage->setVisible (page == 4);
     explainDeviceControls();
     selector.setVisible (page == 0);
     outputHint.setVisible (page == 0);
@@ -310,11 +314,12 @@ void SettingsPanel::resized()
 {
     auto area = getLocalBounds();
     pageRow.setBounds (area.removeFromTop (kMargin + kPageBarHeight).withTrimmedTop (kMargin)
-                           .withSizeKeepingCentre (diagnosisPage != nullptr ? 420 : 330, kPageBarHeight));   // 2.3: four pages
+                           .withSizeKeepingCentre (diagnosisPage != nullptr ? 525 : 330, kPageBarHeight));   // 2.3: four pages
     area.removeFromTop (kMargin);
     if (diagnosisPage != nullptr)   // 2.3
         diagnosisPage->setBounds (area);
 
+    if (outputPage) outputPage->setBounds (area);
     selector.setBounds (area.withTrimmedTop (8));   // it takes the height of its rows itself
     placeOutputHint();
     mapping.setBounds (area.withTrimmedTop (kMargin));

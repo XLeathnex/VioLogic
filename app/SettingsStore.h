@@ -61,6 +61,7 @@ struct AppSettings
     // --- 2.3: the diagnosis recording ("Diagnose-Aufnahme (10 min)"), app-wide, not in presets
     bool diagnosisRecording = true;   ///< the last 10 minutes are kept in memory (about 185 MB at 48 kHz)
     juce::String ownVoicingChosen;    ///< the own voicing chosen last, by name (two may hold the same voices)
+    bool vmp = false, vmpContext = false, dryThrough = false; // dry monitoring is session-only
     bool midiMainBefore = true;       ///< what "MIDI aus" switched off, for "MIDI an" (also after a restart)
     bool midiHarmonyBefore = true;
 

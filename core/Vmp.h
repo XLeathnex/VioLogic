@@ -35,17 +35,17 @@ struct Message {
   Byte type = 0, minor = 0, length = 0;
   int seq = 0;
   std::array<Byte, 64> data{};
-  int value(int i) const { return data[i] + 128 * data[i + 1]; }
+  int value(size_t i) const { return data[i] + 128 * data[i + 1]; }
   bool valid() const {
     constexpr int sizes[] = {0, 4, 5, 6, 7, 2, 6, 3, 4};
     if (!type || type > 8 || minor > 127 || length > 64 ||
         length < sizes[type] || (!minor && length != sizes[type]) || seq < 0 ||
         seq >= 16384)
       return false;
-    for (int i = 0; i < length; ++i)
+    for (size_t i = 0; i < length; ++i)
       if (data[i] > 127)
         return false;
-    auto ok = [&](int i, int hi = 100) {
+    auto ok = [&](size_t i, int hi = 100) {
       return data[i] <= hi || data[i] == U;
     };
     switch (type) {
@@ -104,7 +104,7 @@ inline Packet encode(Id id, const Message &m) {
   add(m.seq % 128);
   add(m.seq / 128);
   add(m.length);
-  for (int i = 0; i < m.length; ++i)
+  for (size_t i = 0; i < m.length; ++i)
     add(m.data[i]);
   add(247);
   return p;

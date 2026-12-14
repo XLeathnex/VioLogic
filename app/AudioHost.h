@@ -6,6 +6,7 @@
 #include "AudioHostParts.h"
 #include "Diagnosis.h"   // 2.3
 #include "Engine.h"
+#include "VmpPort.h"
 #include "SpscRing.h"
 
 #include <atomic>
@@ -93,6 +94,7 @@ public:
     bool openMidiPort (const juce::String& name);
     bool hasMidiPort() const noexcept { return midiOut != nullptr; }
 
+    VmpPort vmpPort;
     void setSettings (const vm::Settings& s) noexcept;
 
     /** Sends a controller on the main channel at the next audio block (channel 1

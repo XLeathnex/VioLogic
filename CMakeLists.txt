@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.22)
 # Runs on every Mac that can run a current MainStage, Intel and Apple Silicon.
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 
-project(ViolinMIDI VERSION 2.4.0 LANGUAGES C CXX)
+project(ViolinMIDI VERSION 2.5.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -65,6 +65,9 @@ if(VIOLINMIDI_BUILD_TESTS)
     target_include_directories(violinmidi_tests PRIVATE app)
     target_link_libraries(violinmidi_tests PRIVATE violinmidi_core)
     add_test(NAME core COMMAND violinmidi_tests)
+    add_executable(publisher_tests tests/publisher.cpp)
+    target_link_libraries(publisher_tests PRIVATE violinmidi_core)
+    add_test(NAME publisher COMMAND publisher_tests)
 
     # Offline tool: runs a WAV recording through the engine and lists the notes.
     add_executable(violinmidi_wav tools/wav2midi.cpp)

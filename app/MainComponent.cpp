@@ -9,6 +9,7 @@
 #include "Scale.h"
 #include "SettingsFields.h"
 #include "SettingsPanel.h"
+#include "VmpPanel.h"
 #include "Theme.h"
 #include "TrackingPanel.h"
 #include "OutputRouting.h"
@@ -1333,9 +1334,10 @@ void MainComponent::pushSettings()
     e.gateOffDb = (float) gateOffSlider.getValue();
 
     // Switched on: the harmonizer needs somewhere to play (device changes reconcile by themselves).
-    if (e.audioHarmony && ! harmonizerWasOn)
+    host.vmpPort.enable (e.enabled && settings.vmp, settings.vmpContext, settings.dryThrough);
+    if ((e.audioHarmony || settings.dryThrough) && ! harmonizerWasOn)
         reconcileAudio();
-    harmonizerWasOn = e.audioHarmony;
+    harmonizerWasOn = e.audioHarmony || settings.dryThrough;
     host.setSettings (hostSettings());
 
     // controls that do nothing right now are dimmed, not hidden
@@ -1721,7 +1723,8 @@ void MainComponent::showSettings()
     }
 
     juce::DialogWindow::LaunchOptions launch;
-    launch.content.setOwned (new SettingsPanel (deviceManager, updates, remote, options.settingsPage, &host.diagnosis()));   // 2.3
+    launch.content.setOwned (new SettingsPanel (deviceManager, updates, remote, options.settingsPage, &host.diagnosis(),
+        new VmpPanel (settings, host.vmpPort, [this] { pushSettings(); })));   // 2.3
     options.settingsPage = 0;
     launch.dialogTitle = "Einstellungen";
     launch.dialogBackgroundColour = colour::window;
@@ -2258,7 +2261,7 @@ void MainComponent::reconcileAudio()
     wish.input = wantedInput.toStdString();
     wish.output = settings.harmonizerOutputDevice.toStdString();
     wish.pair = settings.harmonizerOutputPair;
-    wish.harmonizerOn = settings.engine.audioHarmony;
+    wish.harmonizerOn = settings.engine.audioHarmony || settings.dryThrough;
 
     routing::InUse inUse;
     if (device != nullptr)
@@ -2347,7 +2350,7 @@ void MainComponent::applyHarmonizerOutput (const juce::String& device, int pair)
 
     // "Automatisch" chosen while the harmonizer plays: the macOS default on the pair, also in
     // place of a device chosen before. Everything else is what reconcile decides.
-    if (device.isEmpty() && settings.engine.audioHarmony && options.openAudio && defaultOutput.isNotEmpty() && channels > 0)
+    if (device.isEmpty() && (settings.engine.audioHarmony || settings.dryThrough) && options.openAudio && defaultOutput.isNotEmpty() && channels > 0)
     {
         const auto wanted = routing::channelsFor (settings.harmonizerOutputPair, channels);
         auto setup = deviceManager.getAudioDeviceSetup();
@@ -2721,7 +2724,7 @@ void MainComponent::setCalibrating (bool on)
     // 2.2: an output opened only for the sound examples closes again once, now that no take runs:
     // a MIDI-only rig keeps running on its input alone and never restarts for an output on stage.
     // Not if the harmonizer was switched on or an output chosen meanwhile.
-    const bool close = calibrationOpenedOutput && options.openAudio && ! settings.engine.audioHarmony
+    const bool close = calibrationOpenedOutput && options.openAudio && ! settings.engine.audioHarmony && ! settings.dryThrough
                        && settings.harmonizerOutputDevice.isEmpty() && deviceManager.getCurrentAudioDevice() != nullptr;
     calibrationOpenedOutput = false;
     if (! close)

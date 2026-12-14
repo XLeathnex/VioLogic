@@ -270,6 +270,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
 
     if (panic.exchange (false))
     {
+        vmpPort.reset();
         events.clear();
         engine.shutdown (events);
 
@@ -343,9 +344,17 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
         else
         {
             engine.process (block, n, settings, events);
+            if (vmpPort.dry.load() && settings.enabled && firstOut != nullptr && input != nullptr && live == nullptr)
+                for (int i = 0; i < n; ++i)
+                {
+                    const float x = std::isfinite (block[i]) ? std::clamp (block[i], -1.0f, 1.0f) : 0.0f;
+                    firstOut[offset + i] = x;
+                    if (secondOut != nullptr) secondOut[offset + i] = x;
+                }
         }
         engineSec += (juce::Time::getMillisecondCounterHiRes() - engineStart) * 0.001;   // 2.2
         send (events);
+        vmpPort.capture (engine, settings, events, n / rate);
         if (diagWriter != nullptr)   // 2.3: what the harmonizer played (silence while it is off)
             diagWriter->endChunk (sound ? outLeft.data() : nullptr, sound ? outRight.data() : nullptr);
         levelRange.note (engine.meter().levelDb);
@@ -568,6 +577,7 @@ void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* device)
 
 void AudioHost::audioDeviceStopped()
 {
+    vmpPort.reset();
     // No more audio blocks arrive, so this is the only thread using the port now.
     events.clear();
     engine.shutdown (events);

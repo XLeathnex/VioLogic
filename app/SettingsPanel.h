@@ -15,7 +15,7 @@ class SettingsPanel final : public juce::Component,
 {
 public:
     SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateManager& updateManager, MidiRemote& remote, int page = 0,
-                   DiagnosisRecorder* diagnosis = nullptr);   // 2.3: the "Diagnose" page (null: none)
+                   DiagnosisRecorder* diagnosis = nullptr, juce::Component* vmp = nullptr);   // 2.3: the "Diagnose" page (null: none)
     ~SettingsPanel() override;
 
     void paint (juce::Graphics&) override;
@@ -34,9 +34,10 @@ private:
     void childBoundsChanged (juce::Component*) override;
 
     UpdateManager& updates;
-    static constexpr int kPages = 4;   // 2.3: + Diagnose
+    static constexpr int kPages = 5;   // 2.3: + Diagnose
     juce::TextButton pageButtons[kPages];
     ButtonRow pageRow;
+    std::unique_ptr<juce::Component> outputPage;
     int page = 0;
 
     juce::AudioDeviceSelectorComponent selector;

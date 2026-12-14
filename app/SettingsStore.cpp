@@ -136,6 +136,8 @@ AppSettings SettingsStore::load()
     s.ownVoicingsJson = props.getValue (key::ownVoicings);   // 2.3: missing = none
     s.ownVoicingChosen = props.getValue (key::ownVoicingChosen);
     s.diagnosisRecording = props.getBoolValue (key::diagnosisRecording, true);   // 2.3: on unless switched off
+    s.vmp = props.getBoolValue ("vmp", false);
+    s.vmpContext = props.getBoolValue ("vmpContext", false);
     s.midiMainBefore = props.getBoolValue (key::midiMainBefore, true);           // 2.3: "MIDI an" after a restart
     s.midiHarmonyBefore = props.getBoolValue (key::midiHarmonyBefore, true);
     s.intonationShow = props.getBoolValue (key::intonationShow, true);   // 2.4
@@ -191,6 +193,8 @@ void SettingsStore::save (const AppSettings& s)
     if (s.ownVoicingChosen.isNotEmpty() || props.containsKey (key::ownVoicingChosen))
         props.setValue (key::ownVoicingChosen, s.ownVoicingChosen);
     props.setValue (key::diagnosisRecording, s.diagnosisRecording);   // 2.3
+    props.setValue ("vmp", s.vmp);
+    props.setValue ("vmpContext", s.vmpContext);
     props.setValue (key::midiMainBefore, s.midiMainBefore);
     props.setValue (key::midiHarmonyBefore, s.midiHarmonyBefore);
     props.setValue (key::intonationShow, s.intonationShow);   // 2.4
