@@ -2,8 +2,8 @@
 
 ::: kapitelvorspann
 Alle Quelldateien mit Zeilenzahl (Kopf- und Implementierungsdatei zusammen) und dem ersten Satz
-ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (Stand 13.12.2026:
-2.4 mit allen vier Teilen). Kapitel 2 ordnet die Dateien in Gruppen.
+ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (Stand 14.12.2026:
+2.5 mit VMP). Kapitel 2 ordnet die Dateien in Gruppen.
 :::
 
 **Weitere Dateien im Repository:** `CMakeLists.txt` (Projekt, Version, Ziele), `app/CMakeLists.txt`
@@ -55,13 +55,15 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `StringTone.h/cpp` | 539 | 2.4: the tone of a string in a position (spec 2.1, 2.2). |
 | `Types.h` | 262 | shared types. Plain C++17, no dependencies, so the same code runs in the app and in the tests. |
 | `WavFile.h` | 179 | WAV files for the calibration report (2.1): mono float32 out; 16, 24 and 32-bit PCM and float32 in (the first channel). |
+| `Publisher.h` | 174 | Meldungen aus Pegel, Tonhöhe und Kontext |
+| `Vmp.h` | 190 | VMP-Rahmen und Stream-Decoder |
 
 ## `app/`
 
 | Datei | Zeilen | Kopfkommentar der Datei (Original, gekürzt) |
 |--------------|----|-------------------------------|
 | `AboutPanel.h/cpp` | 281 | The window "Ueber VioLogic" (About): the emblem large, the word mark, the version, what the app does and its earlier names, the licence and the project's address. |
-| `AudioHost.h/cpp` | 876 | Connects the audio interface to the engine and the engine to the virtual MIDI port. |
+| `AudioHost.h/cpp` | 889 | Connects the audio interface to the engine and the engine to the virtual MIDI port. |
 | `AudioHostParts.h` | 133 | The parts of AudioHost that decide something, as plain C++ without JUCE, so the tests can check them (2.1): the chord meter packed into one word, the level's lowest … |
 | `AudioPanel.h/cpp` | 1045 | The audio harmonizer (the harmony voices made from the violin's own sound), the content of its own window "Audio-Harmonizer". |
 | `AutoScalePanel.h/cpp` | 311 | The callout of "Auto-Scale" (2.4, the "..." next to "Harmonie-Quelle" while Auto-Scale is chosen): the confidence threshold, the analysis window, "Lock Scale" and the … |
@@ -86,7 +88,7 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `IntonationView.h/cpp` | 415 | 2.4: the intonation display ("Intonationsanzeige"), a calm stage view of how in tune the note is. |
 | `LayoutCheck.h/cpp` | 915 | "ViolinMIDI --layout-check" (2.1, also the first part of --selftest): lays out the real main window in every configuration that matters - the window with Feste Tonart … |
 | `Main.cpp` | 446 | VioLogic (formerly Archet, first ViolinMIDI) - plays virtual instruments from the pitch of a violin. |
-| `MainComponent.h/cpp` | 5500 | The main window: the emblem and the presets across the top, the live display below them, the settings in columns (in the order the signal takes), one status line at … |
+| `MainComponent.h/cpp` | 5511 | The main window: the emblem and the presets across the top, the live display below them, the settings in columns (in the order the signal takes), one status line at … |
 | `MappingPanel.h/cpp` | 590 | The MIDI remote page of the settings window: which port the foot controller is on, and which controller or note moves which parameter. |
 | `MidiRemote.h/cpp` | 783 | Remote control: a MIDI input port, one binding per parameter and MIDI learn. |
 | `OutputRouting.h/cpp` | 222 | Where the harmonizer's voices go (2.1): the output device and channel pair chosen in the harmonizer window, the clock hint when input and output are different … |
@@ -99,8 +101,8 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `ProfileStore.h/cpp` | 580 | The instrument profiles in the settings file (2.1): one JSON text under the key "instrumentProfiles", written together with the plain keys in one save, so the two can … |
 | `SelfTest.h/cpp` | 635 | "ViolinMIDI --selftest": checks on the real machine what cannot be checked anywhere else - that the engine works inside the app binary and that the virtual MIDI port … |
 | `SettingsFields.h/cpp` | 365 | The engine settings in the settings file and in the presets. |
-| `SettingsPanel.h/cpp` | 415 | The settings window, four pages: audio input, remote control by MIDI, versions, (2.3) diagnosis. |
-| `SettingsStore.h/cpp` | 317 | Everything the app remembers between runs, in one file shared by all versions: going forward or back keeps the settings. |
+| `SettingsPanel.h/cpp` | 421 | The settings window, four pages: audio input, remote control by MIDI, versions, (2.3) diagnosis. |
+| `SettingsStore.h/cpp` | 322 | Everything the app remembers between runs, in one file shared by all versions: going forward or back keeps the settings. |
 | `SplashOverlay.h/cpp` | 866 | The start animation. It covers the whole main window while the audio engine, the MIDI ports and the camera come up, then fades away and reveals the app. |
 | `Theme.h/cpp` | 345 | The look of every standard control: buttons, menus, sliders, lists. |
 | `TrackingPanel.h/cpp` | 415 | The tracking filters of the pitch detection, for a CallOutBox: attack guard, octave-jump lock, jump guard for stray neighbour strings, and the bridge (hold time) over … |
@@ -111,6 +113,8 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `Widgets.h/cpp` | 2136 | The live display (note, tuning, pitch and loudness over time) and the input meter. |
 | `WindowLayout.h/cpp` | 182 | The geometry of the main window (2.1): the plan for fullscreen (how much bigger everything is drawn, the logical size it is laid out at, whether the camera panel is … |
 | `WindowRoot.h/cpp` | 126 | The main window's content (2.1). |
+| `VmpPort.h` | 216 | Worker und SPSC-Übergabe |
+| `VmpPanel.h` | 95 | Port, Status und Direktmonitor |
 
 ## `tests/`
 
@@ -157,6 +161,8 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `test_ui.h` | 512 | tests for the main window's geometry and the harmonizer output (2.1, app/WindowLayout.h, app/OutputRouting.h): the fullscreen plan on the common screens, the 75 / 25 … |
 | `test_update_policy.h` | 674 | tests for the updater's start-up rules (2.1, app/UpdatePolicy.h): the selection holds only under the app it was made with, a pending start, one unclean end is not a … |
 | `test_v2.h` | 540 | tests for what 2.0 added to the core: voicings as templates (diatonic everywhere, voices added to a preset voicing), the key-tracked curves, drop voicing and the … |
+| `protocol.cpp` | 76 | VMP-Konformität |
+| `publisher.cpp` | 119 | Ausdruck und Phrasen |
 
 ## `tools/`
 

@@ -18,6 +18,18 @@ Von Version 1.2 bis 1.5 hieß die App Archet, bis 1.1 ViolinMIDI.
 Sie ist einstimmig, auf gestrichene Saiten abgestimmt und für eine 7-saitige Geige mit
 Tonabnehmer ausgelegt (B♭1 bis A7).
 
+## Prüfstand 2.5 · VMP 1.0
+
+Unter **Einstellungen → VMP** lässt sich eine zweite virtuelle MIDI-Quelle einschalten.
+Sie heißt **VioLogic VMP**. In der Band nur diese Melodiequelle auswählen, damit keine
+Note doppelt ankommt. Hauptstimme und Harmonie auf getrennte Kanäle legen. Der bisherige
+Port bleibt erhalten. Der Direktmonitor ist beim Start aus und gilt nur für die Sitzung.
+
+Standard-MIDI funktioniert ohne Hersteller-ID. Die [VMP-Spezifikation](docs/protocol/VMP-1.0.md)
+beschreibt die zusätzlich mögliche Kontextübertragung und den privaten Testbetrieb.
+[Prüfergebnisse](docs/IMPLEMENTATION_STATUS.md) und [Mac-Testplan](docs/MAC.md) vor einer
+Freigabe beachten. Der komplette Geräte- und Bühnentest steht aus.
+
 ## Neu in 2.4
 
 - **Auto-Scale** als dritte [Harmonie-Quelle](#auto-scale) neben fester Tonart und externen Chords:

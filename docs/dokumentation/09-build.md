@@ -136,7 +136,7 @@ Linux-Job wäre billig und würde Compiler-Unterschiede früh zeigen.
   und tauscht dann in einem Schritt als `VioLogic.app` im Programme-Ordner; entfernt eine alte
   `ViolinMIDI.app` (bis 1.1) oder `Archet.app` (1.2–1.5); setzt die Versionsauswahl zurück (`--select-version none`).
   `VIOLINMIDI_NO_OPEN` unterdrückt das Öffnen danach (für die CI).
-- **Versionsnummer** steht an genau einer Stelle: `project(ViolinMIDI VERSION 2.4.0)` in
+- **Versionsnummer** steht an genau einer Stelle: `project(ViolinMIDI VERSION 2.5.0)` in
   `CMakeLists.txt`; App, Info.plist und diese Dokumentation lesen sie von dort.
 - **Ablauf einer Release:** Version erhöhen, CHANGELOG-Abschnitt schreiben (er wird zu den
   Release-Notizen und erscheint in der App), README anpassen, auf `main` bringen, Tag `vX.Y.Z` oder

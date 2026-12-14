@@ -2,6 +2,13 @@
 
 Der Abschnitt einer Version erscheint in der App unter Einstellungen, wenn man die Version auswählt.
 
+## 2.5.0
+
+- Neuer optionaler Ausgang **VioLogic VMP** in den Einstellungen. Hauptstimme mit Pitch-Bend, Dynamik, Testimpuls und Statusanzeige. Ein gemeinsamer Kanal für Hauptstimme und aktive Harmonie sperrt den zusätzlichen Melodiepfad.
+- VMP 1.0 ergänzt Tonart, bekannte externe Akkorde, Ausdruck, Phrasen, Glissando und aktivierte Kopfgesten. Ohne zugewiesene SysEx-ID bleibt die Übertragung im regulären Build auf Standard-MIDI beschränkt. Keine Schätzung von Tempo oder Spieltechnik.
+- Optionaler Direktmonitor bei ausgeschaltetem Harmonizer. Vorher Rückkopplungen und doppeltes Monitoring ausschließen. Der Schalter wird beim Start zurückgesetzt.
+- Linux-Tests mit synthetischen Signalen. Die ursprünglichen Aufnahmen und die Abnahme auf dem Bühnen-Mac stehen noch aus.
+
 ## 2.4.0
 
 - **Harmonie-Quelle mit drei Wahlen:** Feste Tonart, Externe Chords und neu **Auto-Scale**. VioLogic erkennt die Tonart aus den zuletzt gespielten Tönen (8 bis 16, gewichtet nach Dauer und Betonung): Dur, Moll, Dorisch, Mixolydisch, harmonisch und melodisch Moll. Die Harmonie (MIDI und Audio-Harmonizer), „Nur Töne der Tonart“ und die Pentatonik folgen der erkannten Tonart. Ein Wechsel braucht mindestens 6 gehörte Töne, eine sichere Erkennung (Confidence-Schwelle), zwei Bestätigungen und zwei Töne, die in der alten Tonart fehlen; ein einzelnes Fis in C-Dur oder chromatische Durchgangstöne wechseln nichts. Entschieden wird nur beim Tonbeginn oder in einer Pause, nie mitten in einem Ton. Auto-Scale beginnt in der eingestellten Tonart. Neben „Harmonie-Quelle“ steht die erkannte Tonart mit ihrer Sicherheit („D-Dur · 82 %“); ein Klick darauf hält sie fest (**Lock Scale**), ein zweiter gibt sie frei. Lock Scale ist nicht Teil des Presets: Beim Presetwechsel bleibt es nur, wenn das neue Preset ebenfalls Auto-Scale mit derselben Start-Tonart nutzt; wer die Harmonie-Quelle von Auto-Scale wegstellt, gibt die Tonart frei. Über „…“: Confidence-Schwelle (30–95 %) und Analysefenster (8–16 Töne), beide im Sound-Preset. Per MIDI: „Harmonie-Quelle (Fest / Extern / Auto-Scale)“ und „Lock Scale (Auto-Scale)“; der Schalter „Externe Chords“ aus 2.3 wirkt wie bisher. Bei der Wiedergabe der Diagnose-Aufnahme aus 2.3 (7 Minuten) wechselte Auto-Scale 13-mal, meist zwischen verwandten Tonarten (D-Dur / h-Moll, G-Dur / G-Mixolydisch); wie gut das zur Musik passt, muss das Spiel zeigen.

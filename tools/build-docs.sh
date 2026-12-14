@@ -85,8 +85,7 @@ const tocHtml = (pages) => {
 };
 
 const page = (body, title) => `<!doctype html><html lang="de"><head><meta charset="utf-8">
-<title>${esc(title)}</title><base href="file://${src}/">
-<link rel="stylesheet" href="file://${src}/stil.css"></head><body>${body}</body></html>`;
+<title>${esc(title)}</title><style>${fs.readFileSync(path.join(src, 'stil.css'), 'utf8')}</style></head><body>${body}</body></html>`;
 
 const footer = `<div style="font-family: Inter, 'DejaVu Sans', sans-serif; font-size: 7.4pt; color: #7d838c; width: 100%;
   margin: 0 18mm 0 20mm; display: flex; justify-content: space-between; border-top: 0.5pt solid #d6d9de; padding-top: 2mm;">
@@ -94,16 +93,15 @@ const footer = `<div style="font-family: Inter, 'DejaVu Sans', sans-serif; font-
   <span><span class="pageNumber"></span></span></div>`;
 
 const titleHtml = fs.readFileSync(path.join(src, 'titel.html'), 'utf8')
+  .replace('../../assets/Emblem.png', 'data:image/png;base64,' + fs.readFileSync(path.join(root, 'assets/Emblem.png')).toString('base64'))
   .replace(/\{\{VERSION\}\}/g, version).replace(/\{\{DATUM\}\}/g, datum);
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.CHROMIUM ? {executablePath: process.env.CHROMIUM} : {});
   const ctx = await browser.newContext();
   const pg = await ctx.newPage();
   const bodyPdf = async (html, file) => {
-    const htmlFile = path.join(work, 'body.html');
-    fs.writeFileSync(htmlFile, html);
-    await pg.goto('file://' + htmlFile, { waitUntil: 'load' });
+    await pg.setContent(html, { waitUntil: 'load' });
     await pg.evaluate(() => document.fonts.ready);
     await pg.pdf({
       path: file, format: 'A4', printBackground: true, displayHeaderFooter: true,
@@ -133,9 +131,7 @@ const titleHtml = fs.readFileSync(path.join(src, 'titel.html'), 'utf8')
   if (count(pass1) !== count(pass2)) console.error(`build-docs: page count changed ${count(pass1)} -> ${count(pass2)}`);
 
   // the title page, without margins or footer
-  const titleFile = path.join(work, 'titel.html');
-  fs.writeFileSync(titleFile, page(titleHtml, 'VioLogic'));
-  await pg.goto('file://' + titleFile, { waitUntil: 'load' });
+  await pg.setContent(page(titleHtml, 'VioLogic'), { waitUntil: 'load' });
   await pg.evaluate(() => document.fonts.ready);
   const titlePdf = path.join(work, 'titel.pdf');
   await pg.pdf({ path: titlePdf, format: 'A4', printBackground: true, margin: { top: '0', bottom: '0', left: '0', right: '0' } });

@@ -12,7 +12,7 @@ Beziehungen der Module untereinander.
 
 ```
 VioLogic/
-├── CMakeLists.txt        Projekt ViolinMIDI, VERSION 2.4.0, Optionen, Ziele core/tests/tools
+├── CMakeLists.txt        Projekt ViolinMIDI, VERSION 2.5.0, Optionen, Ziele core/tests/tools
 ├── core/                 Bibliothek violinmidi_core: Signalverarbeitung und Logik, ohne Abhängigkeiten
 ├── app/                  JUCE-App ViolinMIDI.app: Audio, MIDI, Fenster, Kamera, Updater
 ├── tests/                violinmidi_tests: eigener Test-Harness, synthetische Geigensignale
