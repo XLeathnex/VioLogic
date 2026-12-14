@@ -11,6 +11,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(VIOLINMIDI_BUILD_APP   "Build the application (needs JUCE)" ON)
 option(VIOLINMIDI_BUILD_TESTS "Build the tests of the pitch-to-MIDI core" ON)
+enable_testing()
+include(protocol.cmake)
 
 # --- pitch-to-MIDI core: plain C++, no dependencies --------------------------
 add_library(violinmidi_core STATIC
