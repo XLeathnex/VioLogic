@@ -2,7 +2,12 @@
 
 **Status offen.** Kein Zugriff auf einen Mac mit Audiointerface, Geige, Pedalen,
 BlackHole und MainStage oder Logic in der Linux-Umgebung. Hier stehen keine Messwerte
-für den Bühnenbetrieb. Die macOS-CI prüft Build und automatisierbare Teile separat.
+für den Bühnenbetrieb. Der [VioLogic-Lauf auf macOS](https://github.com/XLeathnex/VioLogic/actions/runs/49353205952)
+bestand am 14.12.2026 mit Commit `73c0208` den Universal-Build, die VMP-Tests,
+je 236 Gruppen auf Apple Silicon und über Rosetta, den bisherigen virtuellen MIDI-Test,
+die Bundle-, Updater- und Installationstests und die Paketierung. Der Runner besaß keinen
+Aufbau mit der Band. Virtualogic wurde in der Cloud nur unter Linux gebaut und geprüft.
+Messwerte und Prüfumfang stehen in der [Matrix](IMPLEMENTATION_STATUS.md).
 
 ## Durchführung
 
