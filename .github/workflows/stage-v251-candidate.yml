@@ -1,0 +1,32 @@
+name: Stage exact VioLogic v2.5.1 candidate
+on:
+  push:
+    branches: [feature/midi-tx-monitor]
+    paths: ['.github/workflows/stage-v251-candidate.yml']
+permissions:
+  contents: read
+jobs:
+  stage:
+    if: ${{ github.repository == 'XLeathnex/VioLogic' && github.actor == 'XLeathnex' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Materialize reviewed tree on an isolated branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          base=5b1d824eb5b0424876fd05942cb45df16eabeccd
+          tree=1194986b6512bf7208742b554d273db3b8d36e24
+          test "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" = "$base"
+          test "$(gh api "$api/git/trees/$tree" --jq .sha)" = "$tree"
+          jq -n --arg tree "$tree" --arg parent "$base" '
+            {name:"XLeathnex",email:"195553725+XLeathnex@users.noreply.github.com"} as $identity |
+            {message:"Add opt-in VioLogic MIDI send monitor",tree:$tree,parents:[$parent],author:$identity,committer:$identity}' > "$RUNNER_TEMP/commit.json"
+          sha=$(gh api --method POST "$api/git/commits" --input "$RUNNER_TEMP/commit.json" --jq .sha)
+          test "$(gh api "$api/git/commits/$sha" --jq .tree.sha)" = "$tree"
+          gh api --method POST "$api/git/refs" -f ref=refs/heads/dot/v251-rc -f sha="$sha" --jq .object.sha
