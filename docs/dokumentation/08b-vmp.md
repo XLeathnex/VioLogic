@@ -49,3 +49,21 @@ Harmonizer. Die Abnahme mit getrennten Audiogeräten und MainStage steht aus.
 Zusätzlich zu den 236 Gruppen im bisherigen Testprogramm laufen zwei CTest-Ziele für das
 Protokoll und den Publisher. `publisher_tests --dump` schreibt eine Merkmalfolge und einen zweiten Durchlauf mit einem synthetischen 220-Hz-Ton durch die Engine binär
 auf die Standardausgabe. Der unabhängige Simulator steht unter `docs/protocol/simulator.py`.
+
+
+### MIDI-Monitor ab 2.5.1
+
+**Einstellungen → MIDI-Monitor → MIDI anzeigen** zeigt die letzten 160 Meldungen an den
+beiden virtuellen Ausgängen, bei Bedarf nach Ausgang gefiltert. Die Liste zeigt an das
+Betriebssystem übergebene Ereignisse, nicht deren Empfang. Die Statuszeilen machen
+ausgeschaltete Ausgänge und bei VMP einen gemeinsamen Melodie-/Harmonie-Kanal sichtbar.
+Bei VMP erscheinen auch vom Worker erzeugte Test- und Stoppmeldungen. VMP-Kontext wird
+nur als Meldung ohne SysEx-Inhalt angezeigt. Die Rückmeldung an MIDI-Fernsteuerungen
+und die separate Diagnose-Datei sind nicht Teil der Liste.
+
+Der normale Sendepfad und der VMP-Worker speisen getrennte, begrenzte Warteschlangen mit
+je 256 Einträgen. Das Fenster liest sie achtmal pro Sekunde. Eine volle Warteschlange
+verwirft nur Anzeigeeinträge, nicht den MIDI-Versand; die Anzahl steht im Fenster.
+Die Anzeige beginnt erst auf Wunsch. **Liste leeren** leert nur die Anzeige, **MIDI anzeigen**
+aus oder das Verlassen der Seite stoppt und leert sie. Es gibt keine Speicherung in
+Einstellungen, Presets oder Dateien.

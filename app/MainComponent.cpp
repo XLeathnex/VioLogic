@@ -10,6 +10,7 @@
 #include "SettingsFields.h"
 #include "SettingsPanel.h"
 #include "VmpPanel.h"
+#include "MidiTxPanel.h"
 #include "Theme.h"
 #include "TrackingPanel.h"
 #include "OutputRouting.h"
@@ -1724,7 +1725,7 @@ void MainComponent::showSettings()
 
     juce::DialogWindow::LaunchOptions launch;
     launch.content.setOwned (new SettingsPanel (deviceManager, updates, remote, options.settingsPage, &host.diagnosis(),
-        new VmpPanel (settings, host.vmpPort, [this] { pushSettings(); })));   // 2.3
+        new VmpPanel (settings, host.vmpPort, [this] { pushSettings(); }), new MidiTxPanel (host, settings)));
     options.settingsPage = 0;
     launch.dialogTitle = "Einstellungen";
     launch.dialogBackgroundColour = colour::window;

@@ -94,7 +94,9 @@ public:
     bool openMidiPort (const juce::String& name);
     bool hasMidiPort() const noexcept { return midiOut != nullptr; }
 
-    VmpPort vmpPort;
+    // The VMP worker may still submit during its destructor; keep the monitor alive until it joins.
+    vm::tx::Monitor midiTx;
+    VmpPort vmpPort { midiTx };
     void setSettings (const vm::Settings& s) noexcept;
 
     /** Sends a controller on the main channel at the next audio block (channel 1

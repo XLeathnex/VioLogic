@@ -193,8 +193,11 @@ void AudioHost::send (const vm::MidiEventList& list) noexcept
 
     if (midiOut != nullptr)
         for (const vm::MidiEvent& e : list)
-            midiOut->sendMessageNow (e.size == 2 ? juce::MidiMessage ((int) e.bytes[0], (int) e.bytes[1])
-                                                 : juce::MidiMessage ((int) e.bytes[0], (int) e.bytes[1], (int) e.bytes[2]));
+            midiTx.submitShort (vm::tx::Port::standard, e.bytes, e.size, [&]
+            {
+                midiOut->sendMessageNow (e.size == 2 ? juce::MidiMessage ((int) e.bytes[0], (int) e.bytes[1])
+                                                     : juce::MidiMessage ((int) e.bytes[0], (int) e.bytes[1], (int) e.bytes[2]));
+            });
 
     mMidiMessages.fetch_add ((unsigned int) list.size());
 }

@@ -1,10 +1,12 @@
 #pragma once
 #include "Publisher.h"
+#include "MidiTxMonitor.h"
 #include "SpscRing.h"
 #include <bitset>
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <thread>
 class VmpPort {
+  vm::tx::Monitor& monitor;
   struct Frame {
     unsigned epoch;
     vm::Observation state;
@@ -36,16 +38,24 @@ class VmpPort {
     unsigned current = 0;
     bool live = false;
     int64_t nextAttempt = 0, last = 0, testOff = 0;
+    // Route all non-SysEx sends through the same submission tap, including
+    // worker-generated cleanup, retransmissions and the VMP test pulse.
+    auto sendShort = [&](const juce::MidiMessage& message) {
+      monitor.submitShort(vm::tx::Port::vmp, message.getRawData(),
+                          message.getRawDataSize(),
+                          [&] { port->sendMessageNow(message); });
+    };
     auto wire = [&](vmp::Message m) {
       auto p = vmp::encode(vmp::configured(), m);
       if (p.size && port) {
         port->sendMessageNow(juce::MidiMessage(p.bytes, p.size));
+        monitor.submittedContext();
         ++packets;
       }
     };
     auto endTest = [&] {
       if (testOff && port) {
-        port->sendMessageNow(juce::MidiMessage::noteOff(1, 69));
+        sendShort(juce::MidiMessage::noteOff(1, 69));
         ++packets;
       }
       testOff = 0;
@@ -57,11 +67,11 @@ class VmpPort {
       if (port) {
         for (int ch = 0; ch < 16; ++ch)
           if (sustain[size_t(ch)])
-            port->sendMessageNow(
+            sendShort(
                 juce::MidiMessage::controllerEvent(ch + 1, 64, 0));
         for (int i = 0; i < 2048; ++i)
           if (held[size_t(i)])
-            port->sendMessageNow(
+            sendShort(
                 juce::MidiMessage::noteOff(1 + i / 128, i % 128));
         if (live) {
           publisher.refresh = -1000;
@@ -114,14 +124,14 @@ class VmpPort {
           if (k == 69)
             endTest();
           if (held[k]) {
-            port->sendMessageNow(
+            sendShort(
                 juce::MidiMessage::noteOff(1 + (b[0] & 15), b[1]));
             ++packets;
           }
           held.set(k);
         }
         last = now;
-        port->sendMessageNow(juce::MidiMessage(b, e.midi.size));
+        sendShort(juce::MidiMessage(b, e.midi.size));
         ++packets;
       }
       Frame f;
@@ -143,7 +153,7 @@ class VmpPort {
       if (testOff && now >= testOff)
         endTest();
       if (port && test.exchange(false) && held.none() && !testOff) {
-        port->sendMessageNow(juce::MidiMessage::noteOn(1, 69, (juce::uint8)64));
+        sendShort(juce::MidiMessage::noteOn(1, 69, (juce::uint8)64));
         testOff = now + 140;
         ++packets;
       }
@@ -153,6 +163,7 @@ class VmpPort {
   }
 
 public:
+  explicit VmpPort(vm::tx::Monitor& tx) noexcept : monitor(tx) {}
   std::atomic<int> status{0};
   std::atomic<unsigned> drops{0}, packets{0};
   std::atomic<bool> context{false}, dry{false};

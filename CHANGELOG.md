@@ -2,6 +2,15 @@
 
 Der Abschnitt einer Version erscheint in der App unter Einstellungen, wenn man die Version auswählt.
 
+## 2.5.1
+
+- **MIDI-Monitor** unter Einstellungen: Zeigt live, welche Noten, Controller und Pitch-Bend-Werte
+  an VioLogic bzw. VioLogic VMP gehen. Kanal und Portstatus sind sofort sichtbar. Du kannst einen
+  Ausgang auswählen, die Liste leeren oder die Anzeige ausschalten. Beim Verlassen bleibt nichts
+  in der Liste, VMP-Kontext wird ohne Inhalt angezeigt. MIDI-Routing und Presets bleiben wie zuvor.
+- Geprüft: lokaler Sendepfad, Abgrenzung beider Ausgänge, Löschen und Überlauf der Anzeige.
+  Empfang, Latenz und Verhalten am Bühnen-Mac sind nicht Teil dieses Tests.
+
 ## 2.5.0
 
 - VMP trennt auch den zweiten Ton auf dem gemeinsamen Kanal von der Hauptstimme. Beim Stopp wird ein über den Port gesendetes Haltepedal gelöst. Ein erneuter Anschlag derselben Note schließt die vorige Note ab.

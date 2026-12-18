@@ -40,7 +40,7 @@ namespace
 }
 
 SettingsPanel::SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateManager& updateManager, MidiRemote& remote, int firstPage,
-                              DiagnosisRecorder* diagnosis, juce::Component* vmp)
+                              DiagnosisRecorder* diagnosis, juce::Component* vmp, juce::Component* midiMonitor)
     : updates (updateManager),
       // No outputs here (2.1): the harmony output is chosen in the harmonizer window. With
       // separate input and output devices, JUCE then shows no output box and keeps the output
@@ -48,7 +48,7 @@ SettingsPanel::SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateMan
       selector (deviceManager, 1, 1, 0, 0, false, false, false, false),
       mapping (remote)
 {
-    static const char* names[] = { "Audio", "MIDI-Steuerung", "Version", "Diagnose", "VMP" };
+    static const char* names[] = { "Audio", "MIDI-Steuerung", "Version", "Diagnose", "VMP", "MIDI-Monitor" };
     for (int i = 0; i < kPages; ++i)
     {
         auto& b = pageButtons[i];
@@ -76,6 +76,13 @@ SettingsPanel::SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateMan
     outputPage.reset (vmp);
     if (vmp) addChildComponent (*vmp);
     else pageButtons[4].setVisible (false);
+    monitorPage.reset (midiMonitor);
+    if (midiMonitor)
+    {
+        addChildComponent (*midiMonitor);
+        pageButtons[5].setTooltip (text ("Zeigt gesendete MIDI-Ereignisse an beiden Ausgängen, nur für diese Sitzung."));
+    }
+    else pageButtons[5].setVisible (false);
     addAndMakeVisible (pageRow);
 
     addChildComponent (selector);
@@ -138,7 +145,7 @@ SettingsPanel::SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateMan
     updates.addChangeListener (this);
     rebuildList();
     setSize (kWidth, kHeight);
-    const int lastPage = diagnosisPage != nullptr ? kPages - 1 : 2;   // 2.3
+    const int lastPage = monitorPage != nullptr ? 5 : outputPage != nullptr ? 4 : diagnosisPage != nullptr ? 3 : 2;
     pageButtons[juce::jlimit (0, lastPage, firstPage)].setToggleState (true, juce::dontSendNotification);
     showPage (juce::jlimit (0, lastPage, firstPage));
     startTimerHz (5); // download progress
@@ -161,6 +168,7 @@ void SettingsPanel::showPage (int index)
 {
     page = index;
     if (outputPage) outputPage->setVisible (page == 4);
+    if (monitorPage) monitorPage->setVisible (page == 5);
     explainDeviceControls();
     selector.setVisible (page == 0);
     outputHint.setVisible (page == 0);
@@ -320,6 +328,7 @@ void SettingsPanel::resized()
         diagnosisPage->setBounds (area);
 
     if (outputPage) outputPage->setBounds (area);
+    if (monitorPage) monitorPage->setBounds (area);
     selector.setBounds (area.withTrimmedTop (8));   // it takes the height of its rows itself
     placeOutputHint();
     mapping.setBounds (area.withTrimmedTop (kMargin));

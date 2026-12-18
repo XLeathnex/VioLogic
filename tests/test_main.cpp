@@ -15,6 +15,7 @@
 #include "../core/Scale.h"
 #include "../core/SettingsText.h"
 #include "../core/SpscRing.h"
+#include "../core/MidiTxMonitor.h"
 #include "../core/StatusFeedback.h"   // 2.2
 #include "../core/DiagExport.h"   // 2.3: the diagnosis recording
 #include "../core/WavFile.h"      // 2.3
@@ -125,6 +126,7 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_calibration22.h"   // 2.2: calibration examples, double stops, analyzer fixes
 #include "test_profiles.h"
 #include "test_update_policy.h"
+#include "test_midi_tx.h"
 #include "test_marker.h"
 #include "test_bow.h"
 #include "test_bowcue.h"
@@ -1155,6 +1157,9 @@ struct TestCase
 };
 
 const TestCase kTests[] = {
+    { "MIDI TX monitor: session privacy", midiTxSession },
+    { "MIDI TX monitor: actual output kinds", midiTxClassifiesOutput },
+    { "MIDI TX monitor: bounded observation", midiTxBounded },
     { "steady notes, 48 kHz", steadyNotes48 },
     { "steady notes, 44.1 kHz", steadyNotes44 },
     { "response settings", responseSettings },

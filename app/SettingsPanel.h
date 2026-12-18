@@ -1,4 +1,4 @@
-// The settings window, four pages: audio input, remote control by MIDI, versions, (2.3) diagnosis.
+// Settings: audio, MIDI control, versions, diagnosis, VMP and outgoing MIDI monitoring.
 #pragma once
 
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -15,7 +15,8 @@ class SettingsPanel final : public juce::Component,
 {
 public:
     SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateManager& updateManager, MidiRemote& remote, int page = 0,
-                   DiagnosisRecorder* diagnosis = nullptr, juce::Component* vmp = nullptr);   // 2.3: the "Diagnose" page (null: none)
+                   DiagnosisRecorder* diagnosis = nullptr, juce::Component* vmp = nullptr,
+                   juce::Component* midiMonitor = nullptr);
     ~SettingsPanel() override;
 
     void paint (juce::Graphics&) override;
@@ -34,10 +35,10 @@ private:
     void childBoundsChanged (juce::Component*) override;
 
     UpdateManager& updates;
-    static constexpr int kPages = 5;   // 2.3: + Diagnose
+    static constexpr int kPages = 6;
     juce::TextButton pageButtons[kPages];
     ButtonRow pageRow;
-    std::unique_ptr<juce::Component> outputPage;
+    std::unique_ptr<juce::Component> outputPage, monitorPage;
     int page = 0;
 
     juce::AudioDeviceSelectorComponent selector;

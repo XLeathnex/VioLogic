@@ -146,3 +146,13 @@ Linux-Job wäre billig und würde Compiler-Unterschiede früh zeigen.
 
 `site/` ist eine statische Seite (eine HTML-Datei, Stylesheet, eigene Schriften und Bilder) mit
 Download-Knopf und Installationsbefehl. Sie wird von `pages.yml` bei Änderungen veröffentlicht.
+
+
+### MIDI-Monitor prüfen
+
+`ViolinMIDI --no-audio --show-midi-monitor` öffnet den neuen Reiter für die Layoutprüfung.
+Die Kerntests mit `--only "MIDI TX monitor"` prüfen Sitzung, Zuordnung der Ereignisse,
+Ausblenden des VMP-Kontexts und Verhalten bei voller Anzeige. Für einen Gerätetest im
+VMP-Reiter den Ausgang einschalten, zum Monitor wechseln und eine Geige über beide Ausgänge
+getrennt beobachten. Die Anzeige ersetzt keinen Empfangstest in MainStage, Logic oder
+VirtualLogic.

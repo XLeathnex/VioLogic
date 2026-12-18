@@ -78,6 +78,7 @@ target_sources(ViolinMIDI PRIVATE
     Theme.cpp
     Widgets.cpp
     SettingsPanel.cpp
+    MidiTxPanel.cpp
     UpdateManager.cpp
     Updater.cpp
     SelfTest.cpp

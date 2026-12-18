@@ -213,6 +213,20 @@ Die Einstellungen werden gespeichert, aber nicht pro MainStage-Patch. Der Modus 
 mit den Tasten 1, 2 und 3 umschalten, solange das VioLogic-Fenster vorne ist. Jedes
 Bedienelement erklärt sich, wenn die Maus kurz darauf stehen bleibt.
 
+### MIDI-Monitor
+
+Unter **Einstellungen → MIDI-Monitor** schaltest du mit **MIDI anzeigen** die Live-Liste ein.
+Sie zeigt, was VioLogic an **VioLogic** oder **VioLogic VMP** übergibt: Ausgang, Kanal, Ereignis
+und Wert, etwa Note an/aus, Pitch Bend und CC 11. Die Statuszeilen zeigen auch, welcher Ausgang
+oder welche Stimme gerade aus ist. Für eine Verbindung mit VirtualLogic wählst du dort nur einen
+Melodieausgang. Ob das Zielprogramm die Meldung empfängt, misst der Monitor nicht.
+
+Du kannst auf einen Ausgang filtern, das automatische Scrollen abschalten oder nur die Liste
+leeren. Sie enthält bis zu 160 Meldungen. Beim Ausschalten, Wechsel auf einen anderen Reiter oder
+Schließen wird sie geleert. Die Liste wird weder im Preset noch in einer Datei gespeichert;
+VMP-Kontext erscheint nur als Ereignis ohne seinen Inhalt. Die separate Diagnose-Aufnahme und
+die MIDI-Fernsteuerung bleiben unverändert.
+
 ### Die Echtzeit-Grafik
 
 Oben, auf drei Vierteln der Höhe, läuft die erkannte Tonhöhe als weiße Linie mit ihrem Vibrato über
