@@ -200,7 +200,9 @@ const std::vector<Field>& table()
         whole  ("autoScaleNotes", &E::autoScaleNotes, 8, 16),
         // since 2.4 (missing in older files: the defaults of Types.h)
         number ("piezoTame",     &E::piezoTame, 0.0, 1.0),       // 2.4: "Piezo Harshness Tame", Sound-Preset
-        number ("lowPresenceDb", &E::lowPresenceDb, 0.0, 6.0)    // 2.4: "Low-String Presence", Sound-Preset
+        number ("lowPresenceDb", &E::lowPresenceDb, 0.0, 6.0),   // 2.4: "Low-String Presence", Sound-Preset
+        flag   ("harmonyOffsetAudio", &E::harmonyOffsetAudio),    // Sound-Preset; older files keep MIDI-only offset
+        flag   ("harmonyHall", &E::harmonyHall)                 // opt-in, Sound-Preset
     };
     return list;
 }

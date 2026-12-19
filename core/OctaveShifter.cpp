@@ -52,9 +52,11 @@ void OctaveShifter::prepare (double sampleRate)
         hold <<= 1;
     holdL.assign ((size_t) hold, 0.0f);
     holdR.assign ((size_t) hold, 0.0f);
+    holdRoot.assign ((size_t) hold, {});
     holdMask = hold - 1;
     loopL.assign ((size_t) std::ceil (2.0 * kLoopMaxSec * fs) + 8, 0.0f);
     loopR.assign (loopL.size(), 0.0f);
+    loopRoot.assign (loopL.size(), {});
     reset();
 }
 
@@ -87,6 +89,8 @@ void OctaveShifter::reset() noexcept
     std::fill (holdR.begin(), holdR.end(), 0.0f);
     std::fill (loopL.begin(), loopL.end(), 0.0f);
     std::fill (loopR.begin(), loopR.end(), 0.0f);
+    std::fill (holdRoot.begin(), holdRoot.end(), std::array<float, 2> {});
+    std::fill (loopRoot.begin(), loopRoot.end(), std::array<float, 2> {});
     holdPos = heard = 0;
     loopLen = loopPos = 0.0;
     freezeWanted = frozen = false;
@@ -185,6 +189,7 @@ void OctaveShifter::engageFreeze (float levelDb) noexcept
         const size_t a = (size_t) ((holdPos - count + j) & holdMask);
         loopL[(size_t) j] = holdL[a];
         loopR[(size_t) j] = holdR[a];
+        loopRoot[(size_t) j] = holdRoot[a];
     }
     loopPos = 0.0;
     frozenLevelDb = levelDb;
@@ -202,7 +207,9 @@ float OctaveShifter::read (const std::vector<float>& line, double delay) const n
     return a + (b - a) * frac;
 }
 
-void OctaveShifter::process (const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept
+template<bool withSend>
+void OctaveShifter::render (const float* input, float* left, float* right, int numSamples, const Settings& s,
+                           float* sendLeft, float* sendRight) noexcept
 {
     if (numSamples <= 0)
         return;
@@ -213,6 +220,7 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
     const float gainTarget = gainDb <= -60.0f ? 0.0f : (float) std::pow (10.0, (double) (gainDb + levelDb) / 20.0);
     const float trim = (float) std::pow (10.0, (double) clampf (s.harmonyTrimDb, -24.0f, 12.0f) / 20.0);   // on the voices (and a held loop)
     const float dryTarget = s.dryKill ? 0.0f : 1.0f;
+    const float shiftTarget = audioHarmonyShiftGain (s);
     const float spread = clampf (s.stereoSpread, 0.0f, 1.0f);
     const bool rootVoice = rootOn && s.dryKill;   // with the dry violin in the mix it is there already
     const Curve hiCut = curve::sanitised (s.hiCutCurve, curve::kHiCutLowHz, curve::kHiCutHighHz, curve::defaultHiCut());
@@ -259,6 +267,7 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
     {
         gain = gainTarget;
         dryLevel = dryTarget;
+        shiftGain = shiftTarget;
         trimGain = trim;
         first = false;
     }
@@ -276,7 +285,11 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
     const int heardMax = (int) (kFreezeLeadInSec * fs) + 1;
 
     const float attack = (float) (1.0 / (kAttackSec * fs));
-    const float release = (float) (1.0 / (std::max (kMinReleaseSec, 0.001 * (double) clampf (s.releaseMs, 0.0f, 3000.0f)) * fs));
+    // This path never captures ordinary releases; use only the short gate
+    // fade in hall mode. The separately crossfaded Freeze loop stays intact.
+    const double releaseSec = s.harmonyHall ? kMinReleaseSec
+        : std::max (kMinReleaseSec, 0.001 * (double) clampf (s.releaseMs, 0.0f, 3000.0f));
+    const float release = (float) (1.0 / (releaseSec * fs));
     const float fade = (float) (1.0 / (kVoiceFadeSec * fs));
     const float muteDown = (float) (1.0 / (0.005 * fs)), muteUp = (float) (1.0 / (0.015 * fs));   // 2.3
     const float smooth = (float) (1.0 - std::exp (-1.0 / (kGainSmoothSec * fs)));
@@ -310,6 +323,12 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
         loopGain += (loopTarget - loopGain) * smooth;
         trimGain += (trim - trimGain) * smooth;
         dryLevel += (dryTarget - dryLevel) * smooth;
+        if (shiftGain < shiftTarget || shiftGain > shiftTarget)
+        {
+            const float next = shiftGain + (shiftTarget - shiftGain) * smooth;
+            shiftGain = next < shiftGain || next > shiftGain ? next : shiftTarget;
+        }
+        const float shiftDelta = shiftGain - 1.0f;
 
         const float d = dry * dryLevel;
         float outL = 0.0f, outR = 0.0f;   // the voices (and the root), before gain and trim
@@ -324,6 +343,7 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
             outR += y * rootR;
         }
 
+        const float rootPartL = outL, rootPartR = outR;
         for (int v = 0; v < kShifts; ++v)
         {
             Voice& voice = voices[v];
@@ -369,6 +389,12 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
         // gives back) over 60 ms.
         holdL[(size_t) holdPos] = outL;
         holdR[(size_t) holdPos] = outR;
+        holdRoot[(size_t) holdPos] = { rootPartL, rootPartR };
+        if (shiftDelta < 0.0f)
+        {
+            outL += (outL - rootPartL) * shiftDelta;
+            outR += (outR - rootPartR) * shiftDelta;
+        }
         holdPos = (holdPos + 1) & holdMask;
         const float liveGain = gain * trimGain;
         outL *= liveGain;
@@ -376,7 +402,7 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
         freezeMix = frozen ? std::min (1.0f, freezeMix + freezeStep) : std::max (0.0f, freezeMix - freezeStep);
         if (freezeMix > 0.0f && loopLen > 2.0)
         {
-            float heldL = 0.0f, heldR = 0.0f;
+            float heldL = 0.0f, heldR = 0.0f, heldRootL = 0.0f, heldRootR = 0.0f;
             for (int h = 0; h < 2; ++h)
             {
                 double p = loopPos + 0.5 * loopLen * h;
@@ -389,6 +415,18 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
                 const float frac = (float) (p - base);
                 heldL += g * (loopL[a0] + (loopL[a1] - loopL[a0]) * frac);
                 heldR += g * (loopR[a0] + (loopR[a1] - loopR[a0]) * frac);
+                if (shiftDelta < 0.0f)
+                {
+                    const auto& a = loopRoot[a0];
+                    const auto& b = loopRoot[a1];
+                    heldRootL += g * (a[0] + (b[0] - a[0]) * frac);
+                    heldRootR += g * (a[1] + (b[1] - a[1]) * frac);
+                }
+            }
+            if (shiftDelta < 0.0f)
+            {
+                heldL += (heldL - heldRootL) * shiftDelta;
+                heldR += (heldR - heldRootR) * shiftDelta;
             }
             loopPos += 1.0;
             if (loopPos >= loopLen)
@@ -415,12 +453,28 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
             wr *= g;
         }
 
+        if constexpr (withSend)
+        {
+            sendLeft[i] = (float) wl;
+            sendRight[i] = (float) wr;
+        }
         left[i] = d + (float) wl;
         right[i] = d + (float) wr;
         if (std::max (std::abs (left[i]), std::abs (right[i])) >= kClipLevel)   // with the violin
             clipHold = clipHoldSamples;
     }
     clipHold = std::max (0, clipHold - numSamples);
+}
+
+void OctaveShifter::process (const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept
+{
+    render<false> (input, left, right, numSamples, s, nullptr, nullptr);
+}
+
+void OctaveShifter::processWithHarmonySend (const float* input, float* left, float* right, int numSamples,
+                                            const Settings& s, float* sendLeft, float* sendRight) noexcept
+{
+    render<true> (input, left, right, numSamples, s, sendLeft, sendRight);
 }
 
 } // namespace vm

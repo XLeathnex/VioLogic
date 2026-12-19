@@ -1568,7 +1568,10 @@ void calibFields()
     live.bowAssist = true;
     live.mpe = true;
     live.enabled = false;
+    live.harmonyHall = live.harmonyOffsetAudio = true;
     const auto n = cal::neutralised (live);
+    check (! n.harmonyHall && ! n.harmonyOffsetAudio && live.harmonyHall && live.harmonyOffsetAudio,
+           "neutralised measures without hall or offset and leaves the saved settings alone");
     check (n.harmonySource == vm::HarmonySource::FixedKey && ! n.pentaFilter && ! n.keyFilter && ! n.freezeSolo
            && ! n.freezeHarmony && ! n.bowAssist && ! n.mpe && n.enabled, "neutralised: FixedKey, no filters, no freezes");
     check (std::abs (n.gateDb - live.gateDb) < 1.0e-6f && n.lowestNote == live.lowestNote && n.voicing == live.voicing,

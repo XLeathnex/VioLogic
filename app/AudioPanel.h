@@ -46,6 +46,8 @@ public:
         float     stereoSpread = 0.35f;     // 0 .. 1
         float     harmonyGainDb = 0.0f;     // -60 .. +6; -60 is shown as minus infinity
         bool      dryKill = false;
+        bool      harmonyOffsetAudio = false;
+        bool      harmonyHall = false;
         // 2.2
         float     harmonyTrimDb = 0.0f;     // -24 .. +12, the harmonizer's input
         vm::Curve level = vm::curve::defaultLevel();   // dB per played pitch on top of harmonyGainDb, -24 .. +12
@@ -166,7 +168,7 @@ private:
     Output output;
     bool haveOutput = false;      // setOutput() was called: the info line describes the routing
 
-    Switch onSwitch, dropSwitch, dryKillSwitch;
+    Switch onSwitch, dropSwitch, dryKillSwitch, offsetAudioSwitch, hallSwitch;
     juce::ComboBox deviceBox, pairBox;
     ClockHint clockHint;
     juce::TextButton applyAllButton;

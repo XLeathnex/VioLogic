@@ -104,7 +104,7 @@ blendet sie aus.
 | Harmonie-Modus | `harmonyMode` bzw. `chordMode` | diatonisch/chromatisch; bei externen Chords Pentatonik/Diatonisch/Hybrid A/B |
 | Glissando-Sperre | `glissLock` | R4g, MIDI und Audio |
 | Double | `doubleString` | Beta; schränkt andere Funktionen ein (`DoubleString::restrict`) |
-| Harmonie-Offset | `harmonyOffset` (−0,5…0) | Stimmen leiser (Anschlag und Dynamik) |
+| Harmonie-Offset | `harmonyOffset` (−0,5…0) | MIDI-Stimmen leiser (Anschlag und Dynamik); in der Audio-Ansicht optional auch für verschobene Audio-Stimmen (`harmonyOffsetAudio`) |
 
 ### Spalte „MIDI“
 

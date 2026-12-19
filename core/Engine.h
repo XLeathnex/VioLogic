@@ -9,6 +9,7 @@
 #include "Biquad.h"
 #include "BleedGuard.h"     // 2.3
 #include "ChordTracker.h"
+#include "DiffuseHall.h"
 #include "DoubleString.h"   // 2.2
 #include "Harmonizer.h"
 #include "Intonation.h"     // 2.4
@@ -290,10 +291,19 @@ private:
     void  fillOutputMeter (const Settings& s) noexcept;   // 2.3: midiOut, audioOut, silentWhy
     void  tapHop (const Settings& s, int offset, bool audio, bool octaveAudio) noexcept;   // 2.3: the diagnosis recording
     HopTap* hopTap = nullptr;                             // 2.3
-    void  crossfadeModes (const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept;
+    void  crossfadeModes (const float* input, float* left, float* right, int numSamples, const Settings& s,
+                          float* sendL = nullptr, float* sendR = nullptr) noexcept;
     // 2.4: the audio voices and the dry violin through the piezo EQ (in chunks of eqBuffer); the detection
     // keeps the raw input. toneEst follows the raw input while the audio harmonizer runs.
-    void  renderVoices (bool octaveAudio, const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept;
+    void  renderVoices (bool octaveAudio, const float* input, float* left, float* right, int numSamples, const Settings& s,
+                        float* sendL = nullptr, float* sendR = nullptr) noexcept;
+    void  mixHall (const float* sendL, const float* sendR, float* left, float* right,
+                   int numSamples, bool enabled) noexcept;
+    void  resetHall() noexcept;
+    DiffuseHall hall;
+    std::vector<float> hallSendL, hallSendR, hallFadeL, hallFadeR, hallWetL, hallWetR;
+    float hallBlend = 0.0f, hallBlendStep = 1.0f;
+    int hallClip = 0, hallClipSamples = 0;
     StringToneEstimator toneEst;
     PiezoEq piezo;
     std::vector<float> eqBuffer;

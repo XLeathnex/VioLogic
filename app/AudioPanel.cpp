@@ -44,10 +44,14 @@ namespace
     constexpr int kTopY = kColumnsY + 2;                 // centred on the curves' titles
     constexpr int kSep1Y = kTopY + 116;                  // 296: under the trim
     constexpr int kDropY = kSep1Y + 10;                  // switch row 328 .. 354
+    constexpr int kOffsetAudioX = kRightX + kSwitchW + 24;    // beside Drop-Voicing
+    static_assert (kOffsetAudioX + kSwitchW <= kMargin + kContentW, "the offset switch fits next to Drop-Voicing");
     // trim under the level | ensemble, coupling, 2.3: pitch smoothing (under the coupling), spread
     constexpr int kBlockY[] = { kTopY + 58, kTopY, kDropY + 62, kDropY + 120, kDropY + 236, kDropY + 178 };
-    constexpr int kSep2Y = kBlockY[4] + kSliderOffset + kSliderH + 14;   // 600 (2.3: the spread is the lowest block)
-    constexpr int kApplyY = kSep2Y + 10;                 // the name line; the button 574 .. 600
+    constexpr int kHallX = kRightX + kRightW - kSwitchW;
+    constexpr int kHallY = kBlockY[4] + kSliderOffset + kSliderH + 6;   // beneath the stereo slider
+    constexpr int kSep2Y = kHallY + kSwitchH + 6;
+    constexpr int kApplyY = kSep2Y + 10;                 // the name line over the bulk apply button
     constexpr int kApplyW = 264, kApplyH = 26;
     constexpr int kLampSize = 10, kLampX = kRightX + 192;   // the clip lamp on the trim's name line
     static_assert (kApplyY + kRowOffset + kApplyH <= kColumnsBottom, "the last control ends inside the columns");
@@ -128,6 +132,16 @@ namespace
         "Harmoniestimme eine Oktave tiefer, im Register von Bratsche und Cello. Das gibt ein warmes Fundament statt "
         "schriller Cluster \xc3\xbc" "ber der Melodie. Standard: An. Aus, wenn die Stimmen bewusst \xc3\xbc" "ber der "
         "Geige liegen sollen.";
+
+    const char* const kOffsetAudioTip =
+        "Harmonie-Offset aus dem Hauptfenster auch auf Audio anwenden. \xe2\x88\x92" "50 % halbiert den Pegel "
+        "der verschobenen Stimmen; der Grundton wird nicht direkt abgesenkt. "
+        "Der Wet-Limiter bleibt aktiv. Aus (Standard): Der Offset wirkt nur auf MIDI. Geh\xc3\xb6rt zum Sound-Preset.";
+
+    const char* const kHallTip =
+        "Kurze Striche und Tonwechsel klingen in einem dichten Stereo-Hall aus, statt ein St\xc3\xbc" "ck des "
+        "Bogenstrichs erneut abzuspielen. Das direkte Geigensignal und MIDI bleiben unver\xc3\xa4ndert. "
+        "Bewusst gehaltene Harmonien (Freeze) bleiben eine Schleife. Standard: Aus. Geh\xc3\xb6rt zum Sound-Preset.";
 
     const char* const kEnsembleTip =
         "Ensemble-Entkopplung (Humanize): Bei 100 % kommt jede Harmoniestimme etwas sp\xc3\xa4ter (Stimme 1: 8 bis "
@@ -328,6 +342,8 @@ AudioPanel::AudioPanel (const Values& v, const juce::String& info)
       onSwitch (1, U (kMainTip)),
       dropSwitch (2, U (kDropTip)),
       dryKillSwitch (3, U (kWetTip)),
+      offsetAudioSwitch (4, U (kOffsetAudioTip)),
+      hallSwitch (5, U (kHallTip)),
       formantEditor (U ("Formantkorrektur (Korpus)"), vm::curve::kFormantLow, vm::curve::kFormantHigh, false, formatPercent),
       hiCutEditor (U ("High-Cut (Wet)"), vm::curve::kHiCutLowHz, vm::curve::kHiCutHighHz, true, formatKilohertz),
       levelEditor (U ("Pegel je Saite"), vm::curve::kLevelLowDb, vm::curve::kLevelHighDb, false, formatDecibel)
@@ -383,7 +399,9 @@ AudioPanel::AudioPanel (const Values& v, const juce::String& info)
     onSwitch.set (current.on);
     dropSwitch.set (current.dropVoicing);
     dryKillSwitch.set (current.dryKill);
-    for (auto* s : { &onSwitch, &dropSwitch, &dryKillSwitch })
+    offsetAudioSwitch.set (current.harmonyOffsetAudio);
+    hallSwitch.set (current.harmonyHall);
+    for (auto* s : { &onSwitch, &dropSwitch, &dryKillSwitch, &offsetAudioSwitch, &hallSwitch })
     {
         addAndMakeVisible (s->row);
         s->offButton.onClick = [this] { changed(); };
@@ -505,6 +523,8 @@ void AudioPanel::setValues (const Values& v)
     onSwitch.set (v.on);
     dropSwitch.set (v.dropVoicing);
     dryKillSwitch.set (v.dryKill);
+    offsetAudioSwitch.set (v.harmonyOffsetAudio);
+    hallSwitch.set (v.harmonyHall);
 
     if (v.formant != formantEditor.getCurve())
         formantEditor.setCurve (v.formant);
@@ -541,6 +561,8 @@ void AudioPanel::showEnabledState()
     levelEditor.setEnabled (on);
     clipLamp.setAlpha (on ? 1.0f : 0.5f);
     dropSwitch.row.setEnabled (on);
+    offsetAudioSwitch.row.setEnabled (on);
+    hallSwitch.row.setEnabled (on);
     applyAllButton.setEnabled (on);
     for (auto& b : blocks)
         b.slider.setEnabled (on);
@@ -564,6 +586,8 @@ void AudioPanel::changed()
     current.piezoTame = (float) (eqBlocks[0].slider.getValue() / 100.0);       // 2.4
     current.lowPresenceDb = (float) eqBlocks[1].slider.getValue();
     current.dryKill = dryKillSwitch.isOn();
+    current.harmonyOffsetAudio = offsetAudioSwitch.isOn();
+    current.harmonyHall = hallSwitch.isOn();
 
     showEnabledState();
     repaint();
@@ -757,8 +781,10 @@ void AudioPanel::resized()
     clipLamp.setBounds (kLampX, kBlockY[0] + (kNameH - kLampSize) / 2, kLampSize, kLampSize);
 
     dropSwitch.row.setBounds (kRightX, kDropY + kRowOffset, kSwitchW, kSwitchH);
+    offsetAudioSwitch.row.setBounds (kOffsetAudioX, kDropY + kRowOffset, kSwitchW, kSwitchH);
     for (size_t i = 0; i < blocks.size(); ++i)
         blocks[i].slider.setBounds (kRightX, kBlockY[i] + kSliderOffset, kRightW, kSliderH);
+    hallSwitch.row.setBounds (kHallX, kHallY, kSwitchW, kSwitchH);
     applyAllButton.setBounds (kRightX, kApplyY + kRowOffset, kApplyW, kApplyH);
     for (size_t i = 0; i < eqBlocks.size(); ++i)   // 2.4
         eqBlocks[i].slider.setBounds (kEqBlockX[i], kEqNameY + kSliderOffset, kEqBlockW, kSliderH);
@@ -820,8 +846,15 @@ void AudioPanel::paint (juce::Graphics& g)
     };
 
     nameLine ("Drop-Voicing", {}, kDropY);
+    g.setColour (colour::secondary.withMultipliedAlpha (alpha));
+    g.drawText ("Offset auch in Audio", juce::Rectangle<int> (kOffsetAudioX, kDropY, kMargin + kContentW - kOffsetAudioX, kNameH),
+                juce::Justification::centredLeft, false);
     for (size_t i = 0; i < blocks.size(); ++i)
         nameLine (blocks[i].label, valueText (blocks[i]), kBlockY[i]);
+    g.setFont (font (12.5f));
+    g.setColour (colour::secondary.withMultipliedAlpha (alpha));
+    g.drawText ("Harmonie-Hall", juce::Rectangle<int> (kRightX, kHallY, kHallX - kRightX - 12, kSwitchH),
+                juce::Justification::centredLeft, false);
     nameLine ("Kurven und Pegel", {}, kApplyY);
 
     // 2.4: the piezo EQ band: the two sliders' name lines, and the string / position the EQ follows

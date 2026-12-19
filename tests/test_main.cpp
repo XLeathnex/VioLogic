@@ -18,6 +18,7 @@
 #include "../core/MidiTxMonitor.h"
 #include "../core/StatusFeedback.h"   // 2.2
 #include "../core/DiagExport.h"   // 2.3: the diagnosis recording
+#include "../core/DiffuseHall.h"
 #include "../core/WavFile.h"      // 2.3
 #include "CameraBow.h"
 #include "CameraLogic.h"
@@ -118,6 +119,8 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 // 2.2: detection fixes in the tracker (area A)
 #include "test_detect22.h"
 #include "test_harmonizer.h"
+#include "test_diffuse_hall.h"
+#include "test_hall_integration.h"
 #include "test_v2.h"
 #include "test_settings21.h"
 #include "test_chord.h"
@@ -144,6 +147,7 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_doublestring23.h"   // 2.3: double-string repair
 #include "test_chordfreeze23.h"   // 2.3: Chord Freeze step mode
 #include "test_diag23.h"   // 2.3: the diagnosis recording
+#include "test_audio_offset.h"
 #include "test_audio23.h"   // 2.3 (A): harmonizer pitch guard, pitch smoothing, "Ganz sicher"
 #include "test_audio231.h"   // 2.3.1: ringing out under In, the common period of two strings, FV in audio
 #include "test_24t.h"   // 2.4 (T): the target-note and intonation display
@@ -1157,6 +1161,13 @@ struct TestCase
 };
 
 const TestCase kTests[] = {
+    { "diffuse hall: impulse density and stereo", diffuseHallDensity },
+    { "diffuse hall: short bow and overlap", diffuseHallShortBow },
+    { "diffuse hall: decay and filters", diffuseHallDecayFilters },
+    { "diffuse hall: lifecycle and automation", diffuseHallLifecycle },
+    { "hall integration: legacy release and short notes", hallIntegrationLegacyAndShortNotes },
+    { "hall integration: dry routing and mode changes", hallIntegrationRoutingAndModes },
+    { "hall integration: old presets and Freeze", hallIntegrationPresetsAndFreeze },
     { "MIDI TX monitor: session privacy", midiTxSession },
     { "MIDI TX monitor: actual output kinds", midiTxClassifiesOutput },
     { "MIDI TX monitor: bounded observation", midiTxBounded },
@@ -1335,6 +1346,9 @@ const TestCase kTests[] = {
     // 2.2: audio harmonizer
     { "harmonizer 2.2: level, tone per voice, root, freeze, limiter", harmonizer22 },
     { "harmonizer 2.2: engine voice targets", harmonizer22Engine },
+    { "audio offset: routed gain and MIDI trace", audioOffsetRoutedGain },
+    { "audio offset: held root and shifted gain", audioOffsetFrozenGain },
+    { "audio offset: preset compatibility", audioOffsetPreset },
     // 2.2: audio and MIDI harmony together (glissando lock, jump guard, double-string switch)
     { "integration 2.2: audio and MIDI congruent", integration22Congruent },
     { "integration 2.2: locked voices, bend and vibrato", integration22LockBend },

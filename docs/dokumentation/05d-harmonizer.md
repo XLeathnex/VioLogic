@@ -113,6 +113,12 @@ stören bei tiefen Stimmen mehr als bei hohen. Ein einzelner Wert ist für den g
 - **Trocken weglassen** (`dryKill`): Der Originalklang der Geige wird nicht ausgegeben, etwa wenn er
   schon über einen anderen Weg zum Pult geht. „Grundton in Harmonien“ (`Frame::root`) mischt dann die
   unverarbeitete Geige in die nasse Summe, damit der Grundton im Akkord bleibt.
+- **Offset auch in Audio** (`harmonyOffsetAudio`): Der MIDI-Regler „Harmonie-Offset“ kann
+  zusätzlich die verschobenen Audio-Stimmen absenken. −50 % halbiert ihre Amplitude (rund −6 dB),
+  auch in gehaltenen Harmonien und Double-String-Oktaven. Der Regler verschiebt keine Tonhöhen
+  und verändert den Grundton vor dem Limiter nicht. Der bestehende Wet-Limiter kann weiterhin
+  auf Spitzen der gesamten nassen Summe reagieren.
+  Aus (Voreinstellung und ältere Presets): Der Regler wirkt nur auf MIDI.
 
 ### Akkordwechsel, Schleifen und Freeze
 
@@ -133,6 +139,24 @@ stören bei tiefen Stimmen mehr als bei hohen. Ein einzelner Wert ist für den g
   Stimmen gerade waren (Anschwellen über 6 dB in 45 Aufnahmen: 96 → 11 von 582 Absetzern).
 - **Freeze** setzt mit 60 ms Überblendung ein und aus; Step-Freeze (2.3) nimmt den gerade gespielten
   Ton in eine neue Schleife (`Frame::refreeze`, `trackPeriod`).
+
+### Diffuser Ausklang der Harmoniestimmen
+
+Der optionale Klangmodus mit Sound-Preset-Schlüssel `harmonyHall` ist standardmäßig aus. Aus
+bleibt das bisherige Verhalten. An ersetzen kurze Blenden und ein gemeinsamer Stereo-Hall die
+gewöhnlichen Audio-Schleifen bei Tonwechsel und Bogenende. So wird für den Ausklang kein älteres
+Stück eines Bogenstrichs erneut abgespielt. Ein absichtlich gehaltenes **Freeze** bleibt eine
+Schleife. MIDI, Tonhöhenerkennung und die MIDI-Wirkung von Spiel-Überlappung und Ausklingen
+bleiben unverändert.
+
+Der Hall bekommt nur die hörbaren Harmoniestimmen, einschließlich eines ausdrücklich gewählten
+Grundtons im Wet-Modus, nicht das direkte Geigensignal. Beim Wechsel in den oder aus dem
+Double-String-Modus bekommt er dieselbe Überblendung der Stimmen und läuft selbst weiter.
+Kurze gestaffelte Streustufen verteilen den Anschlag vor einem gedämpften Netz aus acht
+Verzögerungen. Die Grundeinstellung ist 2,4 Sekunden nominelle Abklingzeit (tiefe und hohe
+Frequenzen klingen durch die Filter verschieden lang) und 12 ms Vorverzögerung. Der Hall wird
+parallel zugemischt. Bei knappem Pegelspielraum wird nur der Hallanteil begrenzt; der direkte
+Klang wird dafür nicht leiser.
 
 ### Die Knackser von 2.2 und ihre Ursache (2.3)
 

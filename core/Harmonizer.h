@@ -51,6 +51,7 @@ public:
         bool  mute = false;           ///< 2.3: "Ganz sicher": the pitch is in doubt; the live voices fade out within
                                       ///< a few ms (what still rings on too) and none start until it is false again.
                                       ///< The marks keep following the tone; the root (Frame::root) is not affected.
+        int   frozenRootVoice = -1;   ///< index in semitones of the included root when it is a frozen grain stream
     };
 
     Harmonizer();
@@ -72,7 +73,8 @@ public:
         voice at its own target pitch), harmonyLevelCurve (at the pitch being
         played, on top of harmonyGainDb), harmonyTrimDb (the voices and the
         root, not the dry), ensemble, stereoSpread, harmonyGainDb, dryKill, overlapMs,
-        releaseMs. (audioHarmony, vibratoCoupling, dropVoicing, rootInHarmony
+        releaseMs, harmonyOffsetAudio and harmonyOffset (attenuate shifted voices only).
+        (audioHarmony, vibratoCoupling, dropVoicing, rootInHarmony
         and glissLock are the caller's business: it decides whether to call
         this at all and where the voices lie.)
 
@@ -81,6 +83,11 @@ public:
         dryKill the violin as the root), through a soft limiter that leaves
         everything below about -3 dBFS alone. */
     void process (const float* input, float* left, float* right, int numSamples, const Settings&) noexcept;
+
+    /** Same rendering, also writes the limited harmony-only stereo send
+        (including the root if it belongs to the harmony). All outputs distinct. */
+    void processWithHarmonySend (const float* input, float* left, float* right, int numSamples,
+                                 const Settings&, float* sendLeft, float* sendRight) noexcept;
 
     /** 2.2: the trimmed input, the wet sum or the output (dry + wet) reached full scale within the last ~300 ms (clip LED). */
     bool clipping() const noexcept;

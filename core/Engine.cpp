@@ -29,6 +29,9 @@ namespace
     constexpr double kLockBendMs = 80.0;         // glissando lock: the voices settle on their notes over about this
     constexpr float  kVibratoSemis = 0.6f;       // glissando lock: the coupled vibrato moves the voices at most this far,
     constexpr double kVibratoRampMs = 60.0;      // ... and comes and goes over this (a rest found, a slide again)
+    constexpr int kHallBlockSamples = 4096;      // exceeds native host's 256-sample calls
+    constexpr float kHallReturnGain = 0.30f;     // parallel send; dry and direct voices keep their levels
+    constexpr float kHallCeiling = 0.999f;
     constexpr double kModeFadeMs = 20.0;         // double-string mode switched mid-note: crossfade of the two processors
     // 2.3: Tonhöhen-Glättung (Settings::harmonyPitchSmoothing)
     constexpr double kPitchSmoothMaxMs = 150.0;  // the time constant at 100 %
@@ -93,6 +96,17 @@ void Engine::prepare (double sampleRate)
     autoKey.forgetNote();
     lastRevoices = stage.revoiceCount();
     harmonizer.prepare (fsIn);
+    hall.prepare (fsIn);
+    hallBlendStep = (float) (1.0 / (0.020 * fsIn));
+    hallClipSamples = (int) (0.300 * fsIn);
+    hallSendL.assign (kHallBlockSamples, 0.0f);
+    hallSendR.assign (kHallBlockSamples, 0.0f);
+    hallFadeL.assign (512, 0.0f);
+    hallFadeR.assign (512, 0.0f);
+    hallWetL.assign (512, 0.0f);
+    hallWetR.assign (512, 0.0f);
+    hallBlend = 0.0f;
+    hallClip = 0;
     harmonizerSec = 0.0;   // 2.2
     harmonizerOn = false;
     frame = Harmonizer::Frame();
@@ -141,6 +155,7 @@ void Engine::reset()
     autoKey.forgetNote();   // 2.4: the key found stays
     toneEst.reset();   // 2.4
     piezo.reset();
+    resetHall();
     hopFill = 0;
     decimPhase = 0;
     currentMeter = Meter();
@@ -226,6 +241,15 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
     // last analysis found; the new state takes effect right after its hop.
     const bool hasOutput = left != nullptr && right != nullptr;
     const bool audio = hasOutput && settings.audioHarmony && settings.enabled;
+    const bool hallOn = audio && settings.harmonyHall;
+    // Keep the normal block's exact render/crossfade order, including outgoing
+    // piezo EQ. For an oversized caller block, render and mix contiguous spans
+    // instead of growing a real-time buffer.
+    const bool deferHall = hallOn && numSamples <= (int) hallSendL.size();
+    float* const sendL = deferHall ? hallSendL.data() : nullptr;
+    float* const sendR = deferHall ? hallSendR.data() : nullptr;
+    if (! audio && (hallBlend > 0.0f || hallClip > 0))
+        resetHall(); // master/bus off is still a hard mute
     const bool audioBefore = harmonizerOn;   // 2.2
     if (audio != harmonizerOn)
     {
@@ -315,7 +339,8 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
             if (octaveAudio)   // 2.2
             {
                 const auto started = std::chrono::steady_clock::now();   // 2.2: harmonizerSeconds(), the OctaveShifter too
-                renderVoices (true, input + spanStart, left + spanStart, right + spanStart, i + 1 - spanStart, settings);   // 2.4
+                renderVoices (true, input + spanStart, left + spanStart, right + spanStart, i + 1 - spanStart, settings,
+                              sendL ? sendL + spanStart : nullptr, sendR ? sendR + spanStart : nullptr);   // 2.4
                 spanStart = i + 1;
                 octaves.setState (DoubleString::octaveShifts (settings), DoubleString::rootVoice (settings),
                                   stage.isSounding() && (tracker.isActive() || currentMeter.levelDb >= settings.gateOffDb),
@@ -328,7 +353,8 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
             else if (audio)
             {
                 const auto started = std::chrono::steady_clock::now();   // 2.2: harmonizerSeconds(), the frame too
-                renderVoices (false, input + spanStart, left + spanStart, right + spanStart, i + 1 - spanStart, settings);   // 2.4
+                renderVoices (false, input + spanStart, left + spanStart, right + spanStart, i + 1 - spanStart, settings,
+                              sendL ? sendL + spanStart : nullptr, sendR ? sendR + spanStart : nullptr);   // 2.4
                 spanStart = i + 1;
                 updateHarmonizerFrame (settings);
                 harmonizer.setFrame (frame);
@@ -345,10 +371,11 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
         const auto started = std::chrono::steady_clock::now();   // 2.2: harmonizerSeconds()
         if (spanStart < numSamples)
         {
-            renderVoices (octaveAudio, input + spanStart, left + spanStart, right + spanStart, numSamples - spanStart, settings);   // 2.4
+            renderVoices (octaveAudio, input + spanStart, left + spanStart, right + spanStart, numSamples - spanStart, settings,
+                          sendL ? sendL + spanStart : nullptr, sendR ? sendR + spanStart : nullptr);   // 2.4
         }
-        if (modeFadePos < modeFadeLen)
-            crossfadeModes (input, left, right, numSamples, settings);   // 2.2
+        if (modeFadePos < modeFadeLen && (! hallOn || deferHall))
+            crossfadeModes (input, left, right, numSamples, settings, sendL, sendR);   // 2.2
         harmonizerSec += std::chrono::duration<double> (std::chrono::steady_clock::now() - started).count();
     }
     else
@@ -361,6 +388,14 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
     else
         currentMeter.harmonyClip = octaves.clipping();   // 2.2: trimmed input or output at full scale, held 300 ms
 
+    if (deferHall || (audio && ! hallOn && hallBlend > 0.0f))
+    {
+        const auto started = std::chrono::steady_clock::now();
+        mixHall (sendL, sendR, left, right, numSamples, hallOn && settings.harmonyGainDb > -60.0f);
+        harmonizerSec += std::chrono::duration<double> (std::chrono::steady_clock::now() - started).count();
+    }
+    currentMeter.harmonyClip = currentMeter.harmonyClip || hallClip > 0;
+
     fillOutputMeter (settings);   // 2.3
     filterMidiOutputs (settings, midiFrom, out);   // 2.2: MIDI-Hauptstimme / MIDI-Harmonien
 }
@@ -369,14 +404,29 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
 // input through the piezo EQ, in chunks of eqBuffer; every sample passes the EQ once, in order. The EQ
 // follows the string-brightness index; the detection above keeps the raw input.
 void Engine::renderVoices (bool octaveAudio, const float* input, float* left, float* right, int numSamples,
-                           const Settings& s) noexcept
+                           const Settings& s, float* sendL, float* sendR) noexcept
 {
     const int chunk = std::max (1, (int) eqBuffer.size());
     for (int at = 0; at < numSamples; at += chunk)
     {
         const int n = std::min (chunk, numSamples - at);
         piezo.process (input + at, eqBuffer.data(), n, toneEst.index(), s);
-        if (octaveAudio)
+        if (s.harmonyHall)
+        {
+            float* const stemL = sendL ? sendL + at : hallSendL.data();
+            float* const stemR = sendR ? sendR + at : hallSendR.data();
+            if (octaveAudio)
+                octaves.processWithHarmonySend (eqBuffer.data(), left + at, right + at, n, s, stemL, stemR);
+            else
+                harmonizer.processWithHarmonySend (eqBuffer.data(), left + at, right + at, n, s, stemL, stemR);
+            if (! sendL)
+            {
+                if (modeFadePos < modeFadeLen)
+                    crossfadeModes (input + at, left + at, right + at, n, s, stemL, stemR);
+                mixHall (stemL, stemR, left + at, right + at, n, s.harmonyGainDb > -60.0f);
+            }
+        }
+        else if (octaveAudio)
             octaves.process (eqBuffer.data(), left + at, right + at, n, s);
         else
             harmonizer.process (eqBuffer.data(), left + at, right + at, n, s);
@@ -420,7 +470,8 @@ void Engine::fillOutputMeter (const Settings& s) noexcept
 
 // 2.2: double-string mode switched while the audio harmony sounds: the outgoing processor plays on
 // with what it was last told and is crossfaded against the incoming one (linear, kModeFadeMs)
-void Engine::crossfadeModes (const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept
+void Engine::crossfadeModes (const float* input, float* left, float* right, int numSamples, const Settings& s,
+                             float* sendL, float* sendR) noexcept
 {
     const int chunk = (int) fadeL.size();
     if (chunk <= 0)
@@ -429,7 +480,11 @@ void Engine::crossfadeModes (const float* input, float* left, float* right, int 
     {
         const int n = std::min ({ chunk, numSamples - start, modeFadeLen - modeFadePos });
         fadeEq.process (input + start, fadeIn.data(), n, toneEst.index(), s);
-        if (fadeFromOctaves)
+        if (sendL && fadeFromOctaves)
+            octaves.processWithHarmonySend (fadeIn.data(), fadeL.data(), fadeR.data(), n, s, hallFadeL.data(), hallFadeR.data());
+        else if (sendL)
+            harmonizer.processWithHarmonySend (fadeIn.data(), fadeL.data(), fadeR.data(), n, s, hallFadeL.data(), hallFadeR.data());
+        else if (fadeFromOctaves)
             octaves.process (fadeIn.data(), fadeL.data(), fadeR.data(), n, s);
         else
             harmonizer.process (fadeIn.data(), fadeL.data(), fadeR.data(), n, s);
@@ -438,10 +493,68 @@ void Engine::crossfadeModes (const float* input, float* left, float* right, int 
             const float in = (float) (modeFadePos + k + 1) / (float) modeFadeLen;
             left[start + k] = left[start + k] * in + fadeL[(size_t) k] * (1.0f - in);
             right[start + k] = right[start + k] * in + fadeR[(size_t) k] * (1.0f - in);
+            if (sendL)
+            {
+                sendL[start + k] = sendL[start + k] * in + hallFadeL[(size_t) k] * (1.0f - in);
+                sendR[start + k] = sendR[start + k] * in + hallFadeR[(size_t) k] * (1.0f - in);
+            }
         }
         modeFadePos += n;
         start += n;
     }
+}
+
+void Engine::resetHall() noexcept
+{
+    hall.reset();
+    hallBlend = 0.0f;
+    hallClip = 0;
+}
+
+void Engine::mixHall (const float* sendL, const float* sendR, float* left, float* right,
+                      int numSamples, bool enabled) noexcept
+{
+    const int chunk = (int) hallWetL.size();
+    // Exactly one hall tick per sample, after both sends are crossfaded.
+    // The effect can keep ringing on silence; a mode switch never resets it.
+    for (int start = 0; start < numSamples && (enabled || hallBlend > 0.0f); start += chunk)
+    {
+        const int n = std::min (chunk, numSamples - start);
+        hall.process (enabled && sendL ? sendL + start : nullptr, enabled && sendR ? sendR + start : nullptr,
+                      hallWetL.data(), hallWetR.data(), n);
+        for (int j = 0; j < n; ++j)
+        {
+            if (hallClip > 0)
+                --hallClip;
+            hallBlend = enabled ? std::min (1.0f, hallBlend + hallBlendStep)
+                                : std::max (0.0f, hallBlend - hallBlendStep);
+
+            const int i = start + j;
+            const float wetL = kHallReturnGain * hallBlend * hallWetL[(size_t) j];
+            const float wetR = kHallReturnGain * hallBlend * hallWetR[(size_t) j];
+            float gain = 1.0f;
+            // Do not limit/turn down the base (which includes the dry violin).
+            // If either return would newly overload it, constrain only the
+            // linked return, leaving any pre-existing overload to its meter.
+            const auto constrain = [&] (float base, float wet)
+            {
+                const float room = kHallCeiling - (wet >= 0.0f ? base : -base);
+                const float amplitude = std::abs (wet);
+                if (amplitude > 0.0f && amplitude > room)
+                    gain = std::min (gain, std::max (0.0f, room) / amplitude);
+            };
+            constrain (left[i], wetL);
+            constrain (right[i], wetR);
+            if (gain < 1.0f)
+                hallClip = hallClipSamples;
+            if (wetL != 0.0f)
+                left[i] += gain * wetL;
+            if (wetR != 0.0f)
+                right[i] += gain * wetR;
+        }
+    }
+    if (! enabled && hallBlend == 0.0f)
+        resetHall();
 }
 
 // 2.2: the clip LED and the voices of the audio harmonizer, for the display (0 while it is off)
@@ -644,7 +757,10 @@ void Engine::updateHarmonizerFrame (const Settings& s) noexcept
         // violin is not heard (dryKill) and rootInHarmony is on, it loops like the other voices
         // (unshifted, unfiltered: see Harmonizer); with the violin heard it stays as in 2.1.
         if (s.rootInHarmony && s.dryKill && frozenUnison && frame.voiceCount < Harmonizer::kMaxVoices)
+        {
+            frame.frozenRootVoice = frame.voiceCount;
             frame.semitones[frame.voiceCount++] = (float) lastRoot - frozenPitch;
+        }
         audioAnchorReset();
         return;
     }

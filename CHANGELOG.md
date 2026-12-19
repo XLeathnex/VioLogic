@@ -2,6 +2,13 @@
 
 Der Abschnitt einer Version erscheint in der App unter Einstellungen, wenn man die Version auswählt.
 
+## In Arbeit
+
+- **Audio-Harmonizer: Offset auch in Audio.** Der vorhandene Harmonie-Offset verändert optional den Pegel der verschobenen Stimmen, ohne ihre Tonhöhen zu ändern oder den Grundton direkt abzusenken. Auch gehaltene Double-String-Oktaven folgen dem Regler. Die Option ist bei bestehenden Presets aus; die MIDI-Ausgabe bleibt unverändert.
+  Synthetisch geprüft: −50 % halbiert die verschobenen Stimmen im normalen und Double-String-Modus; ohne Kopplung sind die Audio-Renderings bei 44,1, 48 und 96 kHz bytegleich. Die Prüfung am Mac steht aus.
+
+- **Harmonie-Hall:** Auf Wunsch klingt nach einem kurzen Strich ein räumlicher Hall aus, statt einen Ausschnitt der vorigen Note neu abzuspielen. Der Effekt ist bei älteren Presets aus und ändert weder das Direktsignal noch das MIDI-Timing. Geprüft mit synthetischen Kurzstrichen bei 44,1 und 48 kHz; Geige, Interface und MainStage sind damit nicht geprüft.
+
 ## 2.5.1
 
 - **MIDI-Monitor** unter Einstellungen: Zeigt live, welche Noten, Controller und Pitch-Bend-Werte

@@ -153,6 +153,7 @@ namespace
     constexpr double kChordCutMs = 30.0;           // a re-voicing ends what still rings on within this
     constexpr double kStartFadeMs = 5.0;           // voices of a new note
     constexpr double kMinReleaseMs = 5.0;
+    constexpr double kHallSourceFadeMs = 12.0;    // only a short live anti-click fade; the hall supplies the decay
     constexpr double kGainSmoothMs = 5.0;
     constexpr double kDryRampMs = 10.0;
 
@@ -295,7 +296,9 @@ struct Harmonizer::Impl
         float lvl = 1.0f, lvlTarget = 1.0f, lvlStep = 1.0f;   // 2.2: the loop's level match, a factor per sample ...
         int lvlWait = 0;                                      // ... after this many samples
         float lvlFinal = 1.0f;                                // ... and where it ends after a hold (bow lift)
+        bool releaseLoop = false;       // ordinary release, not an intentional Freeze capture
         bool dryRoot = false;            // 2.2: the violin itself is the root of this chord (Frame::root)
+        int frozenRootVoice = -1;        // the looped root keeps its level even when shifted voices are offset
         Voice voices[kMaxVoices];
     };
 
@@ -341,6 +344,7 @@ struct Harmonizer::Impl
 
     // --- parameters (from process, used by setFrame too)
     double overlapMs = 0.0, releaseMs = 0.0;
+    bool hallRelease = false;
     double ensemble = 0.0;
     // 2.2: the curves, sanitised once per change
     Curve formantC = curve::defaultFormant(), hiCutC = curve::defaultHiCut(), levelC = curve::defaultLevel();
@@ -353,7 +357,7 @@ struct Harmonizer::Impl
     int delaySize = 1;
 
     // --- output
-    float gain = 0.0f, dryGain = 1.0f;
+    float gain = 0.0f, dryGain = 1.0f, shiftGain = 1.0f;
     bool firstBlock = true;
     // 2.2: input trim, limiter, clip LED
     float trim = 1.0f;
@@ -440,6 +444,7 @@ struct Harmonizer::Impl
         framePeriod = pendingPeriod = keyPeriod = 0.0;
         pendingHops = 0;
         sounding = frozen = false;
+        hallRelease = false;
         lastRefreeze = 0;   // 2.3
         prevCount = 0;
         live = -1;
@@ -456,6 +461,7 @@ struct Harmonizer::Impl
             l.lvlStep = 1.0f;
             l.lvlWait = 0;
             l.dryRoot = false;
+            l.frozenRootVoice = -1;
             for (Voice& v : l.voices)
                 v.grainCount = 0;
         }
@@ -829,6 +835,7 @@ struct Harmonizer::Impl
         if (l.capture >= 0)
             --caps[l.capture].users;
         l.capture = slot;
+        l.releaseLoop = false;
         // 2.2: the level match is ramped in from where the voices are (it was switched at the next grain).
         // A bow lift (the drop is confirmed) holds what the voices had, not the loop's own level, which
         // made the harmony swell by 9..20 dB, and then settles at the smoothed level of the lift (if lower).
@@ -850,7 +857,22 @@ struct Harmonizer::Impl
         }
     }
 
-    int newLayer (int count, const float* semis, double fadeInMs, bool root) noexcept
+    void endOrdinaryLayer (Layer& layer, double fadeMs, bool bowLift = false) noexcept
+    {
+        if (hallRelease)
+        {
+            // Do not seed the diffuse tail with a second play of the bow.
+            fadeOut (layer, std::min (fadeMs, kHallSourceFadeMs));
+        }
+        else
+        {
+            useCapture (layer, capture (false), bowLift);
+            layer.releaseLoop = layer.capture >= 0;
+            fadeOut (layer, fadeMs);
+        }
+    }
+
+    int newLayer (int count, const float* semis, double fadeInMs, bool root, int frozenRootVoice = -1) noexcept
     {
         int idx = -1, fading = 0;
         for (int i = 0; i < kLayers; ++i)
@@ -886,6 +908,7 @@ struct Harmonizer::Impl
         Layer& l = layers[idx];
         l.state = State::Active;
         l.capture = -1;
+        l.releaseLoop = false;
         l.count = count;
         l.env = 0.0f;
         l.fadeInInc = (float) (1.0 / (std::max (1.0, fadeInMs) * 0.001 * fs));
@@ -894,6 +917,7 @@ struct Harmonizer::Impl
         l.lvlStep = 1.0f;
         l.lvlWait = 0;
         l.dryRoot = root;
+        l.frozenRootVoice = frozenRootVoice;
         const float src = sourceNote (l);
         for (int i = 0; i < kMaxVoices; ++i)
         {
@@ -1032,7 +1056,7 @@ struct Harmonizer::Impl
             const int old = live;
             if (slot >= 0)
             {
-                live = newLayer (count, semis, kFreezeFadeMs, root);
+                live = newLayer (count, semis, kFreezeFadeMs, root, in.frozenRootVoice);
                 if (live >= 0)
                 {
                     useCapture (layers[live], slot);
@@ -1061,7 +1085,7 @@ struct Harmonizer::Impl
             const int slot = capture (true);
             if (slot >= 0)
             {
-                const int next = newLayer (count, semis, kFreezeFadeMs, root);
+                const int next = newLayer (count, semis, kFreezeFadeMs, root, in.frozenRootVoice);
                 if (next >= 0)
                 {
                     useCapture (layers[next], slot);
@@ -1077,7 +1101,7 @@ struct Harmonizer::Impl
             if (slot >= 0)
             {
                 const int old = live;
-                const int next = newLayer (count, semis, kFreezeFadeMs, root);
+                const int next = newLayer (count, semis, kFreezeFadeMs, root, in.frozenRootVoice);
                 if (next >= 0)
                 {
                     useCapture (layers[next], slot);
@@ -1122,7 +1146,7 @@ struct Harmonizer::Impl
                 Layer& old = layers[live];
                 const int slot = old.capture;
                 fadeOut (old, std::max (kShortFadeMs, overlapMs));
-                live = newLayer (count, semis, kShortFadeMs, root);
+                live = newLayer (count, semis, kShortFadeMs, root, in.frozenRootVoice);
                 if (live >= 0)
                     useCapture (layers[live], slot);
             }
@@ -1160,15 +1184,13 @@ struct Harmonizer::Impl
             else if (change)
             {
                 Layer& old = layers[live];
-                useCapture (old, capture (false));
-                fadeOut (old, revoiceFade ? kShortFadeMs : std::max (kShortFadeMs, overlapMs));
+                endOrdinaryLayer (old, revoiceFade ? kShortFadeMs : std::max (kShortFadeMs, overlapMs));
                 live = newLayer (count, semis, kShortFadeMs, root);
             }
-            else if (bowStopped && releaseMs > 0.0)
+            else if (bowStopped && (releaseMs > 0.0 || hallRelease))
             {
                 Layer& old = layers[live];
-                useCapture (old, capture (false), true);
-                fadeOut (old, releaseMs);
+                endOrdinaryLayer (old, hallRelease ? std::max (kMinReleaseMs, releaseMs) : releaseMs, true);
                 live = -1;
                 heldOff = true;
             }
@@ -1176,14 +1198,14 @@ struct Harmonizer::Impl
         else if (live >= 0)
         {
             Layer& old = layers[live];
-            useCapture (old, capture (false));
-            fadeOut (old, std::max (kMinReleaseMs, releaseMs));
+            endOrdinaryLayer (old, std::max (kMinReleaseMs, releaseMs));
             live = -1;
         }
 
         if (live >= 0 && ! change)
         {
             Layer& l = layers[live];
+            l.frozenRootVoice = in.frozenRootVoice;
             for (int i = 0; i < count && i < l.count; ++i)
                 l.voices[i].semis = semis[i];
         }
@@ -1341,7 +1363,9 @@ struct Harmonizer::Impl
     }
 
     //==========================================================================
-    void process (const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept
+    template<bool withSend>
+    void process (const float* input, float* left, float* right, int numSamples, const Settings& s,
+                  float* sendLeft, float* sendRight) noexcept
     {
         if (numSamples <= 0)
             return;
@@ -1350,8 +1374,14 @@ struct Harmonizer::Impl
         ensemble  = (double) clampf (s.ensemble, 0.0f, 1.0f);
         overlapMs = (double) clampf (s.overlapMs, 0.0f, 1500.0f);
         releaseMs = (double) clampf (s.releaseMs, 0.0f, 3000.0f);
+        if (! hallRelease && s.harmonyHall)
+            for (Layer& layer : layers)
+                if (layer.releaseLoop)
+                    fadeOut (layer, kHallSourceFadeMs); // switching during an ordinary release
+        hallRelease = s.harmonyHall;
         const float spread = clampf (s.stereoSpread, 0.0f, 1.0f);
         const float dryTarget = s.dryKill ? 0.0f : 1.0f;
+        const float shiftTarget = audioHarmonyShiftGain (s);
         // 2.2: the trim acts on what the voices are made from (and the root they bring), not on the dry violin
         const float trimTarget = (float) std::pow (10.0, (double) clampf (s.harmonyTrimDb, -24.0f, 12.0f) / 20.0);
 
@@ -1387,6 +1417,7 @@ struct Harmonizer::Impl
         {
             gain = gainTarget;
             dryGain = dryTarget;
+            shiftGain = shiftTarget;
             trim = trimTarget;
             firstBlock = false;
         }
@@ -1440,6 +1471,11 @@ struct Harmonizer::Impl
             if (tracking && (double) written >= nextRefine)
                 refine();
 
+            if (differs (shiftGain, shiftTarget))
+            {
+                const float next = shiftGain + (shiftTarget - shiftGain) * (float) gainCoeff;
+                shiftGain = differs (next, shiftGain) ? next : shiftTarget;
+            }
             const double t = (double) (written - 1);
             const uint32_t writeAt = (uint32_t) ((uint64_t) (written - 1) & delayMask);
             float busL = 0.0f, busR = 0.0f, rootAmt = 0.0f;
@@ -1516,6 +1552,10 @@ struct Harmonizer::Impl
                         y = line[(writeAt - (uint32_t) v.delay) & delayMask];
                     }
 
+                    // After delay/release, before the shared wet gain and limiter. The dry or looped
+                    // root keeps its original gain, as does the live root added below.
+                    if (shiftGain < 1.0f && vi != l.frozenRootVoice)
+                        y *= shiftGain;
                     v.gL += v.dL;
                     v.gR += v.dR;
                     busL += y * v.gL;
@@ -1538,6 +1578,8 @@ struct Harmonizer::Impl
             {
                 left[i] = d;
                 right[i] = d;
+                if constexpr (withSend)
+                    sendLeft[i] = sendRight[i] = 0.0f;
                 continue;
             }
 
@@ -1570,6 +1612,11 @@ struct Harmonizer::Impl
                 wr *= g;
             }
 
+            if constexpr (withSend)
+            {
+                sendLeft[i] = (float) wl;
+                sendRight[i] = (float) wr;
+            }
             left[i] = d + (float) wl;
             right[i] = d + (float) wr;
             if (std::max (std::abs (left[i]), std::abs (right[i])) >= kClipLevel)
@@ -1599,7 +1646,13 @@ int  Harmonizer::latencySamples (float p) const noexcept      { return impl->lat
 
 void Harmonizer::process (const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept
 {
-    impl->process (input, left, right, numSamples, s);
+    impl->process<false> (input, left, right, numSamples, s, nullptr, nullptr);
+}
+
+void Harmonizer::processWithHarmonySend (const float* input, float* left, float* right, int numSamples,
+                                         const Settings& s, float* sendLeft, float* sendRight) noexcept
+{
+    impl->process<true> (input, left, right, numSamples, s, sendLeft, sendRight);
 }
 
 bool Harmonizer::clipping() const noexcept      { return impl->clipHold > 0; }

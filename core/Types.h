@@ -6,6 +6,8 @@
 #include "Scale.h"
 #include "StringTone.h"   // 2.4: tone::Print
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -172,6 +174,8 @@ struct Settings
 
     // --- the harmony as sound: the violin's own tone, shifted (Harmonizer)
     bool         audioHarmony   = false;
+    bool         harmonyOffsetAudio = false; ///< also apply harmonyOffset to shifted audio voices (old presets: MIDI only)
+    bool         harmonyHall    = false;    ///< diffuse audio-harmony tail instead of ordinary captured release loops
     Curve        formantCurve   = curve::defaultFormant(); ///< over the played pitch: share of the body resonance the voices keep (1: it stays where it is, 0: it moves with the pitch)
     Curve        hiCutCurve     = curve::defaultHiCut();   ///< over the played pitch: cut-off in Hz of the low-pass (12 dB/oct) on the voices only
     bool         dropVoicing    = true;     ///< chords of three notes or more, played from A4 up: the highest voice an octave lower
@@ -225,6 +229,13 @@ struct Settings
     // replaces the frozen chord with the one played now (OutputStage R7f). Not stored.
     unsigned     freezeHarmonyStep = 0;
 };
+
+/** The optional linear amplitude factor for shifted audio voices, not for the played root. */
+inline float audioHarmonyShiftGain (const Settings& s) noexcept
+{
+    return s.harmonyOffsetAudio && std::isfinite (s.harmonyOffset)
+        ? 1.0f + std::clamp (s.harmonyOffset, -0.5f, 0.0f) : 1.0f;
+}
 
 /** The voices of the harmony as a template (see scale::voices): the Total Free
     Voicing's own, those of a preset voicing that were edited, or else the

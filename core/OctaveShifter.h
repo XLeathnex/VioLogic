@@ -24,6 +24,7 @@
 #include "Biquad.h"
 #include "Types.h"
 
+#include <array>
 #include <vector>
 
 namespace vm
@@ -69,13 +70,20 @@ public:
 
     /** `left`/`right` receive the output (they must not overlap the input).
         Uses harmonyTrimDb, harmonyGainDb, harmonyLevelCurve, hiCutCurve,
-        stereoSpread, dryKill and releaseMs. */
+        stereoSpread, dryKill, releaseMs and the optional shifted-voice harmony offset. */
     void process (const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept;
+
+    /** Same rendering, also writes the limited harmony-only stereo send. */
+    void processWithHarmonySend (const float* input, float* left, float* right, int numSamples,
+                                 const Settings&, float* sendLeft, float* sendRight) noexcept;
 
     /** The trimmed input, the voices or the output reached full scale within the last ~300 ms (clip LED). */
     bool clipping() const noexcept { return clipHold > 0; }
 
 private:
+    template<bool withSend>
+    void render (const float*, float*, float*, int, const Settings&, float*, float*) noexcept;
+
     struct Head { double pos = 0.0, len = 1.0; };
     struct Voice
     {
@@ -100,6 +108,7 @@ private:
     float  muteGain = 1.0f;            // 2.3: the shifted voices' level under setMuted
     float  keyNote = 0.0f, keyNote2 = 0.0f;
     float  gate = 0.0f, rootLevel = 0.0f, rootL = 0.0f, rootR = 0.0f, gain = 0.0f, dryLevel = 0.0f, trimGain = 0.0f;
+    float  shiftGain = 1.0f;          // optional offset for the octave voices, not the root
     bool   first = true;
 
     // soft limiter and clip LED (as in the Harmonizer)
@@ -109,6 +118,9 @@ private:
     // harmony freeze: the live voices' recent history (before gain and trim, always recorded)
     // and the stretch of it looped while frozen
     std::vector<float> holdL, holdR, loopL, loopR;
+    // Keep the included root alongside the original stereo sum, so the offset can also move
+    // after a freeze without changing the root or the capture's choice of loop length.
+    std::vector<std::array<float, 2>> holdRoot, loopRoot;
     int    holdMask = 0, holdPos = 0, heard = 0;   // heard: samples sounding without a break
     double loopLen = 0.0, loopPos = 0.0;
     bool   freezeWanted = false, frozen = false;

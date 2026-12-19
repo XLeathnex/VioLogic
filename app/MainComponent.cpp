@@ -748,8 +748,9 @@ MainComponent::MainComponent (const Options& o) : options (o)
     setupValue (offsetValue);
     setupSlider (offsetSlider, -50.0, 0.0, 1.0);
     offsetSlider.setDoubleClickReturnValue (true, 0.0);
-    offsetSlider.setTooltip (U ("Senkt die Lautst\xc3\xa4rke und Ausdrucksst\xc3\xa4rke (Velocity & CC11) der Harmoniestimmen relativ zum gespielten Solo-Ton ab. "
-                                "Doppelklick: 0 %."));
+    offsetSlider.setTooltip (U ("Senkt Anschlagst\xc3\xa4rke und Dynamik der MIDI-Harmoniestimmen. "
+                                "Mit \xe2\x80\x9eOffset auch in Audio\xe2\x80\x9c im Audio-Harmonizer werden auch die "
+                                "verschobenen Stimmen leiser. Der Grundton wird durch den Regler nicht abgesenkt. Doppelklick: 0 %."));
     addItem (offsetName, offsetSlider, &offsetValue);
 
     // --- MIDI
@@ -2058,6 +2059,8 @@ AudioPanel::Values MainComponent::audioPanelValues() const
     values.vibratoCoupling = e.vibratoCoupling;
     values.stereoSpread = e.stereoSpread;
     values.harmonyGainDb = e.harmonyGainDb;
+    values.harmonyOffsetAudio = e.harmonyOffsetAudio;
+    values.harmonyHall = e.harmonyHall;
     values.dryKill = e.dryKill;
     // 2.2
     values.harmonyTrimDb = e.harmonyTrimDb;
@@ -2141,6 +2144,8 @@ void MainComponent::showAudioPanel()
         engine.vibratoCoupling = v.vibratoCoupling;
         engine.stereoSpread = v.stereoSpread;
         engine.harmonyGainDb = v.harmonyGainDb;
+        engine.harmonyOffsetAudio = v.harmonyOffsetAudio;
+        engine.harmonyHall = v.harmonyHall;
         engine.dryKill = v.dryKill;
         engine.harmonyTrimDb = v.harmonyTrimDb;      // 2.2
         engine.harmonyLevelCurve = v.level;          // 2.2: the profile's, saved with it
