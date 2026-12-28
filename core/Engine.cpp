@@ -397,7 +397,7 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
         renderVoices (octaveAudio, input + spanStart, left + spanStart, right + spanStart, numSamples - spanStart, settings);
         harmonizerSec += std::chrono::duration<double> (std::chrono::steady_clock::now() - started).count();
     }
-    else
+    else if (! audio)
     {
         modeFadePos = modeFadeLen;   // 2.2: nothing to fade from while the audio harmony is off
     }
