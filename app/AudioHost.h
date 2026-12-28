@@ -50,6 +50,8 @@ public:
         // --- 2.2: the timeline and the performance view
         int   note2 = -1;            ///< the second note (double-string beta) or -1
         float pitch2 = 0.0f;
+        uint64_t harmonyStepState = 0;
+        float artifactReduction = 0.0f;
         bool  jumpBlocked = false;   ///< the jump guard held a leap back since the last snapshot
         bool  glissHeld = false;     ///< the glissando lock held the harmony since the last snapshot
         int   audioVoiceCount = 0;   ///< voices of the audio harmonizer
@@ -98,6 +100,13 @@ public:
     vm::tx::Monitor midiTx;
     VmpPort vmpPort { midiTx };
     void setSettings (const vm::Settings& s) noexcept;
+    void setBlackHoleSelected (bool selected) noexcept
+    {
+        if (selected || wetRequired())
+            vmpPort.dry.store (false);
+        blackHoleSelected.store (selected);
+    }
+    bool wetRequired() const noexcept { return blackHoleSelected.load() || blackHoleOpen.load(); }
 
     /** Sends a controller on the main channel at the next audio block (channel 1
         with MPE). Per slot only the newest value waits: meant for a slow source
@@ -207,6 +216,7 @@ private:
     juce::SpinLock settingsLock;
     vm::Settings sharedSettings;     // guarded by settingsLock
     vm::Settings audioSettings;      // the audio thread's own copy
+    std::atomic<bool> blackHoleSelected { false }, blackHoleOpen { false };
     uint32_t sharedVersion = 0;      // 2.3: the diagnosis recording's version of sharedSettings (guarded by settingsLock)
     uint32_t audioVersion = 0;       // 2.3: ... of audioSettings
     std::atomic<bool>  panic { false };
@@ -219,6 +229,8 @@ private:
     std::atomic<int>   mTriadCount { 0 }, mFrozenNote { -1 };
     std::atomic<int>   mTriad[vm::scale::kMaxVoices];
     std::atomic<bool>  mVoiced { false }, mActive { false }, mHeld { false }, mRunning { false }, mHasInput { false };
+    std::atomic<uint64_t> mHarmonyStepState { 0 };
+    std::atomic<float> mArtifactReduction { 0.0f };
     std::atomic<double> mSampleRate { 0.0 };
     std::atomic<unsigned int> mMidiMessages { 0 };
 

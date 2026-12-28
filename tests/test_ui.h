@@ -366,6 +366,28 @@ void outputRouting()
     check (! routing::keepSavedOutput ("Babyface Pro", outs), "a saved output that is missing is removed");
     check (! routing::keepSavedOutput ("blackhole 2ch", outs), "device names are compared exactly");
     check (! routing::keepSavedOutput ("BlackHole 2ch", {}), "no outputs at all: the saved one is missing");
+    check (routing::blackHole ("BlackHole 2ch") && routing::blackHole ("blackhole 16ch")
+           && routing::blackHole ("Interface + BLACK HOLE 64ch"), "BlackHole drivers and named aggregate devices");
+    check (! routing::blackHole ("Scarlett 2i2") && ! routing::blackHole ("Blackbird") && ! routing::blackHole (""),
+           "other devices leave direct monitoring available");
+
+    // BlackHole is the clock. Input preference order and stale buffers must not change its rate.
+    for (double rate : { 44100.0, 48000.0 })
+    {
+        const auto t = routing::blackHoleTiming (rate, 512, { 96000, 48000, 44100 }, { 32, 64, 128, 512 }, { 128, 512, 64 });
+        check (t.usable() && t.rate == rate && t.buffer == 64, "BlackHole %.0f Hz: shared 64 samples", rate);
+        const auto chosen = routing::blackHoleTiming (rate, 128, { rate }, { 64, 128 }, { 64, 128 });
+        check (chosen.rate == rate && chosen.buffer == 128, "BlackHole %.0f Hz: keep explicit 128 samples", rate);
+    }
+    check (routing::blackHoleTiming (48000, 64, { 48000 }, { 128, 256 }, { 64, 128 }).buffer == 128,
+           "if only 128 samples are common, use them");
+    check (routing::blackHoleTiming (48000, 0, { 48000 }, { 512, 256 }, { 512, 256, 64 }).buffer == 256,
+           "if neither live size is available, take the smallest supported common buffer");
+    check (! routing::blackHoleTiming (44100, 128, { 48000 }, { 128 }, { 128 }).usable()
+           && ! routing::blackHoleTiming (0, 128, { 44100, 48000 }, { 128 }, { 128 }).usable(),
+           "missing or incompatible sample rate: never silently substitute a new clock");
+    check (! routing::blackHoleTiming (48000, 128, { 48000 }, { 128 }, { 64 }).usable(),
+           "the two devices need a shared buffer size");
 
     // --- reconcile: the eight cases of the design
     const std::string mic = "MacBook Pro-Mikrofon", speakers = "MacBook Pro-Lautsprecher", scarlett = "Scarlett 2i2",
@@ -448,6 +470,22 @@ void outputRouting()
     }
 
     // --- more edges
+    {
+        auto w = wish;
+        w.output.clear();
+        const auto present = presentWith ({ scarlett }, { speakers, blackhole }, 2, blackhole);
+        routing::InUse use { scarlett, speakers, { 0, 2 } };
+        const auto d = routing::reconcile (w, use, present);
+        check (d.action == Action::openDefault && d.output == blackhole, "Automatisch tracks a change to BlackHole");
+        checkSettles (w, use, present, "automatic BlackHole");
+
+        w.harmonizerOn = false;
+        use.output = blackhole;
+        const auto left = presentWith ({ scarlett }, { speakers, blackhole }, 2, speakers);
+        check (routing::reconcile (w, use, left).action == Action::dropOutput,
+               "leaving BlackHole while off releases the monitor lock without starting speakers");
+        checkSettles (w, use, left, "leaving BlackHole");
+    }
     {   // JUCE kept the violin's input but put the voices on the speakers in place of a missing device
         routing::InUse use { scarlett, speakers, { 0, 2 } };
         const auto present = presentWith ({ scarlett }, { speakers }, 0);

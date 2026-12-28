@@ -42,7 +42,7 @@ blendet sie aus.
   <g fill="#c8cdd4" font-size="8">
     <text x="20" y="140">Geigen-Preset</text><text x="20" y="154">Pegel</text><text x="20" y="168">Verstärkung</text><text x="20" y="182">In-Schwelle</text><text x="20" y="196">Out-Schwelle</text>
     <text x="130" y="140">Ansprache</text><text x="130" y="154">Saiten / Tiefster Ton</text><text x="130" y="168">Kammerton</text><text x="130" y="182">Tracking-Filter</text><text x="130" y="196">Artikulation</text>
-    <text x="240" y="140">Bewegung</text><text x="240" y="154">Pitch-Bend-Bereich</text><text x="240" y="168">Vibrato-Glättung</text><text x="240" y="182">Spiel-Überlappung</text><text x="240" y="196">Ausklingen</text>
+    <text x="240" y="140">Bewegung</text><text x="240" y="154">Pitch-Bend-Bereich</text><text x="240" y="168">Vibrato-Glättung</text><text x="240" y="182">Krächz-Filter</text><text x="240" y="196">Hall / Crazy-Grains</text>
     <text x="350" y="140">Harmonie-Quelle</text><text x="350" y="154">Tonart / Skala</text><text x="350" y="168">Nur Töne der Tonart</text><text x="350" y="182">Nur Pentatonik-Töne</text><text x="350" y="196">Ton halten</text>
     <text x="460" y="140">Harmonie / Grundton</text><text x="460" y="154">Voicing</text><text x="460" y="168">Harmonie-Modus</text><text x="460" y="182">Glissando-Sperre / Double</text><text x="460" y="196">Harmonie-Offset</text>
     <text x="570" y="140">MIDI-Kanal</text><text x="570" y="154">Double: 2. Ton</text><text x="570" y="168">Dynamik</text><text x="570" y="182">Dynamik-Ziel</text><text x="570" y="196">Dynamik-Glättung</text>
@@ -81,8 +81,8 @@ blendet sie aus.
 | Bewegung | `bendMode` | Stufenlos / Geglättet / Halbtöne (5.3). Mit MPE und Harmonie: Harmonie-Kanal nie gebogen (R4e). |
 | Pitch-Bend-Bereich | `bendRangeSemis` (±2) | muss zum Instrument passen; mit MPE fest 48 |
 | Vibrato-Glättung | `vibratoSmoothing` (0,5) | nur „Geglättet“: Fensterlänge bis 360 ms |
-| Spiel-Überlappung | `overlapMs` (0–1500) | R8a; im Harmonizer Schicht-Überblendung |
-| Ausklingen | `releaseMs` (0–3000) | R8b; im Harmonizer Schleife mit Ausblendung |
+| Krächz-Filter | `artifactGate`, `artifactStrength`, `artifactThreshold`, `artifactRumble` | Öffnet die Dämpfung vor der Stimmenbildung mit Aktivitätsanzeige und optionaler Rumpelsperre. |
+| Hall / Crazy-Grains | `overlapMs` (0–1500), `releaseMs` (0–3000) und Effekte | Hier liegen Spielüberlappung und Ausklingen für MIDI (R8a, R8b) und Audio. Bei eingeschaltetem Hall steuern beide Zeiten den gemeinsamen Hallrückweg. |
 
 ### Spalte „Tonart“
 
@@ -101,16 +101,18 @@ blendet sie aus.
 | Harmonie | `triad`, `triadChannel` (2) | R4; mit `audioHarmony` auch als Klang |
 | Grundton in Harmonien | `rootInHarmony` | R4h; im Harmonizer `Frame::root` |
 | Voicing | `voicing`, `voicingVoices`, `freeVoicing`, `voicingEdited` | Matrix unter dem Voicing-Menü („…“), „FV“ |
+| Smart Voicing | `smartVoicing`, `SmartVoicingPanel` | R11, für MIDI und Audio mit fester Tonart oder Auto-Scale |
+| Harmonie halten · Hold / Step | `freezeStepMode` | R7, speichert den gewählten Modus im Sound-Preset |
 | Harmonie-Modus | `harmonyMode` bzw. `chordMode` | diatonisch/chromatisch; bei externen Chords Pentatonik/Diatonisch/Hybrid A/B |
 | Glissando-Sperre | `glissLock` | R4g, MIDI und Audio |
 | Double | `doubleString` | Beta; schränkt andere Funktionen ein (`DoubleString::restrict`) |
-| Harmonie-Offset | `harmonyOffset` (−0,5…0) | Stimmen leiser (Anschlag und Dynamik) |
+| Harmonie-Offset | `harmonyOffset` (−0,5…0) | Begleitstimmen in MIDI und Audio leiser, gespielter Ton unverändert (R4i) |
 
 ### Spalte „MIDI“
 
 | Element | Feld / Ort | Wirkung und Zusammenspiel |
 |---|---|---|
-| MIDI-Kanal | `midiChannel`, `mpe` | mit MPE Kanäle 2–16 (R6) |
+| MIDI-Kanal | `midiChannel`, `mpe`, `mpeLower`, `mpeTimbre` | Kanal 1–16, MPE alt (R6), MPE Lower Zone mit oder ohne CC 74 (R12) |
 | Double: 2. Ton | `doubleChannel` | 0 = Hauptkanal, sonst eigener Kanal (R10) |
 | Dynamik | `dynamics` | Anschlag und Verlauf / Nur Anschlag / Feste Stärke (`fixedVelocity`) |
 | Dynamik-Ziel | `dynamicsTarget` | CC11 / CC1 / CC2 / CC1+CC11 |
@@ -120,8 +122,11 @@ blendet sie aus.
 
 | Fenster | Datei | Inhalt |
 |----|-----|----------|
-| Harmonizer … | `app/AudioPanel.*`, `app/CurveEditor.*` | Audio-Harmonizer an/aus, Pegel, Trim, Kurven (Formant, High-Cut, Pegel), Drop Voicing, Ensemble, Stereo, Vibrato-Kopplung, Tonhöhen-Glättung, Nur Harmoniestimmen, Ausgabegerät und Kanalpaar; 2.4 unten der Piezo-EQ: „Piezo Harshness Tame“ (0–100 %, 65 %), „Low-String Presence“ (0 bis +6 dB, +2 dB) und „Saite / Lage (geschätzt)“ (Kapitel 8.3); passt das Fenster nicht auf den Bildschirm, wird es verkleinert (`audioPanelFit`) |
+| Harmonizer → Klang | `app/AudioPanel.*`, `app/CurveEditor.*` | Audio-Harmonizer an/aus, Pegel, Trim, Kurven (Formant, High-Cut, Pegel), Drop Voicing, Ensemble, Stereo, Vibrato-Kopplung, Tonhöhen-Glättung, Nur Harmoniestimmen, Ausgabegerät und Kanalpaar; 2.4 unten der Piezo-EQ: „Piezo Harshness Tame“ (0–100 %, 65 %), „Low-String Presence“ (0 bis +6 dB, +2 dB) und „Saite / Lage (geschätzt)“ (Kapitel 8.3); passt das Fenster nicht auf den Bildschirm, wird es verkleinert (`audioPanelFit`) |
+| Harmonizer → Krächz-Filter | `app/AudioPanel.*`, `core/ArtifactGate.h` | Schalter, Rumpelsperre, Stärke, Schwelle und aktuelle Dämpfung |
+| Harmonizer → Hall / Crazy-Grains | `app/AudioPanel.*`, `core/HarmonyEffects.*`, `core/HallPresets.h` | Gemeinsamer Hall, fünf Partikel-Modi, vier Klangvorlagen. Die Einstellungen gehören zum Sound-Preset. |
 | Voicing-Matrix („…“ am Voicing-Menü) | `app/VoicingPanel.*` | Stimmen der Harmonieart von −24 bis +24 Halbtönen, bis zu 10 Stimmen; verändert: „FV“ |
+| Smart Voicing („…“ am Voicing-Menü) | `app/VoicingPanel.*` | Akkord, Rolle der Melodie, Stimmführung, Drop-2, Dynamik für 7 und 9, RMS-Schwelle |
 | Tracking-Filter („…“) | `app/TrackingPanel.*` | Anstreich-Schutz, Oktavsprung-Sperre, Sprungschutz, Überbrückung, Leersaiten-Dämpfung; 2.4 deren Stärke, Abklingfenster und Re-Trigger |
 | Externe Chords („…“) | `app/ChordPanel.*` | MIDI-Eingang, Trenn-Note, ganzes Keyboard, Latch, Hybrid-B-Zeit, Akkord zurücksetzen |
 | Auto-Scale („…“, 2.4) | `app/AutoScalePanel.*` | Confidence-Schwelle, Analysefenster, Lock Scale, „Erkannt: …“ |
@@ -134,7 +139,7 @@ blendet sie aus.
 ## MIDI-steuerbare Parameter
 
 Die folgende Liste ist `app/Params.cpp` entnommen, in der Reihenfolge der Zuordnungs-Übersicht
-(Stand 2.4: 77 Einträge; eng verwandte Paare stehen in einer Zeile). Art: S = Schalter,
+(98 Einträge in 2.6, verwandte Paare stehen in einer Zeile). Art: S = Schalter,
 A = Auswahl, R = Regler, T = Aktion (Taster). Neu in 2.4 sind die mit † markierten.
 
 | Kennung | Name | Art | Feld |
@@ -150,6 +155,13 @@ A = Auswahl, R = Regler, T = Aktion (Taster). Neu in 2.4 sind die mit † markie
 | `pentaSustain` | Ton halten | S | `pentaSustain` |
 | `triad` | Harmonie | S | `triad` |
 | `voicing` | Voicing | A | `voicing` (setzt `voicingVoices` zurück) |
+| `smartVoicing` | Smart Voicing | S | `smartVoicing` |
+| `smartChord` | Smart Voicing – Akkord | A | `smartChord` |
+| `smartMelodyTop` | Smart Voicing – Oberstimme | S | `smartMelodyTop` |
+| `smartLeading` | Smart Voicing – Stimmführung | S | `smartLeading` |
+| `smartDrop2` | Smart Voicing – Drop-2 | S | `smartDrop2` |
+| `smartDynamics` | Smart Voicing – Dynamik | S | `smartDynamics` |
+| `smartThresholdDb` | Smart Voicing – RMS-Schwelle | R | `smartThresholdDb` (−60 bis 0 dBFS) |
 | `harmonyMode` | Harmonie-Modus | A | `harmonyMode` |
 | `chordMode` | Harmonie-Modus (Externe Chords) | A | `chordMode` |
 | `triadChannel` | Harmonie-Kanal | A | `triadChannel` |
@@ -170,7 +182,7 @@ A = Auswahl, R = Regler, T = Aktion (Taster). Neu in 2.4 sind die mit † markie
 | `lowPresenceDb` † | Low-String Presence (Audio) | R | `lowPresenceDb` (0…6 dB) |
 | `dryKill` | Nur Harmoniestimmen (Wet) | S | `dryKill` |
 | `freezeSolo` | Freeze Solo | S | `freezeSolo` |
-| `freezeHarmony` | Freeze Harmonie | S | `freezeHarmony` |
+| `freezeHarmony` | Freeze Harmonie | S | `freezeHarmony`. Auf CC 25 löst 127 einmal aus, 0 gibt den Taster frei. Andere CCs schalten in Hold direkt an und aus. |
 | `presetNext`, `presetPrevious` | Nächstes/Vorheriges Preset | T | `PresetStore` |
 | `continuous` | Stufenlos | S | `bendMode`: an = Stufenlos, aus = Halbtöne |
 | `bendMode` | Bewegung | A | `bendMode` |
@@ -181,6 +193,8 @@ A = Auswahl, R = Regler, T = Aktion (Taster). Neu in 2.4 sind die mit † markie
 | `octaveSustainGuard` | Oktavsprung-Sperre | S | `octaveSustainGuard` |
 | `articulation` | Artikulation | A | `articulation` |
 | `jumpGuard` | Sprungschutz | S | `jumpGuard` |
+| `artifactGate`, `artifactRumble` | Krächz-Filter, Rumpelsperre | S | `artifactGate`, `artifactRumble` |
+| `artifactStrength`, `artifactThreshold` | Stärke, Schwelle | R | `artifactStrength`, `artifactThreshold` |
 | `bleedSuppression` | Leersaiten-Dämpfung | S | `bleedSuppression` |
 | `bleedStrength` † | Leersaiten-Dämpfung: Stärke | R | `bleedStrength` (0…1) |
 | `bleedWindowMs` † | Leersaiten-Dämpfung: Abklingfenster | R | `bleedWindowMs` (100…2500 ms) |
@@ -204,12 +218,19 @@ A = Auswahl, R = Regler, T = Aktion (Taster). Neu in 2.4 sind die mit † markie
 | `profileNext`, `profilePrevious` | Nächstes/Vorheriges Geigen-Preset | T | `ProfileStore` |
 | `gestureNod`, `gestureShake` | Kamera: Kopfnicken/-schütteln an/aus | T | `CameraSettings` |
 | `performanceView` | Performance-Ansicht an/aus | T | `MainComponent` |
-| `freezeStep` | Freeze Harmonie: Step-Modus an/aus | T | `ChordFreeze` |
+| `freezeStep` | Freeze Harmonie: Step-Modus an/aus | T | `freezeStepMode` |
 | `midiOutputs` | MIDI an/aus | T | `midiMain`, `midiHarmony` (merkt sich den vorigen Zustand) |
-| `freezeHarmonyButton` | Harmonie halten (Taster, 4 s = Step) | S | `freezeHarmony` über `ChordFreeze` |
+| `freezeHarmonyButton` | Harmonie halten (Taster) | S | `freezeHarmony` über `ChordFreeze` |
 | `responseCertain` | Ansprache: Ganz sicher an/aus | S | `response`: an = Ganz sicher, aus = zurück zu Sicher |
 | `intonationShow` † | Intonationsanzeige | S | `AppSettings::intonationShow` |
 | `intonationReference` † | Intonation: Bezug (Temperiert / Rein) | A | `AppSettings::intonationReference` |
+| `hallEnabled` | Diffuser Hall | S | `hallEnabled` |
+| `hallMix`, `hallDecaySec` | Hall-Mix, Dauer | R | `hallMix`, `hallDecaySec` |
+| `crazyGrains` | Crazy-Grains | S | `crazyGrains` |
+| `grainMode` | Modus | A | `grainMode` |
+| `grainTimeMs`, `grainRepeat` | Time, Repeat | R | `grainTimeMs`, `grainRepeat` |
+| `grainMix`, `grainSpace` | Mix, Space | R | `grainMix`, `grainSpace` |
+| `grainActivity` | Bling-Bling | R | `grainActivity` |
 
 Zwei Kennungen behalten bewusst ihre alte Bedeutung, damit Zuweisungen aus früheren Versionen
 gleich wirken: `response` teilt einen Controller weiter in drei Stufen („Ganz sicher“ hat seit 2.3
@@ -225,12 +246,13 @@ Zusammenspiel. Die wichtigsten Wechselwirkungen:
 |--------|----------------|-------|
 | der Hauptschalter aus ist | endet alles einmal (CC123), danach nur Pegelmessung; Akkord-Keyboard läuft weiter | `Engine::analyseHop`, `silenceOutput` |
 | MIDI-Hauptstimme aus ist | läuft alles weiter (auch Harmonie, Harmonizer, Freeze); nur die Ausgabe wird abgeschnitten, beim Einschalten werden Controller nachgesendet | `Engine::filterMidiOutputs` |
-| MPE an ist | Bend-Bereich 48, Kanäle 2–16, Harmonie-Kanal wird übersprungen, Ausblenden auch über Channel Pressure, kein Double-String-Ton | `Engine::effective`, R6, R8c, R10 |
+| MPE an ist | ±48 Halbtöne auf Kanal 2–16, kein zweiter Double-String-Ton. MPE alt hält den Harmonie-Kanal frei. Die Lower Zone verteilt auch die Harmoniestimmen einzeln. | `Engine::effective`, `MpeOutput`, R6, R10, R12 |
 | Double-String an ist | Sprung-Wächter aus, Harmonie nur Oktaven, Harmonizer → OctaveShifter (20 ms Überblendung); Auto-Scale pausiert, gefundene Tonart und Lock bleiben | `DoubleString::restrict`, R4h, `kModeFadeMs`, `autoScaleHop` |
 | „Ganz sicher“ gewählt ist | Detector-Fenster wie „Sicher“, C1–C3 im Tracker, `CertainGate` stummt den Harmonizer bei Zweifel | 5.3, 5.6 |
 | externe Chords aktiv sind | Filter-Maske = Akkord-Skala, Stimmen nach Chord-Modus, neue Akkorde stimmen um (MIDI und Audio gleiten) | R9, `Frame::revoice` |
 | Glissando-Sperre an ist | MIDI-Harmonie und Audio-Stimmen bleiben bei Rutschern auf dem letzten Anschlag | R4g, `GlissDetector`, `Engine::updateHarmonizerFrame` |
-| Freeze Harmonie scharf ist, aber nichts klingt | die nächste Harmonie wird eingefroren; im Audio erst nach 0,25 s Ton | R7a, `kFreezeLeadInSec` |
+| Hold in einer Pause ausgelöst wird | die nächste Harmonie wird eingefroren, im Audio erst nach 0,25 s Ton | R7a, `kFreezeLeadInSec` |
+| Step in einer Pause ausgelöst wird | die gehaltene Harmonie endet und der nächste Ton bleibt frei | R7g, `freezeHarmonyStep` |
 | Ton halten an ist | gehaltene Noten werden nicht gebogen, klingen nicht nach (R8f) und enden unter Out | R1c, R2, R8f |
 | die Kamera eine Bogenumkehr ankündigt | genügt ein flacherer Einbruch für einen neuen Strich; ohne Kamera exakt 2.0-Verhalten | B1–B7 |
 | ein Sound-Preset geladen wird | bleiben Geigen-Preset-Werte (seit 2.4 auch die Optionen der Leersaiten-Dämpfung und die Saitendaten) und Verkabelung; Freezes und Auto-Scale-Lock werden nicht gespeichert; die Freezes bleiben, wie sie sind, der Lock nur, wenn beide Presets Auto-Scale mit derselben Start-Tonart nutzen, sonst wird er gelöst; der Piezo-EQ kommt aus dem Preset | `keepOnPresetLoad`, `SettingsText`, `PresetStore::load` |

@@ -42,6 +42,12 @@ inline Observation observe(const Engine &engine, const Settings &s) {
 }
 inline bool melody(const MidiEvent &e, const Settings &s, int primary = -1,
                    int secondary = -1) {
+  // R12: role belongs to this event. A member can carry melody, then
+  // harmony, even within a single audio block. Keep all setup RPNs.
+  if (e.harmony)
+    return false;
+  if (s.lowerZone())
+    return s.midiMain;
   const int ch = (e.bytes[0] & 15) + 1;
   if (s.triad && ch == s.triadChannel)
     return false;

@@ -76,11 +76,14 @@ public:
         and glissLock are the caller's business: it decides whether to call
         this at all and where the voices lie.)
 
+        When dryInput is supplied, use that signal for the dry path and input
+        for all wet voices. Hall and Crazy-Grains affect only the wet bus.
         Output = the violin unchanged and undelayed in the centre (left out
         with dryKill) + the wet sum (the voices, and with Frame::root and
         dryKill the violin as the root), through a soft limiter that leaves
         everything below about -3 dBFS alone. */
-    void process (const float* input, float* left, float* right, int numSamples, const Settings&) noexcept;
+    void process (const float* input, float* left, float* right, int numSamples, const Settings&,
+                  const float* dryInput = nullptr) noexcept;
 
     /** 2.2: the trimmed input, the wet sum or the output (dry + wet) reached full scale within the last ~300 ms (clip LED). */
     bool clipping() const noexcept;

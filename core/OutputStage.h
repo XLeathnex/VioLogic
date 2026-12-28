@@ -96,6 +96,9 @@
 //        sounds it on its own channel; the voices themselves never repeat a
 //        note (scale::voices, chord::voices).
 //
+//     i) The offset attenuates only companions. A zero interval always
+//        keeps the played velocity and any channel-wide expression.
+//
 // R5  Changed settings, compared with the previous call:
 //     a) keyFilter, pentaFilter, keyRoot, scaleMode, pentatonic, pentaSustain,
 //        harmonySource (with external chords also chordMode): a held note
@@ -166,10 +169,9 @@
 //        freezeHarmony stays on and the harmony is frozen. At the end of that
 //        hop the frozen harmony is released as in (c) - its note-offs, then the
 //        note-ons of the harmony played now - and that harmony is frozen
-//        instead (same notes on the same channel: nothing is sent). With no
-//        harmony played now the frozen one sounds on and the next harmony
-//        that starts replaces it. While the harmony is only armed (a) a step
-//        changes nothing.
+//        instead (same notes on the same channel: nothing is sent).
+//     g) 2.6: a Step is resolved only in its own hop. In silence it ends
+//        the frozen chord and never arms a capture of the next one.
 //
 // R8  Ringing on (overlapMs, releaseMs; both 0: nothing here applies).
 //     a) Overlap. At a change of note - the tracker's legato change, or an
@@ -254,6 +256,20 @@
 //     starts. No ringing on (R8), no bend or controllers of its own: the
 //     channels' bend and controllers are the main note's and the harmony's.
 //
+// R11 Smart voicing (2.6, fixed key or Auto-Scale, single string).
+//     a) One diatonic chord for both MIDI and audio. The player's note is the
+//        root or the highest voice. R4f and R4h still remove a doubled unison.
+//     b) Voice leading minimises total movement from the preceding chord.
+//        Drop-2 lowers the second voice from the top by one octave.
+//     c) Dynamic sevenths and ninths open at the RMS threshold and close
+//        3 dB below. Only changed voices are sent (R9d), also mid-note.
+//
+// R12 MPE Lower Zone (2.6): Engine uses R6 to make a logical melody plus
+//     chord bus. After the MIDI switches, MpeOutput assigns a separate
+//     physical member to every note and preserves it up to that note's off.
+//     The manager announces RPN 6, each member RPN 0 at +/-48 semitones.
+//     Pressure follows input RMS, optional CC74 the spectral centroid.
+//
 // Settings::harmonyOffset (-0.5 .. 0) makes the harmony softer: the velocity
 // of the voices and the dynamics controllers repeated on the harmony channel
 // are multiplied by (1 + harmonyOffset). Neutral values are not scaled.
@@ -297,6 +313,7 @@ public:
     bool isSounding() const noexcept  { return cur.note >= 0; }   ///< the player has a main note (sent, unless the solo track is frozen)
     bool isHeld() const noexcept      { return cur.note >= 0 && cur.held; }
     int  note() const noexcept        { return cur.note; }        ///< that main note or -1
+    int  mainChannel() const noexcept { return isSounding() ? cur.channel : -1; } ///< R12: logical channel before MPE routing
     /** The notes sounding on the harmony channel (the frozen ones while frozen). */
     int  triadCount() const noexcept  { return harmFreeze == Freeze::On ? harmDroneCount : triadCount_; }
     int  triadNote (int i) const noexcept { return harmFreeze == Freeze::On ? harmDrone[i] : triadNotes[i]; }
@@ -425,7 +442,8 @@ private:
     int  overlapHops() const noexcept;
     int  releaseHops() const noexcept;
     int  forHarmony (int value) const noexcept;
-    int  harmonyVelocity() const noexcept;
+    int  harmonyVelocity (int note) const noexcept;
+    int  harmonyController (int value) const noexcept;
 
     void sendMpeZone (int memberChannels, int offset, MidiEventList& out);
     int  allocChannel() noexcept;
@@ -511,7 +529,9 @@ private:
     bool chordsOn() const noexcept                        { return chordsFor (cfg); }
     unsigned filterMask (const Settings&) const noexcept;                            // R1 / R9a
     bool targetsFor (int root, const Settings&) const noexcept;                      // R9b
-    scale::Voices voicesFor (int root, const Settings&, bool targets) const noexcept;  // the one place voices are made
+    scale::Voices voicesFor (int root, const Settings&, bool targets, scale::Voices* remember = nullptr) const noexcept;
+    scale::Voices priorSmart;      // R11b: the full chord including the player's note
+    bool smartOpen = false;        // R11c: hysteresis for dynamic extensions
     bool sameVoices (const scale::Voices&) const noexcept;
     static bool sameHarmony (const chord::Context&, const chord::Context&) noexcept;
     void applyChordChange (int offset, MidiEventList& out);                          // R9c

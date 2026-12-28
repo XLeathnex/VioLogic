@@ -122,7 +122,7 @@ stören bei tiefen Stimmen mehr als bei hohen. Ein einzelner Wert ist für den g
   an ihren Platz – jede nimmt ihr neues Intervall mit ihrem nächsten Grain, ein gefensterter Schritt
   ohne Klick. Eine andere Stimmenzahl blendet in 10 ms über; nachklingende Akkorde enden in 30 ms.
 - **Neuer Anschlag auf demselben Ton** (`Frame::attack`): Stimmen neu, in einer neuen Schicht.
-- **Schleifen:** Ausklingen, Überlappung und Freeze brauchen einen Ton, der nicht mehr hereinkommt.
+- **Schleifen bei ausgeschaltetem Hall:** Ausklingen, Überlappung und Freeze brauchen einen Ton, der nicht mehr hereinkommt.
   Das beste Stück der jüngsten Marken (stabile Periode, laut, 4–6 Perioden oder 120–230 ms) wird
   kopiert, und die Grains wandern darin in Echtzeit vor und zurück, mit Wendepunkten an zufälligen
   Stellen: keine Schnittstelle, keine feste Schleifenlänge, das natürliche Vibrato und die
@@ -141,15 +141,14 @@ Engine ihn fütterte**: Während der Tracker einen Sprung zurückhielt (Oktav-W�
 bekam der Harmonizer die rohe Schätzung, die zwischen Oktaven flackerte, und begann für jeden
 falschen Hop eine neue Schicht. 2.3 hat dafür zwei Wächter in `core/AudioGuards.h`:
 
-- **`AudioPitchGuard`** bestimmt die *gehörte* Tonhöhe: Eine neue Tonhöhe gilt erst, wenn sie mit
-  Klarheit ≥ 0,85 (`kClarity`) 5 Hops lang (`kStableHops`, ≈ 7 ms) innerhalb eines halben Halbtons
-  (`kBand`) stabil ist. Bis dahin behalten die Stimmen die Intervalle der alten Periode.
+- **`AudioPitchGuard`** übernimmt seit 2.6 die Korrektur zur stabilisierten MIDI-Tonhöhe.
+  Bei einem geschützten Sprung hält er den letzten Wert. Die Stimmen blenden aus.
+  Für laufende Korrekturen gilt eine zusätzliche Glättung von 5 bis 25 ms.
 - **`CertainGate`** für „Ganz sicher“ (siehe 5.3): `Frame::mute` beendet die Stimmen in 5 ms, sie
   kommen über 15 ms zurück.
 
 Ergebnis laut CHANGELOG 2.3: Knackser in den Einmess-Aufnahmen 317 → 30 (mit Grundton in Harmonien)
-und 476 → 103 (ohne); starke Pegelsprünge beim Saitenwechsel 69 → 16. (Der Kopfkommentar von `AudioGuards.h` nennt 36 und 114 – vermutlich ein
-Zwischenstand vor der letzten Korrektur.)
+und 476 → 103 (ohne); starke Pegelsprünge beim Saitenwechsel 69 → 16.
 
 ### Tonhöhen-Glättung (2.3)
 
@@ -176,6 +175,54 @@ und alle Stimmen bekommen ihn, die Erkennung nie. Gesteuert wird er vom String-B
 eine Präsenz 1,8…2,8 kHz für die tiefen Saiten. Beides läuft nur, solange der Audio-Harmonizer an
 ist; mit „Piezo Harshness Tame“ 0 % und „Low-String Presence“ 0 dB ist der Ausgang bitgleich mit
 dem Stand ohne EQ. Einzelheiten in Kapitel 8.3.
+
+### Krächz-Filter vor den Stimmen (2.6)
+
+`Engine::renderVoices` übergibt den beiden Stimmenprozessoren separate Eingänge, wenn der
+Krächz-Filter eingeschaltet ist. Nur die Kopie für die Stimmen durchläuft `ArtifactGate`.
+Periodizität, spektrale Flachheit zwischen 1,5 und 6 kHz und die Stabilität des Grundtons
+ergeben einen gemeinsamen Wert von 0 bis 1. Hält der Sprungschutz eine unsichere Tonhöhe
+zurück, sinkt der Wert. Unter der Schwelle fährt der Filter die Dämpfung weich hoch.
+Die maximale Absenkung beträgt 24 dB, die Zeitkonstanten liegen bei 3 und 60 ms.
+Dazu kommt ein Tiefpass mit beweglicher Grenzfrequenz zwischen 2,8 und 6 kHz. Die
+zuschaltbare Rumpelsperre setzt bei 92 % der tiefsten Saitenfrequenz an. Der Regler
+**Stärke** begrenzt die Dämpfung. Die Anzeige im Fenster zeigt ihre aktuelle Aktivität
+in Prozent. MIDI und die trockene Geige umgehen diese Stufe.
+
+### Diffuser Hall und Crazy-Grains (2.6)
+
+`Harmonizer` und `OctaveShifter` verarbeiten ihre Stereosumme mit `HarmonyEffects` vor dem
+Limiter. Die trockene Geige kommt erst danach hinzu. Die Schalter `hallEnabled` und
+`crazyGrains` sind im Ausgangszustand aus. Bei ausgeschaltetem Hall gelten für Überlappung
+und Ausklingen weiter die oben beschriebenen Regeln der jeweiligen Stimmenbildung.
+
+Bei eingeschaltetem Hall bleiben kurze Überblendungen beim Tonwechsel und die Schleife für
+**Harmonie halten** erhalten. Die längeren Wiederholungen bei Tonwechsel und Ausklang
+entfallen. Beide Zeiten steuern jetzt die Hüllkurve desselben Hallrückwegs. Beim Tonwechsel
+wird der Hall für die Überlappungszeit angehoben, nach dem letzten Ton wird er über die
+Ausklingzeit ausgeblendet. 0 ms lässt die natürliche Hallfahne stehen. Für MIDI gelten
+unabhängig davon die Note-Off-Regeln R8a und R8b.
+
+- Im **Raum** speisen Tiefensperre und Vorverzögerung vier Allpässe pro Seite. Sie verteilen
+  kurze Impulse vor dem Rückkopplungsnetz. Dessen acht unterschiedlich lange Leitungen
+  tauschen ihre Signale über eine orthogonale Householder-Matrix aus. Jede Leitung hat einen
+  eigenen Tiefpass. Die Rückkopplung richtet sich nach Leitungslänge und Nachhallzeit
+  (RT60). Langsame, voneinander unabhängige Änderungen der Laufzeiten mildern stehende
+  Resonanzen. Ducking senkt den Rückweg bei lauten Strichen ab.
+- Für die **Partikel** greifen maximal 24 Leseköpfe auf die jüngsten 3,5 Sekunden der Stimmen zu.
+  Für Aufwärtsverschiebungen gibt es eine bandbegrenzte Kopie. Microloop überblendet beim
+  Wiederholen die Ränder desselben Ausschnitts. Grains nutzt Hann-Fenster, Granular variiert
+  zusätzlich Dauer, Position und Abstände. Multidelay staffelt vier leicht verstimmte
+  Abgriffe. Spiegel liest rückwärts und kombiniert die Partikel mit einer bewegten Oktave.
+  Nur Oktavsprünge erhält die Tonklassen des aufgenommenen Akkords. Es findet keine
+  nachträgliche Umstimmung alter Partikel bei einer Modulation statt.
+- Bei der **Mischung** folgen die Pegel der Quadratwurzel des jeweiligen Mischanteils.
+  Die Rückkopplung der Partikel bleibt unter Eins. Der Pegelausgleich für dichte Wolken
+  erfolgt erst danach. Space speist denselben Raum wie die Harmoniestimmen und kann ihn
+  unabhängig vom Hall-Schalter ansteuern.
+
+Die Puffer entstehen in `prepare`. Ein Zurücksetzen verwirft den gespeicherten Inhalt
+über die gültige Länge. Sobald beide Effekte ausgeblendet sind, entfällt ihre Verarbeitung.
 
 ## Leersaiten-Dämpfung: `BleedGuard` {#bleedguard}
 

@@ -384,7 +384,8 @@ void MidiRemote::handleAsyncUpdate()
             // not echo leaves our last status in the guard; a quick tap must not end up held).
             const int button = isProgram ? -1 : buttonFor (isNote || isNoteOff ? Binding::Type::Note : Binding::Type::Controller,
                                                            channel, m.number);
-            const bool release = isNoteOff || (! isNote && m.value < 64);
+            const bool strict = ! isNote && ! isNoteOff && m.number == 25;
+            const bool release = isNoteOff || (! isNote && (strict ? m.value == 0 : m.value < 64));
             const double downSince = button >= 0 && release ? buttonDownMs[(size_t) button] : -1.0;
             if (echo.isEcho (incoming, m.arrivedMs, button >= 0 ? vm::feedback::EchoGuard::kButtonWindowMs
                                                                 : vm::feedback::EchoGuard::kWindowMs,
@@ -393,7 +394,7 @@ void MidiRemote::handleAsyncUpdate()
 
             if (button >= 0 && release)
                 buttonDownMs[(size_t) button] = -1.0;
-            else if (button >= 0 && learning < 0 && buttonDownMs[(size_t) button] < 0.0)
+            else if (button >= 0 && (! strict || m.value == 127) && learning < 0 && buttonDownMs[(size_t) button] < 0.0)
                 buttonDownMs[(size_t) button] = m.arrivedMs;
         }
 

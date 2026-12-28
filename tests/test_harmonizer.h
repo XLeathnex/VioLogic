@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <cstdlib>
+#include <ctime>
 #include <new>
 
 // Counting allocations: the global operator new is replaced for the whole test
@@ -754,14 +755,18 @@ void harmonizerRobustness()
             tiny[i] = sig.samples[i] * 1.0e-36f;   // well inside the denormal range after the window
         vm::Settings s = hzSettings();
         auto timeIt = [&] (const std::vector<float>& x) {
-            const auto t0 = std::chrono::steady_clock::now();
+            // This run is single-threaded. Compare CPU costs so a scheduler
+            // pause during either input cannot appear as a denormal penalty.
+            const auto t0 = std::clock();
             hzRun (x, fs, s, [&] (long long) { return hzFrame (true, fs / noteToHz (57), { -12.0f, 4.0f, 7.0f }); }, 256);
-            return std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+            const auto t1 = std::clock();
+            check (t0 != (std::clock_t) -1 && t1 > t0, "could not measure harmonizer CPU time");
+            return (double) (t1 - t0) / CLOCKS_PER_SEC;
         };
         const double normal = std::min (timeIt (sig.samples), timeIt (sig.samples));
         const double denormal = std::min (timeIt (tiny), timeIt (tiny));
         check (denormal < 1.5 * normal + 0.01, "denormal input: %.3f s vs %.3f s", denormal, normal);
-        info ("denormal input %.3f s, normal %.3f s for 4 s of audio", denormal, normal);
+        info ("denormal input %.3f s, normal %.3f s CPU time for 4 s of audio", denormal, normal);
     }
 }
 

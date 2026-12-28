@@ -18,11 +18,34 @@ Von Version 1.2 bis 1.5 hieß die App Archet, bis 1.1 ViolinMIDI.
 Sie ist einstimmig, auf gestrichene Saiten abgestimmt und für eine 7-saitige Geige mit
 Tonabnehmer ausgelegt (B♭1 bis A7).
 
+## Neu in 2.6
+
+- **Hall und Crazy-Grains** findest du im Audio-Harmonizer. Probiere einen kurzen Strich
+  mit **Glasregen** und einen langen mit **Polarlicht**. **Zeitspiegel** spielt Teile des
+  Signals rückwärts. **Holzsaal** lässt den Ton dicht und natürlich ausklingen.
+  Die Tasten ändern nur die Effekte. Speichere den Klang anschließend als Sound-Preset.
+- **Hold / Step** wählst du direkt neben „Harmonie halten“. In Step übernimmt jeder
+  Druck den aktuellen Akkord. In der Pause löst er ihn. Für *ChordsMidi* „Freeze Harmonie“
+  auf Kanal 1, CC 25 legen. 127 löst aus und 0 gibt den nächsten Druck frei.
+- **Smart Voicing** wählt Umkehrungen passend zum letzten Akkord. Septime und None
+  kannst du über die Bogenlautstärke hinzufügen. **MPE Lower Zone** gibt jeder Stimme
+  einen eigenen Kanal. Ältere MPE-Presets behalten ihre Kanäle.
+- **Harmonie-Offset** senkt nur die Begleitstimmen in Audio und MIDI. Auf einem gemeinsamen
+  MIDI-Kanal kann der Dynamik-Controller die Stimmen nur zusammen regeln. Dort wird der
+  Abstand zum Grundton über die Anschlagstärke eingestellt.
+- **Krächz-Filter** dämpft Geräusche vor den Effektstimmen. Die Leersaiten-Dämpfung
+  prüft Nachschwinger für beide Ausgänge. Die Diagnose zeichnet Tonhöhenverhältnis und
+  Sprungschutz des Audio-Harmonizers auf.
+- **BlackHole** übernimmt die Geräterate und sperrt den Direktmonitor. Bei einer eigenen
+  Geigenspur in MainStage auch „Grundton in Harmonien“ ausschalten, falls ausschließlich
+  die Begleitstimmen gewünscht sind.
+
 ## Prüfstand 2.5 · VMP 1.0
 
 Unter **Einstellungen → VMP** lässt sich eine zweite virtuelle MIDI-Quelle einschalten.
 Sie heißt **VioLogic VMP**. In der Band nur diese Melodiequelle auswählen, damit keine
-Note doppelt ankommt. Hauptstimme und Harmonie auf getrennte Kanäle legen. Der bisherige
+Note doppelt ankommt. In Standard-MIDI Hauptstimme und Harmonie auf getrennte Kanäle legen.
+MPE Lower Zone verteilt die Stimmen automatisch. Der bisherige
 Port bleibt erhalten. Der Direktmonitor ist beim Start aus und gilt nur für die Sitzung.
 
 Standard-MIDI funktioniert ohne Hersteller-ID. Die [VMP-Spezifikation](docs/protocol/VMP-1.0.md)
@@ -69,8 +92,8 @@ Freigabe beachten. Der komplette Geräte- und Bühnentest steht aus.
 - **[Diagnose-Aufnahme](#diagnose-aufnahme):** die letzten 10 Minuten (Geige, Harmonizer,
   Erkennung, MIDI, Einstellungen) auf einer Zeitachse, mit „Diagnose speichern …“ als Ordner zum
   Weitergeben.
-- **Harmonie halten mit Step-Modus:** kurz drücken friert ein oder löst, 4 Sekunden halten schaltet
-  in den Step-Modus, in dem jeder Druck sofort den gerade gespielten Akkord übernimmt.
+- **Harmonie halten mit Step-Modus** übernimmt bei jedem Druck den aktuell gespielten Akkord.
+  Seit 2.6 wählt man Hold oder Step direkt am Schalter.
 - **Eigene Voicings** mit Namen speichern; **„MIDI an/aus“** direkt im Hauptfenster.
 
 Was in 2.2 neu war, und alles Weitere steht im [CHANGELOG](CHANGELOG.md).
@@ -179,18 +202,19 @@ Expression-Pedale, deshalb können sich Regler anderer Geräte mitbewegen.
 | **Nur Pentatonik-Töne** | Lässt nur die fünf Töne der Pentatonik durch: bei fester Tonart die der Skala, bei externen Chords die zum Akkord passende. |
 | **Ton halten** | Gilt für jeden Ton-Filter: Der letzte gültige Ton klingt bei fremden Tönen weiter, bis ein passender Ton kommt oder der Pegel unter die Out-Schwelle fällt. (Hieß bis 2.0 „Pentatonik-Ton halten“ und wirkte nur bei Skalen mit weniger als sieben Tönen; Einstellungen von dort bleiben so, wie sie klangen.) |
 | **Harmonie** | Zu jedem Ton erklingen die Stimmen des Voicings auf dem Harmonie-Kanal, immer auf festen Halbtönen ohne Pitch Bend, mit dem gespielten Ton, solange „Grundton in Harmonien“ an ist. Der Akkord richtet sich nach der Tonhöhe, die wirklich klingt: Gleitet ein Ton von C nach D, wird aus C-Dur nach 30 ms D-Moll, statt dass C-Dur mitgebogen wird. |
-| **Voicing** | Ganz oben „Total Free Voicing“: bis zu 10 eigene Stimmen zwischen −24 und +24 Halbtönen. Dann Enger Dreiklang (1-3-5), Septakkord (1-3-5-7), Open (1-5-10), Power (1-5-8), Quart (1-4-7), Terz-Duett, Sexten-Duett und fünf Oktav-Voicings (bei diesen klingen nur die genannten Oktaven). Nach der Wahl öffnet sich die Intervall-Matrix mit den Stimmen der Harmonieart (wieder über „…“). Dort lassen sich Töne hinzufügen und abwählen; die veränderte Harmonieart heißt dann zum Beispiel „Enger Dreiklang FV“, „Zurücksetzen“ holt die reine zurück. Mit dem Preset gespeichert. Unter **Eigene Voicings** im selben Menü lässt sich das aktuelle Voicing mit eigenem Namen speichern, später wieder aufrufen, umbenennen und löschen; diese Liste gilt für die ganze App, unabhängig von den Presets. |
-| **Harmonie-Modus** | Diatonisch: Jeder Abstand der Matrix wird als Tonstufe gelesen (kleine oder große Terz = die Terz, Quinte = die Quinte) und in der Tonart abgezählt, so entstehen je nach Stufe Dur-, Moll- oder verminderte Akkorde. Das gilt für alle Harmoniearten, auch das Total Free Voicing. Chromatisch: genau die Halbtonabstände der Matrix. Ein Ton außerhalb der Tonart bekommt auch diatonisch die Abstände, wie sie sind. Bei externen Chords stehen hier vier Modi, siehe [Externe Chords](#externe-chords). |
+| **Smart Voicing** | Oben im Voicing-Menü wählst du den Akkord (Dreiklang, Sus2, Sus4, Septakkord, 7/9 oder add9) und die Rolle der Geige als Grundton oder Oberstimme. Die Stimmführung sucht den kürzesten Weg vom letzten Akkord. Drop-2 versetzt die zweithöchste Stimme eine Oktave nach unten. Mit „Dynamik für 7 und 9“ kommen die gewählten Erweiterungen erst ab der einstellbaren RMS-Schwelle hinzu. Smart Voicing gilt für MIDI und Audio bei fester Tonart oder Auto-Scale. Externe Chords und Double verwenden weiter das vorherige Matrix-Voicing. Alle Smart-Einstellungen gehören zum Sound-Preset. |
+| **Voicing** | „Total Free Voicing“ bietet bis zu 10 eigene Stimmen zwischen −24 und +24 Halbtönen. Dann Enger Dreiklang (1-3-5), Septakkord (1-3-5-7), Open (1-5-10), Power (1-5-8), Quart (1-4-7), Terz-Duett, Sexten-Duett und fünf Oktav-Voicings (bei diesen klingen nur die genannten Oktaven). Nach der Wahl öffnet sich die Intervall-Matrix mit den Stimmen der Harmonieart (wieder über „…“). Dort lassen sich Töne hinzufügen und abwählen; die veränderte Harmonieart heißt dann zum Beispiel „Enger Dreiklang FV“, „Zurücksetzen“ holt die reine zurück. Mit dem Preset gespeichert. Unter **Eigene Voicings** im selben Menü lässt sich das aktuelle Voicing mit eigenem Namen speichern, später wieder aufrufen, umbenennen und löschen; diese Liste gilt für die ganze App, unabhängig von den Presets. |
+| **Harmonie-Modus** | Diatonisch: Jeder Abstand der Matrix wird als Tonstufe gelesen (kleine oder große Terz = die Terz, Quinte = die Quinte) und in der Tonart abgezählt, so entstehen je nach Stufe Dur-, Moll- oder verminderte Akkorde. Das gilt für alle Matrix-Voicings, auch das Total Free Voicing. Smart Voicing folgt immer der Tonart. Chromatisch: genau die Halbtonabstände der Matrix. Ein Ton außerhalb der Tonart bekommt auch diatonisch die Abstände, wie sie sind. Bei externen Chords stehen hier vier Modi, siehe [Externe Chords](#externe-chords). |
 | **Grundton in Harmonien** | An (Standard): Enthält das Voicing den Grundton (0 Halbtöne), klingt er auf dem Harmonie-Kanal mit; im Audio-Harmonizer kommt dafür die Geige selbst unbearbeitet in die Harmoniespur, wenn „Nur Harmoniestimmen“ an ist. Aus: nur die eigentlichen Harmonie-Intervalle. Die Hauptstimme bleibt davon unberührt. |
 | **Glissando-Sperre** | An: Rutscht der Finger ohne neuen Bogenstrich, bleibt die Harmonie (MIDI und Audio) auf der zuletzt angestrichenen Note; ein sauberer Fingerwechsel oder ein neuer Strich nimmt sie sofort mit. Vibrato folgt weiter über die Vibrato-Kopplung. MIDI-Harmonie und Audio-Harmonizer entscheiden dabei immer gleich; die Sperre braucht einen eigenen Harmonie-Kanal, sehr langsames Rutschen (unter etwa 6 Halbtönen pro Sekunde) nimmt die Harmonie mit. Aus: Die Harmonie folgt jeder Bewegung. |
 | **MIDI-Hauptstimme / MIDI-Harmonien** | An (Standard): VioLogic sendet die Hauptstimme bzw. die Harmonien als MIDI. Aus: Diese MIDI-Ausgabe schweigt, klingende Noten enden sofort; der Audio-Harmonizer spielt weiter. Im Hauptfenster als „Aus“ bei MIDI-Kanal und Harmonie-Kanal, in der Performance-Ansicht als großer Schalter, per MIDI und im Preset. |
 | **Double (Beta)** | Double-String-Erkennung: erkennt zwei gleichzeitig gestrichene Saiten über den einen Tonabnehmer; die Notenanzeige zeigt dann beide Töne („A3 + C4“). Wohin der zweite Ton geht, bestimmt „Double: 2. Ton“ in der MIDI-Spalte. Die Harmonien bestehen nur aus Oktaven (−24, −12, +12, +24) für beide Töne, also eine Oktav-Harmonieart wählen (z. B. „Oktave unten und oben“), sonst klingt nur der Grundton mit. Sprungschutz und Glissando-Sperre sind aus und gesperrt angezeigt, ebenso alles, was dann nicht wirkt (andere Voicings, Dreiklang, Harmonie-Modus, Externe Chords); beim Ausschalten gilt wieder das Geigen-Preset. Der zweite Ton folgt allen Einstellungen der Hauptstimme, auch „Nur Töne der Tonart“ und „Ton halten“: Ein Doppelgriff mit einem tonartfremden Ton erklingt nur mit dem passenden Ton. Oktav-Doppelgriffe erkennt die Beta bewusst nicht; mitklingende leere Saiten können auf den tiefen Saiten ab und zu als zweiter Ton erscheinen (die Leersaiten-Dämpfung hilft). Aus: läuft nichts davon mit. |
-| **Solo halten / Harmonie halten** | Freeze: Was auf der Spur gerade klingt, bleibt stehen, bis der Taster wieder gelöst wird; auf der anderen Spur wird weitergespielt. Klingt nichts, wird der nächste Ton eingefroren. „Alle Noten aus“ und „Erkennung aus“ lösen beide. **Harmonie halten** hat zwei Modi: kurz drücken friert den Akkord ein bzw. gibt ihn frei. 4 Sekunden halten (der Knopf zählt herunter) friert sofort ein und schaltet in den **Step-Modus** („Harmonie Step“): Jeder kurze Druck übernimmt dann sofort den gerade gespielten Akkord (MIDI: Note-offs des alten, Note-ons des neuen; Audio: knackfreie Überblendung) und hält ihn bis zum nächsten Druck. Erneut 4 Sekunden halten führt zurück und beendet den Akkord. Das gilt auch für MIDI über den Parameter „Harmonie halten (Taster, 4 s = Step)“ (Note: an = drücken, aus = loslassen; Controller: ab 64 drücken, darunter loslassen; den Fußschalter dafür als Taster einstellen), die Performance-Ansicht und das Kopfnicken (= kurz drücken). Ein rastender Schalter kann nicht lang drücken: ihn auf „Freeze Harmonie“ legen (an/aus wie in 2.2; im Step-Modus nimmt jedes Einschalten den gespielten Akkord, bei einem rastenden Schalter also jedes zweite Umlegen) und den Step-Modus mit „Freeze Harmonie: Step-Modus an/aus“ auf einen zweiten Schalter. Wird „Harmonie halten (Taster …)“ auf den Schalter von „Freeze Harmonie“ gelernt oder umgekehrt, verliert der andere Parameter diese Zuweisung (beide zusammen würden sich aufheben). |
+| **Solo halten / Harmonie halten** | „Solo“ friert die Melodie ein, „Harmonie“ den Akkord. Die andere Spur folgt weiter deinem Spiel. Neben „Harmonie“ wählst du **Hold** oder **Step**. In Hold friert der erste Druck die aktuelle oder nächste Harmonie ein, der zweite gibt sie frei. In Step ersetzt jeder Druck den gehaltenen Akkord durch den gerade gespielten. Ein Druck in einer Spielpause beendet den Akkord sofort und lässt den nächsten Ton frei. Das gilt auch für das Pedal, die Performance-Ansicht und Kopfnicken. Das Sound-Preset speichert den Modus. „Alle Noten aus“ und „Erkennung aus“ lösen beide Spuren. |
 | **In-Schwelle / Out-Schwelle** | Über der In-Schwelle kann ein Ton beginnen, erst unter der Out-Schwelle endet er. Die Out-Schwelle liegt nie über der In-Schwelle. |
 | **Tracking-Filter** | Fünf Schutzfunktionen in einem Feld. Anstreich-Schutz (wartet am Tonbeginn bis zu 60 ms, wenn auch die Oktave darunter möglich ist) und Oktavsprung-Sperre (ein Oktavsprung im Ton muss bis zu 100 ms anhalten). Sprungschutz: Kurz nach einem Tonbeginn wird ein Sprung ab dem gewählten Intervall erst nach der Sperrzeit gespielt; ein kurz angerissener Nachbarton fällt so weg, ein gewollter Sprung kommt um die Sperrzeit später. Überbrückung: So lange hält der Ton, wenn die Tonhöhe kurz nicht zu erkennen ist (Bogenwechsel), solange der Pegel über der Out-Schwelle bleibt; auf den tiefen Saiten wirkt sie erst ab etwa 45 ms. **Leersaiten-Dämpfung** (ab Werk aus, auch per MIDI, im Geigen-Preset): Klingt eine eben gespielte leere Saite weiter, während auf einer anderen Saite ein neuer Ton beginnt (etwa leere A-Saite, dann Fis auf der E-Saite), wird sie samt Obertönen aus der Erkennung herausgerechnet, für MIDI und Audio-Harmonizer; der neue Ton kommt sofort richtig statt als falscher Zwischenton. Eine frisch angestrichene leere Saite wird nie unterdrückt. Darunter (2.4, ebenfalls im Geigen-Preset und per MIDI): **Stärke** (0–100 %, Standard 75 %, etwa wie 2.3; 0 % dämpft nichts), **Abklingfenster** (100–2500 ms, Standard 900 ms: so lange nach dem Verlassen der leeren Saite gilt sie als Störquelle; nach dem Einmessen je Saite mit ihrer gemessenen Ausklingzeit skaliert) und **Re-Trigger** (Niedrig, Mittel, Hoch: wie leise ein neuer Strich auf der leeren Saite selbst sein darf, um die Dämpfung sofort aufzuheben; Mittel wie 2.3). Nach einem Einmessen mit 2.4 greift sie nur, wenn der vorige Ton höchstens ±15 Cent von der gemessenen leeren Saite lag, sonst innerhalb eines halben Halbtons um die Nennstimmung. Aus: genau wie 2.2, ohne zusätzliche Rechenzeit. |
-| **Spiel-Überlappung** | 0 bis 1500 ms. Beim Tonwechsel klingt der vorherige Ton so lange weiter. Im MPE-Modus und im Audio-Harmonizer wird er dabei ausgeblendet; auf einem gemeinsamen MIDI-Kanal klingt er in voller Stärke nach, das passt zu Klängen mit eigenem Ausklang. |
-| **Ausklingen** | 0 bis 3000 ms. Fällt der Pegel unter die Out-Schwelle, bleibt der Ton stehen und wird über diese Zeit mit Expression (CC11) ausgeblendet; erst dann kommt Note-Off. Ein neuer Ton beendet das Ausklingen. |
-| **Harmonie-Offset** | −50 % bis 0 %. Die Harmoniestimmen werden um diesen Anteil leiser gesendet (Anschlagstärke und Dynamik-Controller). |
+| **Spielüberlappung** | 0 bis 1500 ms auf der Seite **Hall / Crazy-Grains**. Beim Tonwechsel klingt die vorherige MIDI-Note so lange weiter. Bei eingeschaltetem Hall tritt die Hallfahne für diese Zeit hervor. |
+| **Ausklingen** | 0 bis 3000 ms auf der Seite **Hall / Crazy-Grains**. Nach dem letzten Ton verzögert diese Zeit das MIDI-Note-Off und steuert die Ausblendung. Bei eingeschaltetem Hall lässt 0 ms die natürliche Hallfahne stehen. |
+| **Harmonie-Offset** | −50 % bis 0 %. Der Regler senkt nur die Lautstärke der Begleitstimmen in MIDI und Audio. Der gespielte Ton behält seinen Pegel. |
 | **Artikulation** | Aus, Sanft oder Stark: Ein steiler Tonanfang (gezupft) bekommt eine hohe, ein weicher (gestrichen) eine niedrige Anschlagstärke. Verzögert nichts. Auf den tiefsten Saiten ist der Unterschied kleiner. |
 | **Werks-Preset „Lowest Latenz“** | Im Preset-Menü ganz oben. Stellt Ansprache auf „Schnell“, Bewegung auf „Stufenlos“, alle Glättungen auf null, das Nachklingen aus und den Audio-Puffer auf die kleinste Größe ab 64 Samples. Das Geigen-Preset (Verstärkung, Schwellen, Tracking-Filter, tiefster Ton, Totzone) bleibt; ist dort der Sprungschutz an, sagt die Statuszeile das. Tonart, Harmonie, Audio-Harmonizer, MIDI-Einstellungen und Kamera-Zuordnungen bleiben ebenfalls. |
 | **Presets** | Oben im Fenster: alle Einstellungen unter einem Namen speichern, laden, umbenennen, löschen, außer dem Geigen-Preset, „Nur Harmoniestimmen (Wet)“ und der Einrichtung der Kamera, die beim Laden bleiben, wie sie sind. Von der Kamera gehören die Zuordnungen zum Preset (Pad-Achsen, Kopf-Gesten, Schnecken-Geste, siehe [Kamera-Steuerung](#kamera-steuerung)); ein Preset aus 2.1 hat keine und lässt die aktuellen stehen. Jedes Preset hat einen Platz von 001 bis 128 und liegt als lesbare JSON-Datei im Preset-Ordner („…“ → „Preset-Ordner zeigen“). |
@@ -203,7 +227,7 @@ Expression-Pedale, deshalb können sich Regler anderer Geräte mitbewegen.
 | **Tiefster Ton / Saiten** | Töne darunter werden ignoriert. Höher gesetzt reagieren auch tiefe Lagen schneller. Die Saitenwahl 4/5/6/7 daneben stellt den tiefsten Ton passend ein (G3, C3, F2, B♭1). |
 | **Kammerton A** | Bezugston für die Notenzuordnung, 430 bis 450 Hz. |
 | **Intonationsanzeige** | Unter der großen Note, siehe [Intonationsanzeige](#intonationsanzeige). Ein Klick darauf wählt den Bezug oder blendet sie aus. |
-| **MIDI-Kanal** | Kanal 1 bis 16, oder MPE: jede Note auf einem eigenen Kanal (2 bis 16) mit ±48 Halbtönen Pitch Bend, Dynamik zusätzlich als Channel Pressure. Der Harmonie-Kanal bleibt dabei ein gewöhnlicher Kanal. |
+| **MIDI-Kanal** | Für Standard-MIDI Kanal 1 bis 16 wählen. **MPE** verteilt Melodie und jede Harmoniestimme automatisch auf die Kanäle 2 bis 16 der Lower Zone. Am Synthesizer MPE aktivieren. VioLogic richtet ±48 Halbtöne Pitch Bend ein und sendet den Pegel als Channel Pressure, auch bei fester Anschlagstärke. **MPE + Y** sendet zusätzlich die Klanghelligkeit als CC 74. Bei **MPE alt** behalten die Harmonien ihren festen Kanal wie in den bisherigen MPE-Presets. |
 | **Double: 2. Ton** | Nur mit Double-String-Erkennung: „Hauptkanal“ schickt beide Töne eines Doppelgriffs auf den MIDI-Kanal der Hauptstimme, das braucht dort einen mehrstimmigen Klang; ein einstimmiger (Mono/Legato) Klang spielt nur einen der beiden Töne. „Kanal 1–16“ schickt den zweiten Ton auf diesen Kanal, z. B. zu einer zweiten Instanz des Solo-Klangs in MainStage; er gehört zur MIDI-Hauptstimme, auch auf dem Harmonie-Kanal. Auch per MIDI. |
 | **Alle Noten aus** | Beendet alle Noten, auch eingefrorene, und stellt Pitch Bend und Controller zurück. |
 | **Einmessen …** | Oben im Fenster: das automatische Einmessen, siehe unten. |
@@ -287,11 +311,12 @@ dieselbe Zeitachse (Spalte `wav_sample` bzw. `time_s` = Position in den WAV-Date
 steht in `tracking.csv` auch, was die Leersaiten-Dämpfung sieht: ob eine leere Saite noch als
 Störquelle ausklingt (`open_string_decay_active`), ihre Frequenz (`detected_fopen_hz`), eine
 gefundene Summenfrequenz (`detected_fsum_hz`), der daraus berechnete Zielton
-(`calculated_ftarget_hz`) und ob er die Gegenprobe bestanden hat (`ftarget_confirmed`). Die Aufnahme
+(`calculated_ftarget_hz`) und ob er die Gegenprobe bestanden hat (`ftarget_confirmed`). Seit 2.6 kannst du über `AudioHarmTargetRatio` und
+`AudioHarmJumpHoldActive` die erste Tonverschiebung und den Sprungschutz mit MIDI vergleichen. Die Aufnahme
 läuft beim Speichern ohne Unterbrechung weiter. Diesen Ordner zur Fehleranalyse weitergeben.
 
 Unter **Einstellungen → Diagnose** lässt sich die Aufnahme ein- und ausschalten. Ab Werk ist sie an
-und belegt etwa 185 MB Arbeitsspeicher bei 48 kHz (174 MB bei 44,1 kHz, 331 MB bei 96 kHz), aber
+und belegt etwa 188 MB Arbeitsspeicher bei 48 kHz (176 MB bei 44,1 kHz, 333 MB bei 96 kHz), aber
 kaum Rechenzeit; aus belegt sie nichts. Ein Wechsel der Puffergröße setzt die Aufnahme fort, ein
 Wechsel der Abtastrate beginnt sie neu.
 
@@ -326,12 +351,18 @@ Neu in 2.2: „Grundton in Harmonien“, „Glissando-Sperre“, „Double-Strin
 „MIDI-Hauptstimme“, „MIDI-Harmonien“, „Harmonizer-Eingang (Trim)“, „Kamera: Kopfnicken an/aus“, „Kamera: Kopfschütteln an/aus“ und
 „Performance-Ansicht an/aus“.
 
-Neu in 2.3: „Harmonie halten (Taster, 4 s = Step)“ für einen Taster (kurz drücken, 4 Sekunden
-halten), „Freeze Harmonie: Step-Modus an/aus“, „Ansprache: Ganz sicher an/aus“, „MIDI an/aus“,
-„Leersaiten-Dämpfung“, „Tonhöhen-Glättung (Audio)“ und „Double-String: Kanal 2. Ton“. Zuweisungen
-aus 2.2 wirken wie bisher: „Freeze Harmonie“ schaltet an und aus (passend für einen rastenden
-Schalter; im Step-Modus nimmt jedes Einschalten den gespielten Akkord), „Ansprache“ teilt den
-Controller weiter in Schnell, Normal und Sicher.
+Seit 2.3 gibt es „Harmonie halten (Taster)“, „Freeze Harmonie: Step-Modus an/aus“,
+„Ansprache: Ganz sicher an/aus“, „MIDI an/aus“, „Leersaiten-Dämpfung“, „Tonhöhen-Glättung
+(Audio)“ und „Double-String: Kanal 2. Ton“. „Ansprache“ aus 2.2 teilt den Controller
+weiter in Schnell, Normal und Sicher.
+
+**Pedal für Hold und Step ab 2.6**
+Unter „Einstellungen → MIDI-Steuerung“ den Eingang **ChordsMidi** wählen und „Freeze Harmonie“
+einem Controller auf **Kanal 1, CC 25** zuweisen. 127 löst einmal aus. Erst 0 gibt den Taster für
+den nächsten Druck frei. Die Dauer und Zwischenwerte spielen keine Rolle. Andere CCs schalten
+„Freeze Harmonie“ im Hold-Modus wie bisher direkt an und aus. Für einen Taster auf einem anderen
+CC die Zeile „Harmonie halten (Taster)“ wählen. Ab 64 zählt der Druck, unter 64 das Loslassen.
+Im Step-Modus gilt dieses Verhalten auf beiden Zeilen. Eine zugewiesene Note arbeitet als Taster.
 
 Neu in 2.4: „Harmonie-Quelle (Fest / Extern / Auto-Scale)“, „Lock Scale (Auto-Scale)“,
 „Intonationsanzeige“, „Intonation: Bezug (Temperiert / Rein)“, „Piezo Harshness Tame (Audio)“,
@@ -370,7 +401,15 @@ Statuszeile sagt es; kommt das Gerät zurück, wird es wieder benutzt. Sind Eing
 verschiedene Geräte, laufen deren Taktgeber auseinander: Dann empfiehlt das Fenster ein
 Aggregate Device mit Drift-Korrektur (Audio-MIDI-Setup).
 
-Oben im Fenster stehen der **Harmonie-Pegel** und **Harmonizer-Eingang (Trim)** mit roter
+**MainStage über BlackHole** – In MainStage BlackHole als Eingang und das Interface als
+Ausgang einstellen. In VioLogic BlackHole als Ausgang wählen. VioLogic übernimmt die aktuelle
+Abtastrate von BlackHole und verwendet nach Möglichkeit 64 oder 128 Samples. Stimmen die
+unterstützten Raten nicht überein, bleibt die Ausgabe stumm. Dann in „Audio-MIDI-Setup“ eine
+gemeinsame Rate wählen, zum Beispiel 44,1 oder 48 kHz. Der Direktmonitor ist bei BlackHole
+gesperrt und „Nur Harmoniestimmen (Wet)“ automatisch aktiv. Wer die Geige in MainStage schon
+trocken hört, kann zusätzlich „Grundton in Harmonien“ ausschalten.
+
+Auf der Seite **Klang** stehen der **Harmonie-Pegel** und **Harmonizer-Eingang (Trim)** mit roter
 Clip-Lampe: Der Trim wirkt nur auf den Harmonizer, nicht auf die Erkennung; leuchtet die Lampe bei
 kräftigen Strichen, den Trim senken. Ein weicher Limiter schützt die Harmoniespur zusätzlich.
 
@@ -385,10 +424,10 @@ gespielte Ton gerade auf der Kurve liegt.
 | --- | --- |
 | **Formantkorrektur (Kurve)** | Wie viel der Korpusresonanz die Stimmen behalten. 100 %: Die Resonanz bleibt, wo sie ist, die Stimme klingt nach demselben Instrument; 0 %: Sie wandert mit der Tonhöhe (tiefe Oktaven klingen wie ein Cello, hohe schrill). Standard: auf G- und D-Saite 5 bis 20 %, ab A4 steigend, auf der E-Saite 75 bis 95 %. |
 | **High-Cut (Kurve)** | Tiefpass mit 12 dB pro Oktave auf jeder Stimme, bei ihrer eigenen Zieltonhöhe; die Geige behält ihre Brillanz. Standard: 8 bis 6 kHz auf G- und D-Saite, ab E5 3,5 bis 2,5 kHz. |
-| **Drop-Voicing** | Bei Akkorden ab drei Tönen, ab A4 gespielt, klingt die oberste Stimme eine Oktave tiefer: ein warmes Fundament im Bratschen- oder Celloregister statt einer schrillen Ballung über der Melodie. Nur im Audio-Harmonizer, die MIDI-Harmonie bleibt unverändert. |
+| **Drop-Voicing** | Bei Akkorden ab drei Tönen, ab A4 gespielt, klingt die oberste Stimme eine Oktave tiefer: ein warmes Fundament im Bratschen- oder Celloregister statt einer schrillen Ballung über der Melodie. Nur im Audio-Harmonizer, die MIDI-Harmonie bleibt unverändert. Bei Smart Voicing gilt stattdessen die eigene Drop-2-Einstellung für beide Ausgaben. |
 | **Ensemble-Entkopplung** | Bei 100 % kommt jede Stimme etwas später (Stimme 1 um 8 bis 12 ms, Stimme 2 um 16 bis 22 ms usw.) und ist langsam um ±4 bis 6 Cent verstimmt (0,2 bis 0,5 Hz). Das bricht den Kammfilter-Klang zwischen Geige und Stimmen auf. Bei 0 % kommen die Stimmen so früh wie möglich. |
 | **Vibrato-Kopplung** | Wie stark die Stimmen dem eigenen Vibrato folgen. |
-| **Tonhöhen-Glättung** | 0 bis 100 %: beruhigt die Tonhöhenkorrektur der Harmoniestimmen (bis 150 ms). Das Vibrato der Geige bleibt hörbar, die Intonation wird weiter korrigiert; neue Töne, ein neuer Strich oder ein Sprung werden sofort übernommen. 0 % klingt wie bisher. Im Sound-Preset, auch per MIDI. |
+| **Tonhöhen-Glättung** | 0 bis 100 %: beruhigt die Tonhöhenkorrektur der Harmoniestimmen (bis 150 ms). Das Vibrato der Geige bleibt hörbar, die Intonation wird weiter korrigiert; neue Töne, ein neuer Strich oder ein Sprung werden sofort übernommen. Die zusätzliche Glättung des Frequenzverhältnisses beträgt 5 bis 25 ms. Im Sound-Preset, auch per MIDI. |
 | **Stereo-Panorama** | Verteilt die Stimmen links und rechts, Standard ±35 %; die Geige bleibt in der Mitte. |
 | **Harmonie-Pegel** | Lautstärke der Stimmen. |
 | **Piezo Harshness Tame** | 0 bis 100 %, Standard 65 % (2.4): ein mitlaufender Glockenfilter 2,8–4,2 kHz bis −9 dB und ab 6,5 kHz eine sanfte Höhenabsenkung bis −6 dB, umso stärker, je heller Saite und Strich klingen (hohe Saiten, scharfer Strich). Auf Geige und Harmoniestimmen; die Erkennung hört weiter das unveränderte Signal. 0 % schaltet ihn ab. Im Sound-Preset, auch per MIDI. |
@@ -399,9 +438,52 @@ gespielte Ton gerade auf der Kurve liegt.
 Ohne Ensemble-Entkopplung kommen die Stimmen etwa eine halbe Schwingung des gespielten Tons
 später als die Geige: unter 2 ms in hohen Lagen, 7 bis 12 ms auf der tiefsten Saite. Der
 Harmonizer folgt einem Ton; mit „Double (Beta)“ verschiebt er stattdessen das ganze Signal um
-Oktaven, so klingen beide Saiten mit. „Spiel-Überlappung“ und „Ausklingen“ gelten auch hier;
+Oktaven, so klingen beide Saiten mit. „Spielüberlappung“ und „Ausklingen“ gelten mit Hall auch hier.
 „Harmonie halten“ friert den Akkord als stehenden Klang ein und blendet dabei weich über. Ist der
 Harmonizer aus, rechnet er nichts.
+
+#### Krächz-Filter
+
+Unter **Audio-Harmonizer → Krächz-Filter** dämpfst du Kratzen und Griffgeräusche vor der
+Stimmenbildung. Die trockene Geige und die MIDI-Erkennung bleiben unverändert. Spiele kurze
+Striche und leise Töne im Wechsel. Erhöhe die **Schwelle**, bis die Anzeige bei Kratzern
+ausschlägt. Wenn der Filter auch leise Töne erwischt, nimm die Schwelle etwas zurück.
+**Stärke** bestimmt die Dämpfung. Bei tiefen Griffgeräuschen hilft zusätzlich die
+**Rumpelsperre**. Sie richtet sich nach der tiefsten Saite.
+
+#### Hall und Crazy-Grains
+
+Unter **Audio-Harmonizer → Hall / Crazy-Grains** findest du auch **Spielüberlappung** und
+**Ausklingen**. Dieselbe Seite öffnet sich in der Spalte **Tonhöhe**. Beide Zeiten gelten
+weiterhin für MIDI, auch bei ausgeschaltetem Harmonizer. Der neue Hall und Crazy-Grains
+starten aus. Frühere Sound-Presets behalten ihre bisherigen Schleifen, bis du **Diffuser Hall**
+einschaltest oder eine Klangvorlage wählst. Speichere das Sound-Preset, um die Änderungen zu
+behalten.
+
+Probiere unten **Holzsaal** mit kurzen Strichen. **Glasregen** verteilt helle Partikel im
+Panorama. **Polarlicht** baut aus einem langen Ton eine bewegte Klangwolke auf.
+**Zeitspiegel** lässt die Stimmen rückwärts anschwellen. Lass nach dem Strich etwas Platz,
+damit du die Antwort hörst. Die Vorlagen ändern ausschließlich Hall und Crazy-Grains.
+
+- **Diffuser Hall** nutzt denselben Raum für Tonwechsel und Ausklang. **Dauer** regelt die
+  Nachhallzeit von 0,5 bis 8 Sekunden. Mit **Ausklingen** kannst du die Fahne nach dem letzten
+  Ton früher ausblenden. Bei 0 ms klingt der Raum natürlich aus. **Spielüberlappung** bestimmt,
+  wie lange der Raum beim Tonwechsel hervortritt.
+- **Mix** links mischt den Hall zu den Stimmen. **Pre-Delay** lässt dem Strich 0 bis 100 ms
+  Vorsprung. **High-Cut** nimmt Höhen aus der Hallfahne, **Low-Cut** hält tiefe Frequenzen aus
+  dem Raum. Mehr **Diffusion** verteilt die Reflexionen dichter. **Ducking** senkt den Hall
+  während des Spiels ab.
+- **Crazy-Grains** hat fünf Modi. **Microloop** wiederholt einen Ausschnitt rhythmisch.
+  **Grains** erzeugt einzelne weich gefensterte Partikel. **Granular** streut sie als dichte
+  Wolke. **Multidelay** kombiniert vier leicht verstimmte Wiederholungen. **Spiegel** spielt
+  Ausschnitte rückwärts und legt eine wechselnde Oktave darüber.
+- **Time** wählt die Länge der Ausschnitte oder die Verzögerung in Millisekunden. **Repeat**
+  bestimmt Wiederholungen oder Rückkopplung, **Mix** rechts den Anteil des Effekts.
+  **Space** schickt die Partikel in denselben Raum, auch wenn der Hall links aus ist.
+- **Bling-Bling** erhöht die Dichte, verändert die Abstände und verteilt Sprünge um Quinten
+  und Oktaven im Panorama. Bei **Granular** und **Spiegel** wirkt die Bogendynamik mit.
+  **Nur Oktavsprünge** erhält alle Tonklassen, auch bei Auto-Scale. Für das Pedal lassen sich
+  unter anderem Crazy-Grains, Mix, Space und Bling-Bling per MIDI zuweisen.
 
 ### Performance-Ansicht
 
@@ -756,6 +838,7 @@ Die App ist so aufgebaut, dass Neues an genau einer Stelle dazukommt:
 | Neue Einstellung, die gespeichert wird | eine Zeile in der Tabelle in `core/SettingsText.cpp`; sie landet damit in der Einstellungsdatei, in den Presets und im Text der Diagnose-Ordner. Ihr Geltungsbereich (`Scope`) sagt, ob ein Preset sie mitbringt (`preset`), ob sie zum Geigen-Preset gehört (`profile`, dazu `core/Profiles.h`) oder zur Verkabelung (`wiring`, wie „Nur Harmoniestimmen“) |
 | Kamera: was die Körperpunkte bedeuten | `app/CameraLogic.cpp` (Schnecken-Pad und Gesten, ohne JUCE, getestet in `tests/test_camera.h`); das Bild und die Punkte kommen aus `app/CameraTracker_mac.mm`, das Fadenkreuz ist `app/PadHud.cpp` |
 | Klang der Audio-Harmonie | `core/Harmonizer.cpp`, die Kurven `core/Curve.h` und ihr Editor `app/CurveEditor.cpp`; ausprobieren ohne App mit `violinmidi_harmonize` |
+| Smart Voicing | `core/SmartVoicing.h`, `core/OutputStage.cpp`, `app/VoicingPanel.cpp`, `tests/test_smart26.h` |
 | Harmoniearten, Diatonisch/Chromatisch | `core/Scale.h` (Voicings als Abstände, getestet in `tests/test_v2.h`) |
 | Neues Bedienelement im Fenster | im Konstruktor von `app/MainComponent.cpp` anlegen und mit `addItem()` in eine Spalte setzen; das Layout ergibt sich, auch im Vollbild (`app/WindowLayout.cpp`). Alle sechs Spalten haben schon fünf Einträge: Neues kommt in ein Fenster oder einen „…“-Aufruf. `ViolinMIDI --layout-check` prüft jede Variante |
 | Regler per MIDI steuerbar machen | ein Eintrag in `app/Params.cpp`; er erscheint von selbst in der Mapping-Tabelle |

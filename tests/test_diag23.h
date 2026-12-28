@@ -82,6 +82,8 @@ void diagRingWrap()
             {
                 hopPhase = 0;
                 m.pitch = (float) (pos + i);   // the hop carries its own sample in the pitch
+                m.audioHarmTargetRatio = (float) (pos + i) / 1024.0f;
+                m.audioHarmJumpHoldActive = (pos + i) % 3 == 0;
                 rec.hop (i, m);
             }
         vm::MidiEvent e;
@@ -96,6 +98,11 @@ void diagRingWrap()
     check (rec.recorded() == pos, "recorded %lld of %lld", (long long) rec.recorded(), (long long) pos);
 
     const Snapshot s = rec.snapshot();
+    bool aligned = s.controls.size() == s.hops.size();
+    for (size_t i = 0; aligned && i < s.hops.size(); ++i)
+        aligned = s.controls[i].ratio() == (float) s.hops[i].sample / 1024.0f
+               && s.controls[i].held() == (s.hops[i].sample % 3 == 0);
+    check (aligned, "audio ratio and jump hold stay aligned across wraps");
     check (s.end == pos && s.start == pos - 2000, "window [%lld, %lld) of %lld", (long long) s.start, (long long) s.end, (long long) pos);
     check (! s.trimmed, "nothing trimmed");
     bool inputOk = s.input.size() == (size_t) s.length(), harmonyOk = s.harmony.size() == (size_t) s.length();
@@ -407,6 +414,8 @@ void diagExportReplay()
         std::string firstRow;
         while (std::getline (file, line))
         {
+            if (rows == -1)
+                check (line.find ("AudioHarmTargetRatio,AudioHarmJumpHoldActive") != std::string::npos, "audio controls exported");
             if (rows == 0)
                 firstRow = line;
             ++rows;

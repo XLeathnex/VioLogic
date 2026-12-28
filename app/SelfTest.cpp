@@ -9,6 +9,7 @@
 #include "PresetStore.h"
 #include "CameraSettings.h"
 #include "MidiRemote.h"
+#include "Params.h"
 #include "ProfileStore.h"
 #include "SettingsFields.h"
 #include "SettingsStore.h"
@@ -29,6 +30,55 @@ namespace
     {
         std::printf ("%s\n", text.toRawUTF8());
         std::fflush (stdout);
+    }
+
+    /** Exercise both dry paths using the real callback, without opening a device. */
+    bool blackHoleCheck()
+    {
+        auto host = std::make_unique<AudioHost>();
+        vm::Settings settings;
+        settings.enabled = true;
+        settings.triad = settings.rootInHarmony = settings.dryKill = false;
+        host->diagnosis().setEnabled (false);
+        host->audioDeviceAboutToStart (nullptr);
+        float violin[128], left[128], right[128];
+        const float* in[] = { violin };
+        float* out[] = { left, right };
+        double phase = 0.0;
+        const auto render = [&] (int samples)
+        {
+            host->setSettings (settings);
+            float peak = 0;
+            for (int n = 0; n < 24000; n += samples)
+            {
+                for (int i = 0; i < samples; ++i)
+                {
+                    phase += 220.0 / 48000.0;
+                    phase -= std::floor (phase);
+                    violin[i] = (float) (0.2 * (2.0 * phase - 1.0));
+                }
+                host->audioDeviceIOCallbackWithContext (in, 1, out, 2, samples, {});
+                for (int i = 0; i < samples; ++i)
+                    peak = std::max (peak, std::max (std::abs (left[i]), std::abs (right[i])));
+            }
+            return peak;
+        };
+        host->vmpPort.dry.store (true);
+        const bool direct = render (64) > 0.1f;
+        host->setBlackHoleSelected (true);
+        const bool locked = host->wetRequired() && ! host->vmpPort.dry.load();
+        host->vmpPort.dry.store (true);  // simulate a stale setting arriving after the switch
+        const bool silent = render (64) < 1.0e-7f;
+        settings.audioHarmony = true;
+        const bool wetOnly = render (128) < 1.0e-7f;
+        settings.triad = true;
+        const bool voices = render (64) > 1.0e-4f;
+        host->setBlackHoleSelected (false);
+        const bool released = ! host->wetRequired() && ! host->vmpPort.dry.load();
+        host->audioDeviceStopped();
+        const bool ok = direct && locked && silent && wetOnly && voices && released;
+        say (ok ? "BlackHole: both dry paths blocked, voices audible" : "BlackHole: FAILED");
+        return ok;
     }
 
     /** A bowed-string-like tone (sawtooth) must come out as the right note. */
@@ -68,6 +118,61 @@ namespace
     }
 }
 
+juce::StringArray MainComponent::freezeSelfTest (const juce::File& folder)
+{
+    Options options;
+    options.openAudio = false;
+    options.settingsFolder = folder;
+    MainComponent view (options);
+    auto& e = view.settings.engine;
+    e.enabled = e.triad = true;
+    view.applySettingsToControls();
+
+    juce::StringArray failures;
+    const auto expect = [&] (bool ok, const char* message) {
+        if (! ok)
+            failures.add (juce::String ("freeze: ") + message);
+    };
+    const int pedal = params::indexOf ("freezeHarmony");
+    const int button = params::indexOf ("freezeHarmonyButton");
+    const int mode = params::indexOf ("freezeStep");
+    const auto cc = [&] (int value) { view.remote.onParam (pedal, false, value); };
+    view.remote.setBinding (pedal, { MidiRemote::Binding::Type::Controller, 1, 25 });
+    cc (126);
+    expect (! e.freezeHarmony && view.freezeModeButton.getButtonText() == "Hold", "CC25 waits for 127");
+    cc (127);
+    cc (127);
+    cc (0);
+    expect (e.freezeHarmony && e.freezeHarmonyStep == 0, "CC25 release does not cancel Hold");
+    cc (127);
+    cc (0);
+    expect (! e.freezeHarmony, "second CC25 press releases Hold");
+    view.freezeModeButton.onClick();
+    expect (e.freezeStepMode && view.freezeModeButton.getButtonText() == "Step", "mode switch selects Step");
+    cc (127);
+    cc (1);
+    cc (127);
+    expect (e.freezeHarmony && e.freezeHarmonyStep == 1, "intermediate values never rearm Step");
+    cc (0);
+    cc (127);
+    cc (0);
+    expect (e.freezeHarmony && e.freezeHarmonyStep == 2, "each CC25 press advances once");
+    view.remote.setBinding (pedal, { MidiRemote::Binding::Type::Controller, 1, 64 });
+    cc (64);
+    cc (127);
+    cc (0);
+    expect (e.freezeHarmony && e.freezeHarmonyStep == 3, "other controllers can advance Step");
+    view.remote.onParam (mode, false, 0);
+    cc (127);
+    cc (0);
+    expect (! e.freezeStepMode && ! e.freezeHarmony, "a legacy latching controller still switches Hold off");
+    view.remote.setBinding (button, { MidiRemote::Binding::Type::Note, 1, 48 });
+    view.remote.onParam (button, true, 12);
+    view.remote.onParam (button, true, 0);
+    expect (e.freezeHarmony, "a bound note still works as a momentary button");
+    return failures;
+}
+
 namespace
 {
     /** Presets and the settings file: what is written must come back unchanged. */
@@ -101,6 +206,17 @@ namespace
         wanted.dropVoicing = false;
         wanted.ensemble = 0.4f;
         wanted.stereoSpread = 0.7f;
+        wanted.hallEnabled = wanted.crazyGrains = true;
+        wanted.hallDecaySec = 4.5f;
+        wanted.grainMode = 4;
+        wanted.grainActivity = 0.82f;
+        wanted.grainSpace = 0.47f;
+        wanted.artifactGate = wanted.artifactRumble = true;
+        wanted.smartVoicing = wanted.smartMelodyTop = wanted.smartDynamics = wanted.smartDrop2 = true;
+        wanted.smartChord = vm::SmartChord::Ninth;
+        wanted.smartLeading = false;
+        wanted.smartThresholdDb = -17.0f;
+        wanted.freezeStepMode = true;
         const auto image = [] (const vm::Settings& s) { return juce::JSON::toString (fields::toVar (s), true); };
 
         const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
@@ -116,6 +232,17 @@ namespace
         };
 
         {
+            SmartVoicingPanel panel (wanted);
+            vm::Settings shown;
+            panel.writeTo (shown);
+            expect (shown.smartMelodyTop && shown.smartDynamics && shown.smartDrop2 && ! shown.smartLeading
+                    && shown.smartChord == wanted.smartChord && std::abs (shown.smartThresholdDb + 17.0f) < 0.01f,
+                    "the Smart Voicing panel shows the saved choices");
+            panel.setValues (vm::Settings());
+            panel.writeTo (shown);
+            expect (! shown.smartMelodyTop && ! shown.smartDynamics && ! shown.smartDrop2 && shown.smartLeading
+                    && shown.smartChord == vm::SmartChord::Triad, "the Smart Voicing panel follows a preset change");
+
             PresetStore store (folder.getChildFile ("Presets"));
             expect (store.entries().empty() && store.firstFreeSlot() == 1, "an empty folder has no presets");
             expect (store.save (3, "Irish Dorisch Pad", wanted), "save");
@@ -125,8 +252,23 @@ namespace
             loaded.enabled = false;   // not part of a preset: must survive loading
             loaded.freezeSolo = true;
             expect (store.load (3, loaded), "load");
+            expect (loaded.freezeStepMode && ! loaded.freezeHarmony && loaded.freezeHarmonyStep == 0,
+                    "the sound preset recalls Step without triggering a freeze");
             expect (image (loaded) == image (wanted), "a loaded preset equals the saved one");
             expect (! loaded.enabled && loaded.freezeSolo, "master switch and freeze are left alone");
+
+            // A saved effect can never leak into a pre-2.6 sound.
+            if (const auto* old = store.find (7))
+            {
+                auto doc = juce::JSON::parse (old->file);
+                if (auto* stored = doc["settings"].getDynamicObject())
+                    for (const char* key : { "hallEnabled", "crazyGrains", "artifactGate" })
+                        stored->removeProperty (key);
+                old->file.replaceWithText (juce::JSON::toString (doc));
+                vm::Settings legacy = loaded;
+                expect (store.load (7, legacy) && ! legacy.hallEnabled && ! legacy.crazyGrains && ! legacy.artifactGate,
+                        "older Sound-Presets leave the diffuse hall, grain effect and artifact filter off");
+            }
 
             expect (store.rename (3, "Neuer Name"), "rename");
             PresetStore again (folder.getChildFile ("Presets"));
@@ -359,6 +501,8 @@ namespace
                     "1.5's camera keys are kept next to 2.0's");
         }
 
+        for (const auto& line : MainComponent::freezeSelfTest (folder.getChildFile ("pedal")))
+            expect (false, line.toRawUTF8());
         folder.deleteRecursively();
 
         // 2.1: the instrument profiles in the settings file (first start, round trip, a visit to 2.0 ...);
@@ -498,6 +642,7 @@ void SelfTest::start()
     say ("fonts: " + brand::fontDescription());
     engineOk = layoutCheck();
     engineOk = engineCheck() && engineOk;
+    engineOk = blackHoleCheck() && engineOk;
     engineOk = storageCheck() && engineOk;
     engineOk = diagnosisCheck() && engineOk;   // 2.3
 

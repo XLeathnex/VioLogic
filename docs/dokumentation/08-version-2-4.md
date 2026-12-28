@@ -1,4 +1,4 @@
-# Version 2.4 {#version-24}
+# Versionen 2.4 bis 2.6 {#version-24}
 
 ::: kapitelvorspann
 Version 2.4 hat vier Schwerpunkte: eine stärkere **Leersaiten-Unterdrückung** mit

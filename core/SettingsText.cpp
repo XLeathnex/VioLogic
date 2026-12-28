@@ -200,7 +200,40 @@ const std::vector<Field>& table()
         whole  ("autoScaleNotes", &E::autoScaleNotes, 8, 16),
         // since 2.4 (missing in older files: the defaults of Types.h)
         number ("piezoTame",     &E::piezoTame, 0.0, 1.0),       // 2.4: "Piezo Harshness Tame", Sound-Preset
-        number ("lowPresenceDb", &E::lowPresenceDb, 0.0, 6.0)    // 2.4: "Low-String Presence", Sound-Preset
+        number ("lowPresenceDb", &E::lowPresenceDb, 0.0, 6.0),   // 2.4: "Low-String Presence", Sound-Preset
+        // since 2.6: button mode and wet-only filter
+        flag   ("freezeStepMode", &E::freezeStepMode),
+        flag   ("artifactGate", &E::artifactGate),
+        flag   ("artifactRumble", &E::artifactRumble),
+        number ("artifactStrength", &E::artifactStrength, 0.0, 1.0),
+        number ("artifactThreshold", &E::artifactThreshold, 0.0, 1.0),
+        // since 2.6: Hall and Crazy-Grains, Sound-Preset
+        flag   ("hallEnabled",    &E::hallEnabled),
+        number ("hallDecaySec",   &E::hallDecaySec, 0.5, 8.0),
+        number ("hallMix",        &E::hallMix, 0.0, 1.0),
+        number ("hallPreDelayMs", &E::hallPreDelayMs, 0.0, 100.0),
+        number ("hallHighCutHz",  &E::hallHighCutHz, 1000.0, 16000.0),
+        number ("hallDiffusion",  &E::hallDiffusion, 0.0, 1.0),
+        number ("hallLowCutHz",   &E::hallLowCutHz, 100.0, 300.0),
+        number ("hallDucking",    &E::hallDucking, 0.0, 1.0),
+        flag   ("crazyGrains",    &E::crazyGrains),
+        whole  ("grainMode",      &E::grainMode, 0, 4),
+        number ("grainTimeMs",    &E::grainTimeMs, 15.0, 500.0),
+        number ("grainRepeat",    &E::grainRepeat, 0.0, 1.0),
+        number ("grainMix",       &E::grainMix, 0.0, 1.0),
+        number ("grainSpace",     &E::grainSpace, 0.0, 1.0),
+        number ("grainActivity",  &E::grainActivity, 0.0, 1.0),
+        flag   ("grainOctaves",   &E::grainOctaves),
+        flag   ("mpeLower",      &E::mpeLower),                   // 2.6: per-note allocation for melody and harmony
+        flag   ("mpeTimbre",     &E::mpeTimbre),                  // 2.6: optional Y axis of the Lower Zone
+        // 2.6: Smart Voicing
+        flag   ("smartVoicing",     &E::smartVoicing),
+        choice ("smartChord",       &E::smartChord, static_cast<int> (SmartChord::Count)),
+        flag   ("smartMelodyTop",   &E::smartMelodyTop),
+        flag   ("smartLeading",     &E::smartLeading),
+        flag   ("smartDrop2",       &E::smartDrop2),
+        flag   ("smartDynamics",    &E::smartDynamics),
+        number ("smartThresholdDb", &E::smartThresholdDb, -60.0, 0.0),
     };
     return list;
 }

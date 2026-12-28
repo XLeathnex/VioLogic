@@ -168,7 +168,9 @@ void MidiTxPanel::refreshStatus()
     {
         routes += e.midiMain ? (e.mpe ? t ("  /  Hauptstimme MPE") : "  /  Hauptstimme K" + juce::String (e.midiChannel))
                              : juce::String ("  /  Hauptstimme aus");
-        routes += e.triad ? "  /  Harmonie K" + juce::String (e.triadChannel) : juce::String ("  /  Harmonie aus");
+        routes += ! e.triad || ! e.midiHarmony ? juce::String ("  /  Harmonie aus")
+                : e.lowerZone() ? juce::String ("  /  Harmonie MPE")
+                : "  /  Harmonie K" + juce::String (e.triadChannel);
     }
     normal.setText (routes, juce::dontSendNotification);
 

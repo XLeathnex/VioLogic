@@ -19,7 +19,7 @@ struct Bleed23Scene
     unsigned seed = 7;
 };
 
-inline vmtest::Signal bleed23Render (const Bleed23Scene& sc)
+inline vmtest::Signal bleed23Render (const Bleed23Scene& sc, double exposedSec = 0)
 {
     using namespace vmtest;
     Timbre ringTimbre;
@@ -27,7 +27,7 @@ inline vmtest::Signal bleed23Render (const Bleed23Scene& sc)
 
     // the open string: bowed, then ringing (and optionally bowed again)
     std::vector<Segment> openPart { tone (sc.open, sc.bowSec, -20.0, 0.02) };
-    Segment ring = tone (sc.open, sc.rebowSec > 0.0 ? sc.rebowSec - sc.bowSec : sc.nextSec + 0.2, sc.ringDb, 0.0);
+    Segment ring = tone (sc.open, sc.rebowSec > 0.0 ? sc.rebowSec - sc.bowSec : sc.nextSec + exposedSec + 0.2, sc.ringDb, 0.0);
     ring.decayDbPerSec = sc.ringDecayDbPerSec;
     openPart.push_back (ring);
     if (sc.rebowSec > 0.0)
@@ -42,6 +42,8 @@ inline vmtest::Signal bleed23Render (const Bleed23Scene& sc)
         nextPart.push_back (fade);
     }
 
+    if (exposedSec > 0)
+        nextPart.push_back (rest (exposedSec));
     Synth a (sc.sampleRate, sc.seed), b (sc.sampleRate, sc.seed + 101);
     Signal x = a.render (openPart, ringTimbre);
     const Signal y = b.render (nextPart, Timbre());

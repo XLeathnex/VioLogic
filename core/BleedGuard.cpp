@@ -346,6 +346,16 @@ void BleedGuard::update() noexcept
     decay = ! windowOver && onOpenString != armedString && share >= kOpenShareGone
          && ringEnergy >= gateOffPower * samples * std::pow (10.0, -kNoiseUnderOutDb / 10.0);
 
+    // A fresh stroke on the open string itself: the whole rises, the rest much less. Never hold it back.
+    // 2.4: how much, by the re-trigger sensitivity (Medium = 2.3)
+    if ((mask || decay) && yRise >= kRebowRise[retrigger] && yRise - dRise >= kRebowMargin[retrigger])
+    {
+        mask = false;
+        rebowHold = kRebowHoldHops;
+        ringEnergy = bound;
+        return;
+    }
+
     if (! mask)
     {
         // A new attack on another pitch: the rest rises, more than the whole, and is audible.
@@ -358,20 +368,30 @@ void BleedGuard::update() noexcept
         return;
     }
 
-    // A fresh stroke on the open string itself: the whole rises, the rest much less. Never hold it back.
-    // 2.4: how much, by the re-trigger sensitivity (Medium = 2.3)
-    if (yRise >= kRebowRise[retrigger] && yRise - dRise >= kRebowMargin[retrigger])
-    {
-        mask = false;
-        rebowHold = kRebowHoldHops;
-        ringEnergy = bound;
-        return;
-    }
-
     quietHops = restAudible && restShare >= kRestShareToMask ? 0 : quietHops + 1;
     goneHops = share < kOpenShareGone ? goneHops + 1 : 0;
     if (quietHops >= kEndHops || goneHops >= kEndHops)
         mask = false;
+}
+
+bool BleedGuard::rejectTail (float pitch, bool secondary) const noexcept
+{
+    if (! decay || strength <= 0.0f || rebowHold > 0 || armedString < 0 || period <= 0)
+        return false;
+    const float open = (float) (69.0 + 12.0 * std::log2 (fs / (period * a4Hz)));
+    // A stopped note falling away exposes an almost pure open-string period.
+    // The secondary tracker hands us a rounded note number.
+    if (secondary)
+        return (int) std::lround (open) == (int) pitch;
+    if (std::abs (pitch - open) >= kOpenTolerance || restShare >= 0.15 + 0.35 * strength)
+        return false;
+    // A re-bow can replace the stopped note without a rise in *total*
+    // energy. With both notes present, compare the open component to its
+    // decay envelope. Below 2% residual energy the string is alone again:
+    // only a measured rise can distinguish a new stroke from a slow decay.
+    double whole = 0, residual = 0;
+    windowSums (whole, residual);
+    return restShare < 0.02 || whole - 0.5 * residual <= ringEnergy * std::pow (10.0, kRebowMargin[retrigger] / 10.0);
 }
 
 bool BleedGuard::decide (PitchDetector::Result& main, float hintPeriod, bool preferHint) noexcept

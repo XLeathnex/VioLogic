@@ -21,10 +21,13 @@ Der genaue Vertrag steht in `docs/protocol/VMP-1.0.md`.
 ### Datenweg
 
 Nach dem normalen MIDI-Versand spiegelt `VmpPort::capture` die Hauptstimme. Die SPSC-Ringe
-haben Platz für 2048 kurze Ereignisse und 128 Beobachtungen. Die kurzen MIDI-Ereignisse behalten
-ihr bisheriges Format mit `bytes[3]`. Bei MPE bleibt der Harmoniekanal bei aktiver Harmonie frei.
-Auf einem gemeinsamen Kanal ist eine sichere Trennung nicht möglich. In diesem Fall bleibt der
-zusätzliche Melodiepfad gesperrt. Getrennte Kanäle im Hauptfenster wählen.
+haben Platz für 2048 kurze Ereignisse und 128 Beobachtungen. Im Standard-MIDI für Melodie
+und Harmonie getrennte Kanäle wählen. Auf einem gemeinsamen Kanal bleibt der zusätzliche
+Melodiepfad gesperrt. **MPE alt** hält den festen Harmoniekanal für die Harmonie frei.
+In der **MPE Lower Zone** kann derselbe Kanal nacheinander Melodie und Harmonie tragen.
+Deshalb kennzeichnet `MpeOutput` jedes Harmonieereignis intern mit `MidiEvent::harmony`.
+`melody()` lässt nur die Melodie und die zugehörigen Steuerdaten einschließlich der
+Zoneneinrichtung durch. Über MIDI gehen nur die zwei oder drei Nutzbytes aus `bytes[3]`.
 
 Der Worker verarbeitet Noten vor Kontext, merkt sich seine offenen Noten und beendet sie beim
 Wechsel. Ein Überlauf erhöht den Zähler und beginnt eine neue Sitzung. Pro Kanal merkt sich
@@ -43,6 +46,11 @@ direkt auf dem gewählten Ausgangspaar liegen. Nur nach Prüfung des Rückwegs a
 Die Einstellung gilt bis zum Beenden. Der Harmonizer hat Vorrang. Bei Einmess-Aufnahmen
 bleibt das Direktsignal aus. Im Diagnoseexport bezeichnen die Harmoniespuren weiterhin nur den
 Harmonizer. Die Abnahme mit getrennten Audiogeräten und MainStage steht aus.
+
+Bei BlackHole als gewähltem oder automatischem Ausgang schaltet VioLogic den Direktmonitor
+aus und sperrt ihn. Auch der Harmonizer lässt das trockene Eingangssignal weg. Die eigene
+Einstellung „Nur Harmoniestimmen (Wet)“ bleibt für andere Ausgänge erhalten. Nach dem Wechsel
+auf ein anderes Gerät muss der Direktmonitor bei Bedarf erneut eingeschaltet werden.
 
 ### Automatische Prüfung
 

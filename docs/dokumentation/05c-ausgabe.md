@@ -5,7 +5,7 @@ knapp 2300 Zeilen mit Kopf) entscheidet, *was davon gesendet wird*: Tonart-Filte
 Harmoniestimmen auf einem zweiten Kanal, externe Akkorde, Freeze, MPE, Nachklingen und der zweite
 Ton von Double-String. Sie ist echtzeitsicher: feste Zustandsgrößen, keine Allokation, keine Locks.
 
-Ihr Kopfkommentar ist eine **nummerierte Spezifikation (R0–R10)**, auf die die Tests verweisen
+Ihr Kopfkommentar ist eine **nummerierte Spezifikation (R0–R12)**, auf die die Tests verweisen
 (`tests/test_stage*.h`). Wer die Ausgabestufe ändert, ändert zuerst die Regel im Kommentar und
 dann den Code und die Tests. Die folgenden Abschnitte fassen die Regeln zusammen; der Wortlaut im
 Kopf von `OutputStage.h` ist maßgeblich.
@@ -114,8 +114,9 @@ mit der Anschlagstärke der Hauptnote:
 - **R4h – Reduktion:** Ohne „Grundton in Harmonien“ (`rootInHarmony`) fällt die unverschobene
   Stimme weg; mit Double-String bleiben nur die Oktavstimmen und die unverschobene.
 
-Die **Harmonie leiser** (`harmonyOffset`, −0,5 … 0): Anschlagstärke und wiederholte
-Dynamik-Controller der Stimmen werden mit (1 + Offset) multipliziert.
+Der **Harmonie-Offset** (`harmonyOffset`, −0,5 … 0, R4i) multipliziert den Audiopegel und die
+MIDI-Anschlagstärke der Begleitstimmen mit (1 + Offset). Der gespielte Ton behält seinen Pegel.
+Dynamik-Controller werden nur abgesenkt, wenn der Kanal für Begleitstimmen reserviert ist.
 
 ### R5: Einstellungsänderungen
 
@@ -128,9 +129,9 @@ Verlässt die Harmonie einen Kanal, werden dort Bend und Controller in die Ruhes
 Seit 2.4 gilt für einen Tonartwechsel durch Auto-Scale, der mit einem Notenbeginn zusammenfällt,
 zusätzlich R5e (Kapitel 8.4).
 
-### R6: MPE
+### R6 und R12 · MPE
 
-Mit MPE nutzt die Hauptstimme nicht `midiChannel`, sondern nimmt für jeden Note-on den nächsten
+Bei **MPE alt** (R6, Presets bis 2.5) nimmt die Hauptstimme für jeden Note-on den nächsten
 freien der Member-Kanäle 2 bis 16 (belegte – die vorige Note bis zu ihrem Note-off, eine
 eingefrorene Note, der Harmonie-Kanal – werden übersprungen). Bend, Dynamik und – mit demselben
 Wert – Channel Pressure gehen an den Kanal der Note. Bei Legato behält die alte Note ihre Tonhöhe bis
@@ -138,23 +139,38 @@ zu ihrem Note-off; das ist der eigentliche Gewinn von MPE: Ein Glissando verstim
 alten Note nicht. Beim Einschalten wird die Zone auf Kanal 1 angekündigt (RPN 6: CC101 = 0,
 CC100 = 6, CC6 = 15), beim Ausschalten CC6 = 0. Der Bend-Bereich ist mit MPE immer 48 Halbtöne.
 
+Bei **MPE** und **MPE + Y** (R12, ab 2.6) bekommt auch jede Harmoniestimme einen eigenen
+Kanal. Die `OutputStage` trennt intern Melodie und Harmonie. Nach den beiden MIDI-Schaltern
+verteilt `MpeOutput` die hörbaren Noten reihum auf die freien Kanäle 2 bis 16. Kanal 1 meldet
+die Lower Zone mit 15 Mitgliedern an (RPN 6). Alle Mitglieder erhalten ±48 Halbtöne (RPN 0).
+Zu jeder Note speichert VioLogic den Kanal bis zum Note-off. Sind alle 15 belegt, endet
+zuerst die älteste ausklingende Note, andernfalls die älteste aktive Note.
+
+Die Melodie bekommt 14-Bit-Pitch-Bend. Für die Harmonie bleibt der Bend in der Mitte.
+Der RMS-Pegel zwischen −54 und −12 dBFS steuert den Druck pro Kanal (Channel Pressure),
+auch bei fester Anschlagstärke. **MPE + Y** berechnet zusätzlich den spektralen Schwerpunkt
+aus 512 Samples des gefilterten Eingangs und sendet ihn als CC 74 (0 bis 5 kHz).
+Eingefrorene Stimmen behalten ihren Ausdruck. Ein Wechsel zwischen Lower Zone und festem
+Harmonie-Kanal beendet zuvor alle klingenden Noten, einschließlich der eingefrorenen.
+
 ### R7: Freeze
 
 Freeze gibt es getrennt für die Solostimme (`freezeSolo`) und die Harmonie (`freezeHarmony`):
 
-- Eingeschaltet, während etwas klingt: Diese Noten werden eingefroren. Eingeschaltet in der Stille:
-  Die nächste Note (Harmonie) wird gleich nach ihrem Note-on eingefroren.
+- Beim Einschalten halten Solo und Harmonie im Modus **Hold** die gerade klingenden Noten.
+  In einer Pause warten sie auf die nächste Note und frieren sie direkt nach ihrem Note-on ein.
 - Von da an wird auf dieser Spur nichts gesendet, während die Stufe intern weiterarbeitet, als ob –
   die andere Spur folgt dem Spiel wie vorher.
 - Ausgeschaltet: Die eingefrorenen Noten enden; spielt der Spieler gerade, wird die Spur aktualisiert
   und die Note startet – außer es ist genau die eingefrorene, dann klingt sie einfach weiter.
-- **Step-Freeze (2.3, R7f):** Ändert sich `freezeHarmonyStep`, während die Harmonie eingefroren ist,
-  wird am Ende des Hops die eingefrorene Harmonie durch die gerade gespielte ersetzt. Der Taster
-  „Harmonie halten“ hat dafür zwei Modi (`core/ChordFreeze.h`): kurz drücken schaltet um (Toggle),
-  4 s halten (`kHoldSec`) wechselt in den Step-Modus, in dem jeder kurze Druck den aktuellen Akkord
-  nimmt; erneut 4 s halten kehrt zurück. Ein Druck wirkt sofort beim Drücken, nicht beim Loslassen.
-  Dieselbe Logik bedienen der Knopf, die MIDI-Fernsteuerung, die Performance-Ansicht und die
-  Kamera-Geste (ein Nicken ist Drücken und Loslassen).
+- **Step (R7f/g)** wählst du seit 2.6 direkt neben „Harmonie“. Das Sound-Preset speichert
+  `freezeStepMode`. Jeder Druck erhöht den flüchtigen Zähler `freezeHarmonyStep`.
+  Nach den Notenereignissen desselben Hops beendet die Ausgabestufe den alten Akkord und übernimmt
+  die jetzt erkannte Harmonie. In einer Pause endet der Akkord und der nächste Ton bleibt frei.
+  Der Audio-Thread meldet den Zähler samt tatsächlichem Freeze-Zustand an die Oberfläche zurück.
+- `core/ChordFreeze.h` verarbeitet den Druck der Taste im Hauptfenster, in der Performance-Ansicht
+  und per Kopfnicken. Das Pedal hat einen eigenen Schaltzustand. Für „Freeze Harmonie“ auf
+  ChordsMidi, Kanal 1, CC 25 löst ausschließlich 127 aus. Erst 0 lässt einen neuen Druck zu.
 
 Der Audio-Harmonizer friert mit: Er spielt die Stimmen aus einer Schleife weiter (Kapitel 5.6), und
 ein Freeze, der vor der Note scharf geschaltet wurde, setzt erst nach 0,25 s Ton ein
@@ -184,6 +200,26 @@ klingt, er weder die Hauptnote noch die alte eines Legato-Wechsels ist, der Filt
 die Solospur nicht eingefroren ist. Seine Harmonie (nur Oktavstimmen) erklingt auf dem
 Harmonie-Kanal ohne die Noten, die die Harmonie der Hauptnote schon hat – nie derselbe Ton zweimal
 auf einem Kanal.
+
+### R11 · Smart Voicing
+
+Bei fester Tonart und Auto-Scale kann `smartVoicing` die Intervall-Matrix ersetzen.
+`core/SmartVoicing.h` bestimmt die Stimmen einmal für MIDI und Audio. Externe Chords und
+Double-String verwenden weiter das gewählte Matrix-Voicing. Beim Zurückschalten gilt die
+gespeicherte Smart-Auswahl wieder.
+
+- **Akkord und Melodierolle (R11a)**. Die Palette umfasst Dreiklang, Sus2, Sus4, Septakkord,
+  Nonakkord (7/9) und add9. Die Stufen folgen der Skala. In C-Dur ergeben sich so beispielsweise
+  Cmaj7, Dm7 und G7. Die Geige spielt den Grundton oder bleibt als Oberstimme über den
+  Begleitstimmen. Diese zweite Variante beginnt mit der Quinte oben.
+- **Stimmführung (R11b)**. Die App vergleicht zulässige Umkehrungen mit dem vorherigen Akkord
+  und minimiert die Summe der Wege in Halbtönen. Ändert sich die Stimmenzahl, zählt die günstigste
+  Zuordnung der verbleibenden Stimmen. Drop-2 senkt die zweithöchste Stimme um eine Oktave.
+  Die Geige bleibt stets auf ihrem Ton. Das zusätzliche Drop-Voicing des Audio-Harmonizers entfällt.
+- **Dynamik (R11c)**. Ab der eingestellten RMS-Schwelle (−60 bis 0 dBFS, anfangs −24 dBFS)
+  erklingen auch die gewählte Septime und/oder None. Erst 3 dB unter dieser Schwelle fallen sie
+  wieder weg. Beim Wechsel bleiben gemeinsame Stimmen liegen. Eingefrorene Akkorde ändern sich
+  erst bei Freigabe oder dem nächsten Step.
 
 ## Externe Chords {#externe-chords}
 

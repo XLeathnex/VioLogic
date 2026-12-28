@@ -4,6 +4,7 @@
 // provided the output list has enough capacity reserved (see kMaxEventsPerHop).
 #pragma once
 
+#include "ArtifactGate.h"
 #include "AudioGuards.h"    // 2.3
 #include "AutoScale.h"      // 2.4
 #include "Biquad.h"
@@ -12,6 +13,7 @@
 #include "DoubleString.h"   // 2.2
 #include "Harmonizer.h"
 #include "Intonation.h"     // 2.4
+#include "MpeOutput.h"
 #include "NoteTracker.h"
 #include "OctaveShifter.h"  // 2.2
 #include "OutputStage.h"
@@ -57,6 +59,12 @@ public:
         // 2.2: the audio harmonizer's input after its trim reached full scale since the app last looked (clip LED)
         bool  harmonyClip = false;
         // 2.2, for the timeline: what was held back in this hop, and the voices of the audio harmonizer
+        bool  harmonyFrozen = false;    ///< acknowledgment of the latest Step
+        unsigned harmonyStep = 0;
+        float artifactReduction = 0.0f;
+        float audioHarmTargetRatio = 0;  ///< first shifted voice, 1 for unison alone
+        bool audioHarmJumpHoldActive = false;
+        bool bleedRejected = false;
         bool  jumpBlocked = false;  ///< the jump guard keeps a leap back (NoteTracker)
         bool  glissHeld = false;    ///< the glissando lock keeps the harmony on the last attacked note (OutputStage)
         int   audioVoiceCount = 0;  ///< voices the audio harmonizer plays now (0 while it is off)
@@ -256,6 +264,9 @@ private:
     bool heldMute = false;           // 2.3: "Ganz sicher" muted the note when the tracker let it go (certainMutes)
     unsigned refreezes = 0;          // Harmonizer::Frame::refreeze
     MidiEventList hopEvents;      // what the tracker produced in one hop
+    MpeOutput mpeOutput;
+    MidiEventList logicalEvents;  // R12: one hop, before Lower Zone channel assignment
+    bool mpeActive = false;
     Settings lastSettings;
     bool wasEnabled = true;
     Meter currentMeter;
@@ -290,13 +301,14 @@ private:
     void  fillOutputMeter (const Settings& s) noexcept;   // 2.3: midiOut, audioOut, silentWhy
     void  tapHop (const Settings& s, int offset, bool audio, bool octaveAudio) noexcept;   // 2.3: the diagnosis recording
     HopTap* hopTap = nullptr;                             // 2.3
-    void  crossfadeModes (const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept;
     // 2.4: the audio voices and the dry violin through the piezo EQ (in chunks of eqBuffer); the detection
     // keeps the raw input. toneEst follows the raw input while the audio harmonizer runs.
     void  renderVoices (bool octaveAudio, const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept;
     StringToneEstimator toneEst;
     PiezoEq piezo;
-    std::vector<float> eqBuffer;
+    std::vector<float> eqBuffer, gatedBuffer;
+    ArtifactGate artifact;
+    bool artifactOn = false;
     int   audioRoot = -1;
     int   audioCount = 0;
     int   audioNotes[scale::kMaxVoices] = {};
@@ -320,8 +332,6 @@ private:
     CertainGate certain;
     bool  certainGating = false;             // the timeline's Silent::uncertain
     std::vector<float> fadeL, fadeR;
-    std::vector<float> fadeIn;               // 2.4: the outgoing processor's input through its own copy of the EQ
-    PiezoEq fadeEq;
     int  modeFadePos = 0, modeFadeLen = 0;   // modeFadePos < modeFadeLen: a crossfade runs
     bool fadeFromOctaves = false;            // the outgoing processor: OctaveShifter (else Harmonizer)
 

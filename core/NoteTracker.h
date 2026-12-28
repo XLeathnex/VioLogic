@@ -110,6 +110,7 @@ public:
 
     /** 2.2: true while the jump guard keeps a wide leap back (the note stays at its
         own pitch until the leap has lasted Settings::jumpLockMs). For the display. */
+    bool octaveHeld() const noexcept;  ///< octave guard has not yet accepted a new pitch
     bool jumpHeld() const noexcept       { return active && jumpHolding; }
 
     /** 2.2: true while the sounding note has glided away from where its last attack

@@ -5,17 +5,30 @@ class VmpPanel final : public juce::Component, private juce::Timer {
   AppSettings &config;
   vm::Settings &engine;
   VmpPort &port;
+  std::function<bool()> dryLocked;
   juce::ToggleButton on{"VioLogic VMP aktivieren"},
       context{"Kontext und Ausdruck senden"},
       dry{"Direktsignal bei ausgeschaltetem Harmonizer"};
   juce::TextButton check{"Testimpuls"};
   juce::Label title, info, route, state, hint;
+  void updateDry() {
+    const bool locked = dryLocked();
+    dry.setEnabled(!locked);
+    dry.setToggleState(!locked && config.dryThrough, juce::dontSendNotification);
+    hint.setText(juce::String::fromUTF8(
+        locked ? "BlackHole ist als Ausgang gewählt. Der Direktmonitor ist "
+                 "gesperrt. Die trockene Geige nur in MainStage abhören."
+               : "Nur für diese Sitzung. Ausgang im Audio-Harmonizer wählen. "
+                 "Vor dem Einschalten Rückwege schließen und direktes "
+                 "Monitoring am Interface abschalten."),
+        juce::dontSendNotification);
+  }
   void timerCallback() override {
     if (!isShowing())
       return;
     using namespace juce;
     on.setToggleState(config.vmp, dontSendNotification);
-    dry.setToggleState(config.dryThrough, dontSendNotification);
+    updateDry();
     context.setToggleState(config.vmpContext, dontSendNotification);
     context.setEnabled(vmp::configured().valid());
     check.setEnabled(port.status == 1);
@@ -23,6 +36,8 @@ class VmpPanel final : public juce::Component, private juce::Timer {
                                 : ("Kanal " + String(engine.midiChannel) +
                                    juce::String::fromUTF8("   /   ±") +
                                    String(engine.bendRangeSemis, 1));
+    if (engine.lowerZone())
+      channel = engine.mpeTimbre ? "MPE Lower Zone + CC74" : "MPE Lower Zone";
     if (!engine.midiMain)
       channel = "Hauptstimme aus";
     else if (!engine.mpe && engine.triad &&
@@ -41,8 +56,9 @@ class VmpPanel final : public juce::Component, private juce::Timer {
   }
 
 public:
-  VmpPanel(AppSettings &s, VmpPort &p, std::function<void()> changed)
-      : config(s), engine(s.engine), port(p) {
+  VmpPanel(AppSettings &s, VmpPort &p, std::function<void()> changed,
+           std::function<bool()> locked)
+      : config(s), engine(s.engine), port(p), dryLocked(std::move(locked)) {
     for (juce::Component *c : std::initializer_list<juce::Component *>{
              &on, &context, &dry, &check, &info, &route, &state, &title, &hint})
       addAndMakeVisible(c);
@@ -57,12 +73,7 @@ public:
                   "Standard-MIDI verfügbar. SysEx benötigt eine "
                   "Hersteller-ID. Nur einen Melodieport verbinden."),
         juce::dontSendNotification);
-    hint.setText(
-        juce::String::fromUTF8(
-            "Nur für diese Sitzung. Ausgang im Audio-Harmonizer wählen. "
-            "Vor dem Einschalten Rückwege schließen und direktes "
-            "Monitoring am Interface abschalten."),
-        juce::dontSendNotification);
+    updateDry();
     on.onClick = [this, changed] {
       config.vmp = on.getToggleState();
       changed();
@@ -72,8 +83,9 @@ public:
       changed();
     };
     dry.onClick = [this, changed] {
-      config.dryThrough = dry.getToggleState();
+      config.dryThrough = !dryLocked() && dry.getToggleState();
       changed();
+      updateDry();
     };
     check.onClick = [this] { port.signal(); };
     startTimerHz(4);

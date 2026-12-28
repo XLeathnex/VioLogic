@@ -91,7 +91,9 @@ inline void settingsTable21()
     const auto& table = sf::table();
     const size_t n = std::size (old);
     const size_t added24 = 3 + 2 + 2;   // 2.4: bleedStrength, bleedWindowMs, bleedRetrigger (O); autoScaleConfidence, autoScaleNotes (S); piezoTame, lowPresenceDb (E)
-    check (table.size() == n + 4 + 6 + 3 + added24, "table: %d rows, expected %d (2.0) + 4 (2.1) + 6 (2.2) + 3 (2.3: doubleChannel, bleedSuppression, harmonyPitchSmoothing) + %d (2.4)", (int) table.size(), (int) n, (int) added24);
+    const size_t added26 = 1 + 4 + 16 + 2 + 7;   // Step, gate, effects, MPE, voicing
+    const size_t expectedRows = n + 4 + 6 + 3 + added24 + added26;
+    check (table.size() == expectedRows, "table: %d rows, expected %d", (int) table.size(), (int) expectedRows);
     for (size_t i = 0; i < n && i < table.size(); ++i)
     {
         const auto& f = table[i];

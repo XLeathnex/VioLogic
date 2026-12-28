@@ -720,6 +720,15 @@ namespace
             problems.add ({ "harmonizer window", "the window is " + rectText (panel.getBounds()) + ", not 760 x 642" });
         TreeRules ("harmonizer window, preview without audio", problems, nullptr).checkTree (panel, 1);
 
+        values.effects.artifactGate = values.effects.hallEnabled = values.effects.crazyGrains = true;
+        panel.setValues (values);
+        panel.showPage (AudioPanel::Page::hall);
+        TreeRules ("harmonizer window, Hall / Crazy-Grains", problems, nullptr).checkTree (panel, 1);
+        panel.showPage (AudioPanel::Page::filter);
+        panel.setArtifactReduction (0.75f);
+        TreeRules ("harmonizer window, artifact filter", problems, nullptr).checkTree (panel, 1);
+        panel.showPage (AudioPanel::Page::sound);
+
         AudioPanel::Output routed;
         routed.devices = { text ("MacBook Pro-Lautsprecher"), text ("BlackHole 2ch"), text ("Scarlett 18i20 USB (zweites Ger\xc3\xa4t im Rack)") };
         routed.systemDefault = routed.devices[0];
@@ -732,6 +741,21 @@ namespace
         routed.clocksDiffer = true;
         panel.setOutput (routed);
         TreeRules ("harmonizer window, an interface on Out 9 with the clock hint", problems, nullptr).checkTree (panel, 1);
+
+        // BlackHole overrides dry playback only for the current route.
+        auto blackHole = routed;
+        blackHole.chosen = blackHole.outputDevice = "BlackHole 2ch";
+        blackHole.wetRequired = true;
+        values.dryKill = false;
+        panel.setOutput (blackHole);
+        panel.setValues (values);
+        auto* wet = panel.findChildWithID ("wetOnly");
+        auto* on = wet ? dynamic_cast<juce::Button*> (wet->findChildWithID ("wetOn")) : nullptr;
+        if (! on || wet->isEnabled() || ! on->getToggleState() || panel.values().dryKill)
+            problems.add ({ "BlackHole", "wet only must be locked on without modifying the saved preference" });
+        panel.setOutput (routed);
+        if (! on || ! wet->isEnabled() || on->getToggleState())
+            problems.add ({ "BlackHole", "regular output must restore the original wet-only switch" });
 
         auto missing = routed;
         missing.chosen = text ("BlackHole 16ch");

@@ -11,8 +11,8 @@
 // after the copy the reader checks the write counters again and trims anything that might have
 // been (only possible if copying took longer than the guard).
 //
-// Memory (allocate()): input 24-bit, harmony 16-bit, 72 bytes per hop (about 750 hops/s), 16 bytes
-// per event (2^19 events). For 605 s: 44.1 kHz 174 MB, 48 kHz 185 MB, 96 kHz 334 MB (bytesFor()).
+// Memory (allocate()): input 24-bit, harmony 16-bit, 72 + 4 bytes per hop (about 750 hops/s), 16 bytes
+// per event (2^19 events). For 605 s: 44.1 kHz 176 MB, 48 kHz 188 MB, 96 kHz 333 MB (bytesFor()).
 #pragma once
 
 #include "Engine.h"
@@ -244,6 +244,15 @@ private:
 };
 
 //==============================================================================
+// Sidecar indexed by the same hop as HopRow. The ratio is non-negative,
+// leaving its sign bit (including negative zero) for the hold state.
+struct PitchControl
+{
+    float value = 0;
+    float ratio() const noexcept { return std::abs (value); }
+    bool held() const noexcept { return std::signbit (value); }
+};
+
 /** What an export holds: [start, end) on the recording's timecode. */
 struct Snapshot
 {
@@ -252,6 +261,7 @@ struct Snapshot
     std::vector<Pcm24>   input;     ///< end - start samples, raw input (first channel, before the gain)
     std::vector<int16_t> harmony;   ///< end - start samples, the engine's output (L + R) / 2, 0 while the harmonizer is off
     std::vector<HopRow>  hops;      ///< sample in [start, end), in order
+    std::vector<PitchControl> controls; ///< same indices as hops
     std::vector<Event>   events;    ///< sample in [start, end), in order
     int64_t eventsFrom = 0;         ///< events before this sample were overwritten (the event ring was full)
     bool    trimmed = false;        ///< copying took longer than the guard: the oldest part was dropped
@@ -285,7 +295,7 @@ public:
     /** The memory allocate() takes. */
     static size_t bytesFor (const Layout& l) noexcept
     {
-        return audioCapacity (l) * (sizeof (Pcm24) + sizeof (int16_t)) + hopCapacity (l) * sizeof (HopRow)
+        return audioCapacity (l) * (sizeof (Pcm24) + sizeof (int16_t)) + hopCapacity (l) * (sizeof (HopRow) + sizeof (PitchControl))
              + l.eventCapacity * sizeof (Event);
     }
 
@@ -298,6 +308,7 @@ public:
         input.allocate (audio, (size_t) l.maxChunk);
         harmony.allocate (audio, (size_t) l.maxChunk);
         hopRing.allocate (hopCapacity (l), chunkHops);
+        controls.allocate (hopCapacity (l), chunkHops);
         events.allocate (l.eventCapacity, std::min<size_t> (1024, l.eventCapacity / 4));
         position = chunkBase = 0;
         hopCount = eventCount = 0;
@@ -308,7 +319,7 @@ public:
     const Layout& config() const noexcept   { return layout; }
     size_t bytes() const noexcept
     {
-        return input.bytes() + harmony.bytes() + hopRing.bytes() + events.bytes();
+        return input.bytes() + harmony.bytes() + hopRing.bytes() + controls.bytes() + events.bytes();
     }
 
     //==========================================================================
@@ -331,6 +342,8 @@ public:
     void hop (int offset, const Engine::Meter& m) noexcept override
     {
         hopRing.at (hopCount) = makeRow (chunkBase + offset, m, version);
+        controls.at (hopCount).value = m.audioHarmJumpHoldActive ? -m.audioHarmTargetRatio : m.audioHarmTargetRatio;
+        // A single release publishes both writes, also for the wrap check.
         hopRing.publish (++hopCount);
     }
 
@@ -387,7 +400,9 @@ public:
         const int64_t hopEnd = hopRing.published();
         const int64_t hopFrom = hopRing.intactFrom();
         std::vector<HopRow> rows ((size_t) std::max<int64_t> (0, hopEnd - hopFrom));
+        std::vector<PitchControl> pitch (rows.size());
         hopRing.read (hopFrom, hopEnd, rows.data());
+        controls.read (hopFrom, hopEnd, pitch.data());
         const int64_t rowsLost = std::max<int64_t> (0, hopRing.intactFrom() - hopFrom);
         rows.erase (rows.begin(), rows.begin() + (ptrdiff_t) std::min<int64_t> (rowsLost, (int64_t) rows.size()));
         const bool rowsWrapped = hopFrom + rowsLost > 0;
@@ -437,9 +452,12 @@ public:
         s.start = start;
         s.end = end;
 
-        for (const HopRow& r : rows)
-            if (r.sample >= start && r.sample < end)
-                s.hops.push_back (r);
+        for (size_t i = 0; i < rows.size(); ++i)
+            if (rows[i].sample >= start && rows[i].sample < end)
+            {
+                s.hops.push_back (rows[i]);
+                s.controls.push_back (pitch[i + (size_t) rowsLost]);
+            }
         for (const Event& e : evs)
             if (e.sample >= start && e.sample < end)
                 s.events.push_back (e);
@@ -453,6 +471,7 @@ private:
     Ring<Pcm24> input;
     Ring<int16_t> harmony;
     Ring<HopRow> hopRing;
+    Ring<PitchControl> controls;
     Ring<Event> events;
 
     // the writer's own

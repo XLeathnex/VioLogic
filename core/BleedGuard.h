@@ -87,6 +87,9 @@ public:
     /** After the main analysis of this hop: may replace its result. True when it did. */
     bool decide (PitchDetector::Result& main, float hintPeriod, bool preferHint) noexcept;
 
+    /** After leaving a ringing string, reject its return without an attack.
+        A second voice can leak through even when the main note is strong. */
+    bool rejectTail (float pitch, bool secondary = false) const noexcept;
     bool  armed() const noexcept       { return armedString >= 0; }
     bool  masking() const noexcept     { return mask; }
     /** The open note armed, or -1. */

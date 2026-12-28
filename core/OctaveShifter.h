@@ -22,6 +22,7 @@
 #pragma once
 
 #include "Biquad.h"
+#include "HarmonyEffects.h"
 #include "Types.h"
 
 #include <vector>
@@ -69,8 +70,10 @@ public:
 
     /** `left`/`right` receive the output (they must not overlap the input).
         Uses harmonyTrimDb, harmonyGainDb, harmonyLevelCurve, hiCutCurve,
-        stereoSpread, dryKill and releaseMs. */
-    void process (const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept;
+        stereoSpread, dryKill, releaseMs and wet effects. Optional dryInput
+        bypasses the artifact gate on the direct path. */
+    void process (const float* input, float* left, float* right, int numSamples, const Settings& s,
+                  const float* dryInput = nullptr) noexcept;
 
     /** The trimmed input, the voices or the output reached full scale within the last ~300 ms (clip LED). */
     bool clipping() const noexcept { return clipHold > 0; }
@@ -100,7 +103,9 @@ private:
     float  muteGain = 1.0f;            // 2.3: the shifted voices' level under setMuted
     float  keyNote = 0.0f, keyNote2 = 0.0f;
     float  gate = 0.0f, rootLevel = 0.0f, rootL = 0.0f, rootR = 0.0f, gain = 0.0f, dryLevel = 0.0f, trimGain = 0.0f;
-    bool   first = true;
+    bool   first = true, chordChanged = false;
+    float  offset = 0;
+    HarmonyEffects effects;
 
     // soft limiter and clip LED (as in the Harmonizer)
     double limEnv = 0.0, limRelease = 0.0;
@@ -109,6 +114,8 @@ private:
     // harmony freeze: the live voices' recent history (before gain and trim, always recorded)
     // and the stretch of it looped while frozen
     std::vector<float> holdL, holdR, loopL, loopR;
+    // Keep the unshifted component separate for live offset moves during a freeze.
+    std::vector<float> holdRootL, holdRootR, loopRootL, loopRootR;
     int    holdMask = 0, holdPos = 0, heard = 0;   // heard: samples sounding without a break
     double loopLen = 0.0, loopPos = 0.0;
     bool   freezeWanted = false, frozen = false;

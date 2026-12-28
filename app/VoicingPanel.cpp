@@ -2,6 +2,7 @@
 
 #include "Brand.h"
 #include "Scale.h"
+#include "Theme.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -224,6 +225,96 @@ namespace
 }
 
 //==============================================================================
+SmartVoicingPanel::SmartVoicingPanel (const vm::Settings& s)
+{
+    const auto changed = [this] { if (onChange) onChange(); };
+    for (auto* box : { &chord, &role })
+    {
+        addAndMakeVisible (*box);
+        box->onChange = changed;
+    }
+    chord.addItemList ({ "Dreiklang (1, 3, 5)", "Sus2 (1, 2, 5)", "Sus4 (1, 4, 5)",
+                         "Septakkord (maj7, m7, 7)", "Nonakkord (7/9)", "Dreiklang mit None (add9)" }, 1);
+    role.addItemList ({ "Grundton", "Oberstimme" }, 1);
+    role.setTooltip (U ("Die Geige bestimmt den Grundton oder spielt den höchsten Ton des Akkords."));
+    leading.setButtonText (U ("Stimmführung"));
+    leading.setTooltip (U ("Wählt die Umkehrung mit dem kürzesten Weg vom vorherigen Akkord."));
+    drop.setTooltip (U ("Setzt die zweithöchste Stimme eine Oktave tiefer. Die Geige bleibt an ihrem Platz."));
+    dynamics.setButtonText (U ("Dynamik für 7 und 9"));
+    dynamics.setTooltip (U ("Septime und None kommen ab der RMS-Schwelle hinzu und fallen 3 dB darunter wieder weg."));
+    for (auto* button : { &leading, &drop, &dynamics })
+    {
+        button->setClickingTogglesState (true);
+        setSwitchStyle (*button, SwitchStyle::latch);
+        addAndMakeVisible (*button);
+        button->onClick = changed;
+    }
+    threshold.setRange (-60.0, 0.0, 1.0);
+    threshold.setDoubleClickReturnValue (true, -24.0);
+    threshold.setSliderStyle (juce::Slider::LinearHorizontal);
+    threshold.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+    threshold.setTooltip (U ("RMS-Pegel nach der Eingangsverstärkung. Doppelklick stellt −24 dBFS ein."));
+    threshold.onValueChange = changed;
+    addAndMakeVisible (threshold);
+    setValues (s);
+    setSize (422, 246);
+}
+
+void SmartVoicingPanel::setValues (const vm::Settings& s)
+{
+    constexpr auto quiet = juce::dontSendNotification;
+    chord.setSelectedId ((int) s.smartChord + 1, quiet);
+    role.setSelectedId (s.smartMelodyTop ? 2 : 1, quiet);
+    leading.setToggleState (s.smartLeading, quiet);
+    drop.setToggleState (s.smartDrop2, quiet);
+    dynamics.setToggleState (s.smartDynamics, quiet);
+    dynamics.setEnabled (s.smartChord >= vm::SmartChord::Seventh);
+    threshold.setEnabled (dynamics.isEnabled() && s.smartDynamics);
+    threshold.setValue (s.smartThresholdDb, quiet);
+    repaint();
+}
+
+void SmartVoicingPanel::writeTo (vm::Settings& s) const
+{
+    s.smartChord = static_cast<vm::SmartChord> (chord.getSelectedId() - 1);
+    s.smartMelodyTop = role.getSelectedId() == 2;
+    s.smartLeading = leading.getToggleState();
+    s.smartDrop2 = drop.getToggleState();
+    s.smartDynamics = dynamics.getToggleState();
+    s.smartThresholdDb = (float) threshold.getValue();
+}
+
+void SmartVoicingPanel::resized()
+{
+    chord.setBounds (158, 46, 248, 26);
+    role.setBounds (158, 80, 248, 26);
+    leading.setBounds (16, 120, 115, 26);
+    drop.setBounds (139, 120, 85, 26);
+    dynamics.setBounds (232, 120, 174, 26);
+    threshold.setBounds (158, 156, 169, 24);
+}
+
+void SmartVoicingPanel::paint (juce::Graphics& g)
+{
+    using namespace brand;
+    g.setFont (font (15.0f, true));
+    g.setColour (colour::text);
+    g.drawText ("Smart Voicing", 16, 12, 390, 24, juce::Justification::centredLeft);
+    g.setColour (colour::secondary);
+    g.setFont (font (12.5f));
+    g.drawText ("Akkord", 16, 46, 135, 26, juce::Justification::centredLeft);
+    g.drawText ("Rolle der Melodie", 16, 80, 135, 26, juce::Justification::centredLeft);
+    if (! threshold.isEnabled())
+        g.setColour (colour::tertiary);
+    g.drawText ("RMS-Schwelle", 16, 156, 135, 24, juce::Justification::centredLeft);
+    g.drawText (juce::String (juce::roundToInt (threshold.getValue())) + " dBFS", 330, 156, 76, 24, juce::Justification::centredRight);
+    g.setColour (colour::hairline);
+    g.fillRect (16, 191, 390, 1);
+    g.setColour (colour::secondary);
+    g.drawFittedText (U ("Audio und MIDI folgen der Tonart oder Auto-Scale. Für feste Intervalle ein anderes Voicing wählen."),
+                      16, 198, 390, 38, juce::Justification::centredLeft, 2);
+}
+
 VoicingPanel::VoicingPanel (const juce::String& typeName, bool isFree, uint64_t voices, uint64_t presetVoices, bool diatonic)
     : title (isFree ? juce::String ("Total Free Voicing") : typeName),
       freeType (isFree),

@@ -1,4 +1,5 @@
 #include "OutputStage.h"
+#include "SmartVoicing.h"
 
 #include <algorithm>
 #include <cmath>
@@ -62,6 +63,8 @@ void OutputStage::reset() noexcept
     velocity = 100;
     lastMainChannel = 0;
     triadCount_ = 0;
+    priorSmart = {};
+    smartOpen = false;
     triadBend14 = kCentre;
     triadBendMoved = false;
     harmActive = false;
@@ -138,8 +141,17 @@ uint64_t OutputStage::harmonyMask (const Settings& s) noexcept
     return mask;
 }
 
-scale::Voices OutputStage::voicesFor (int root, const Settings& s, bool targets) const noexcept
+scale::Voices OutputStage::voicesFor (int root, const Settings& s, bool targets, scale::Voices* remember) const noexcept
 {
+    if (smartActive (s))
+    {
+        auto notes = smart::voices (root, s, smartOpen, priorSmart);
+        if (remember != nullptr)
+            *remember = notes;
+        if (! s.rootInHarmony || ! mirrorFor (s))
+            notes.count = (int) (std::remove (notes.notes, notes.notes + notes.count, root) - notes.notes);
+        return notes;
+    }
     if (chordsFor (s))
         return chord::voices (root, chordNow, harmonyMask (s), s.chordMode, targets, ! mirrorFor (s));
     return scale::voices (root, s.keyRoot, s.scaleMode, harmonyMask (s), s.harmonyMode == HarmonyMode::Diatonic,
@@ -186,7 +198,7 @@ void OutputStage::applyChordChange (int offset, MidiEventList& out)
 void OutputStage::revoice (int offset, MidiEventList& out)
 {
     // R9d: only what differs - the voices that go end, then the new ones start; common voices carry on.
-    const scale::Voices wanted = voicesFor (harmRoot, cfg, harmTargets);
+    const scale::Voices wanted = voicesFor (harmRoot, cfg, harmTargets, &priorSmart);
     bool changed = false;
 
     for (int i = 0; i < triadCount_; ++i)
@@ -208,7 +220,7 @@ void OutputStage::revoice (int offset, MidiEventList& out)
             sounds = triadNotes[i] == wanted.notes[k];
         if (! sounds)
         {
-            emit (Track::Harmony, offset, 0x90, triadChan, wanted.notes[k], harmonyVelocity(), out);
+            emit (Track::Harmony, offset, 0x90, triadChan, wanted.notes[k], harmonyVelocity (wanted.notes[k]), out);
             changed = true;
         }
     }
@@ -375,6 +387,20 @@ void OutputStage::process (const MidiEvent* in, int numIn, float levelDb, const 
         gliss.reset();
     }
 
+    // R11c: re-evaluate on every hop, including a crescendo inside one bow.
+    // A new attack from silence must reach the full threshold again.
+    const bool wasOpen = smartOpen;
+    if (settings.triad && smartActive (settings))
+    {
+        const float db = clampf (settings.smartThresholdDb, -60.0f, 0.0f);
+        const bool keep = smartOpen && harmActive && cfg.smartDynamics && settings.smartThresholdDb == cfg.smartThresholdDb;
+        smartOpen = ! settings.smartDynamics || levelDb >= db - (keep ? 3.0f : 0.0f);
+    }
+    else if (smartOpen || priorSmart.count > 0)
+    {
+        smartOpen = false;
+        priorSmart = {};
+    }
     applySettings (settings, offset, out);
     keyWithNote = false;   // 2.4: R5e, this call only
 
@@ -453,7 +479,8 @@ void OutputStage::process (const MidiEvent* in, int numIn, float levelDb, const 
 
     // 2.3 R7f: step freezing. The frozen harmony is let go before this hop's harmony changes
     // go out (and the second note's voices follow it), and the harmony as it is then is taken.
-    const bool refreeze = harmRefreeze && harmFreeze == Freeze::On && triadCount_ > 0;
+    // R7g: no deferred capture. Releasing in silence ends the drone now.
+    const bool refreeze = harmRefreeze;
     if (refreeze)
     {
         harmRefreeze = false;
@@ -461,19 +488,18 @@ void OutputStage::process (const MidiEvent* in, int numIn, float levelDb, const 
     }
 
     updateHarmony (offset, out);
+    if (wasOpen != smartOpen && harmActive && smartActive (cfg) && cfg.smartChord >= SmartChord::Seventh)
+        revoice (offset, out);
     updateSecond (offset, out);                         // R10
 
-    if (refreeze)
-    {
-        if (triadCount_ > 0)
-            captureHarmony (offset, out);
-        else
-            harmFreeze = Freeze::Armed;
-    }
+    if (refreeze && triadCount_ > 0)
+        captureHarmony (offset, out);
 }
 
 void OutputStage::releaseAll (int offset, MidiEventList& out)
 {
+    priorSmart = {};
+    smartOpen = false;
     // R7d. What is not frozen ends first: its note-offs go out, while everything
     // that was only kept back (it never sounded) and every note a frozen one
     // stood for (R7e) is dropped by emit(). Then the frozen notes end.
@@ -502,7 +528,7 @@ void OutputStage::releaseAll (int offset, MidiEventList& out)
     harmRefreeze = false;   // 2.3
 
     soloFreeze = haveCfg && cfg.freezeSolo ? Freeze::Armed : Freeze::Off;
-    harmFreeze = haveCfg && cfg.freezeHarmony ? Freeze::Armed : Freeze::Off;
+    harmFreeze = haveCfg && cfg.freezeHarmony && ! cfg.freezeStepMode ? Freeze::Armed : Freeze::Off;
 
     if (haveCfg)
     {
@@ -572,7 +598,8 @@ void OutputStage::applySettings (const Settings& s, int offset, MidiEventList& o
         haveCfg = true;
         scaleMask = filterMask (cfg);
         soloFreeze = cfg.freezeSolo ? Freeze::Armed : Freeze::Off;
-        harmFreeze = cfg.freezeHarmony ? Freeze::Armed : Freeze::Off;
+        harmRefreeze = cfg.freezeHarmony && cfg.freezeStepMode;
+        harmFreeze = cfg.freezeHarmony && ! harmRefreeze ? Freeze::Armed : Freeze::Off;
         if (cfg.mpe)
             sendMpeZone (15, offset, out);
         return;
@@ -585,7 +612,12 @@ void OutputStage::applySettings (const Settings& s, int offset, MidiEventList& o
     const bool keyChanged = n.keyFilter != cfg.keyFilter || n.keyRoot != cfg.keyRoot || n.scaleMode != cfg.scaleMode
                          || n.pentatonic != cfg.pentatonic || n.pentaSustain != cfg.pentaSustain
                          || n.pentaFilter != cfg.pentaFilter || sourceChanged;
-    const bool triadChanged = n.triad != cfg.triad || n.triadChannel != cfg.triadChannel || n.voicing != cfg.voicing
+    const bool smartChanged = smartActive (n) != smartActive (cfg)
+                           || (smartActive (n) && (n.smartChord != cfg.smartChord || n.smartMelodyTop != cfg.smartMelodyTop
+                               || n.smartLeading != cfg.smartLeading || n.smartDrop2 != cfg.smartDrop2
+                               || n.rootInHarmony != cfg.rootInHarmony));
+    const bool triadChanged = smartChanged || n.triad != cfg.triad
+                           || n.triadChannel != cfg.triadChannel || n.voicing != cfg.voicing
                            || n.harmonyMode != cfg.harmonyMode || harmonyMask (n) != harmonyMask (cfg) || sourceChanged;
     const bool mpeChanged = n.mpe != cfg.mpe;
     const bool channelChanged = mpeChanged || (! n.mpe && n.midiChannel != cfg.midiChannel);
@@ -719,7 +751,14 @@ void OutputStage::applyFreeze (const Settings& n, int offset, MidiEventList& out
             soloFreeze = Freeze::Armed;
     }
 
-    if (n.freezeHarmony != cfg.freezeHarmony)
+    // Switching from an armed Hold to Step must never take a future
+    // note. A sounding frozen chord survives switching modes.
+    if (n.freezeStepMode && harmFreeze == Freeze::Armed)
+        harmFreeze = Freeze::Off;
+    if (n.freezeHarmony && (n.freezeHarmonyStep != cfg.freezeHarmonyStep
+                            || (n.freezeStepMode && ! cfg.freezeHarmony)))
+        harmRefreeze = true;
+    else if (n.freezeHarmony != cfg.freezeHarmony)
     {
         if (! n.freezeHarmony)
             releaseHarmony (offset, out);
@@ -727,10 +766,6 @@ void OutputStage::applyFreeze (const Settings& n, int offset, MidiEventList& out
             captureHarmony (offset, out);
         else
             harmFreeze = Freeze::Armed;
-    }
-    else if (n.freezeHarmony && n.freezeHarmonyStep != cfg.freezeHarmonyStep && harmFreeze == Freeze::On)
-    {
-        harmRefreeze = true;                          // 2.3 R7f: at the end of this hop
     }
 
     cfg.freezeSolo = n.freezeSolo;
@@ -1043,10 +1078,20 @@ void OutputStage::mirrorDynamics (int k, int value, int offset, MidiEventList& o
     if (! mirror())
         return;
 
-    value = forHarmony (value);
+    value = harmonyController (value);
     emit (Track::Harmony, offset, 0xB0, cfg.triadChannel - 1, kDynNumber[k], value, out);
     triadDyn[k] = value;
     triadDynMoved[k] = value != kDynNeutral[k];
+}
+
+int OutputStage::harmonyController (int value) const noexcept
+{
+    // R4i: MIDI 1.0 CCs affect the whole channel. When the unison is
+    // present, use per-note velocity for the offset. Lower Zone also
+    // scales the companions' CCs after channel assignment.
+    const bool mayPlayRoot = cfg.rootInHarmony && (cfg.lowerZone() || smartActive (cfg)
+        || chordsOn() || (harmonyMask (cfg) & scale::maskBit (0)) != 0);
+    return mayPlayRoot ? value : forHarmony (value);
 }
 
 int OutputStage::forHarmony (int value) const noexcept
@@ -1141,7 +1186,7 @@ void OutputStage::startTriad (int offset, MidiEventList& out)
     const bool ownChannel = mirror();
     harmTargets = targetsFor (harmRoot, cfg);         // R9b: decided whenever the harmony starts
     lockCount = 0;
-    const scale::Voices v = voicesFor (harmRoot, cfg, harmTargets);
+    const scale::Voices v = voicesFor (harmRoot, cfg, harmTargets, &priorSmart);
     triadChan = cfg.triadChannel - 1;
     harmActive = true;
     harmBorn = hopCounter;
@@ -1164,7 +1209,7 @@ void OutputStage::startTriad (int offset, MidiEventList& out)
 
         for (int k = 0; k < kDynCount; ++k)
         {
-            const int wanted = sentDyn[k] >= 0 ? forHarmony (sentDyn[k]) : -1;
+            const int wanted = sentDyn[k] >= 0 ? harmonyController (sentDyn[k]) : -1;
             if (wanted >= 0 && triadDyn[k] != wanted)
             {
                 emit (Track::Harmony, offset, 0xB0, triadChan, kDynNumber[k], wanted, out);
@@ -1174,10 +1219,11 @@ void OutputStage::startTriad (int offset, MidiEventList& out)
         }
     }
 
-    for (int i = 0; i < v.count; ++i)
+    for (int i = 0; i < v.count && i < scale::kMaxVoices; ++i)
     {
-        emit (Track::Harmony, offset, 0x90, triadChan, v.notes[i], harmonyVelocity(), out);
-        triadNotes[triadCount_++] = v.notes[i];
+        const int note = v.notes[i];
+        emit (Track::Harmony, offset, 0x90, triadChan, note, harmonyVelocity (note), out);
+        triadNotes[triadCount_++] = note;
     }
 
     if (harmFreeze == Freeze::Armed && triadCount_ > 0)
@@ -1343,7 +1389,7 @@ void OutputStage::releaseHarmony (int offset, MidiEventList& out)
 
     if (! same)
         for (int i = 0; i < triadCount_; ++i)
-            emit (Track::Harmony, offset, 0x90, triadChan, triadNotes[i], harmonyVelocity(), out);
+            emit (Track::Harmony, offset, 0x90, triadChan, triadNotes[i], harmonyVelocity (triadNotes[i]), out);
 }
 
 //==============================================================================
@@ -1359,9 +1405,9 @@ int OutputStage::releaseHops() const noexcept
     return (int) std::lround (clampf (cfg.releaseMs, 0.0f, 3000.0f) * 0.001 * hopRate);
 }
 
-int OutputStage::harmonyVelocity() const noexcept
+int OutputStage::harmonyVelocity (int note) const noexcept
 {
-    return std::max (1, forHarmony (velocity));
+    return std::max (1, note == harmRoot ? velocity : forHarmony (velocity));
 }
 
 bool OutputStage::tailOn (int channel) const noexcept
@@ -1665,7 +1711,7 @@ void OutputStage::updateSecond (int offset, MidiEventList& out)
             sounds = secondHarm[i] == voices[k];
         if (! sounds && secondHarmCount < scale::kMaxVoices)
         {
-            emitAlways (offset, 0x90, harmonyChannel, voices[k], std::max (1, forHarmony (secondVel)), out);
+            emitAlways (offset, 0x90, harmonyChannel, voices[k], std::max (1, voices[k] == note ? secondVel : forHarmony (secondVel)), out);
             secondHarm[secondHarmCount++] = voices[k];
             secondHarmChan = harmonyChannel;
         }

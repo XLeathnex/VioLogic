@@ -29,9 +29,8 @@ warnungsfrei übersetzt. Mindestziel ist macOS 11.0, die App ist ein Universal B
 
 `violinmidi_tests` ist ein eigener, kleiner Harness ohne Test-Framework
 (`tests/test_main.cpp`, `tests/Harness.h`): eine Tabelle `kTests` mit Name und Funktion, `check()`
-zählt Fehler pro Gruppe, am Ende „N test group(s) run, M failed“. Auf dem Stand vom 13.12.2026
-(2.4 mit allen vier Teilen) laufen **236 Testgruppen**
-fehlerfrei (Linux, Release-Build, im Rahmen dieser Dokumentation geprüft).
+zählt Fehler pro Gruppe, am Ende „N test group(s) run, M failed“. In Version 2.6 laufen **252 Testgruppen**
+im Kern. CTest prüft zusätzlich Protokoll und Publisher.
 
 **Prinzip:** Jeder Test erzeugt ein geigenähnliches Signal mit bekannter Tonhöhe
 (`tests/Synth.h`: ein einfaches Modell einer gestrichenen oder gezupften Saite mit Bogenrauschen,
@@ -48,6 +47,8 @@ Sprünge in der zweiten Ableitung, Pegel, Tonhöhe der Stimmen).
 | `test_chord.h`, `test_chordfreeze23.h` | Akkord-Erkennung, Kontext, Freeze-Taster |
 | `test_harmonizer*.h`, `test_audio23*.h`, `test_octavefreeze22.h` | Harmonizer, Schleifen, Knackser, Ganz sicher, Ringing Hold |
 | `test_bleed23.h`, `test_bleed24.h`, `test_doublestring*.h` | Leersaiten-Dämpfung (2.4: eingemessene Saiten, Stärke, Fenster, lange gehaltener Ton über klingender Saite, Re-Trigger, Summenfrequenz, Diagnose-Werte), Double-String |
+| `test_audio26.h`, `test_hall26.h` | Offene Saiten, Krächz-Filter, Hall, Crazy-Grains und Lautstärke der Begleitung |
+| `test_mpe26.h`, `test_smart26.h` | Lower Zone, Ausdruck je Stimme, Akkordwahl und Stimmführung |
 | `test_24s.h`, `test_24t.h` | 2.4: Auto-Scale (Skalen, Modulation, Lock, R5e, Engine, Einstellungen, Kosten); Intonationsmessung (Vibrato, Tonwechsel, rein, Kammerton, Engine, Kosten) |
 | `test_24e.h` | 2.4: Fingerabdruck-Fenster, Ausklingzeit aus der Steigung, Einmessen der leeren Saiten und Fingerabdrücke, Saite und Lage; Piezo-EQ (Bänder, wandernder Index, Engine ohne MIDI-Änderung, kein Sprung beim Umschalten von Double-String); Saitendaten in Dateien und Geigen-Preset, je absoluter Saite |
 | `test_calibration*.h`, `test_profiles.h`, `test_settings21.h` | Einmessen, Profile, Einstellungs-Text |
@@ -136,7 +137,7 @@ Linux-Job wäre billig und würde Compiler-Unterschiede früh zeigen.
   und tauscht dann in einem Schritt als `VioLogic.app` im Programme-Ordner; entfernt eine alte
   `ViolinMIDI.app` (bis 1.1) oder `Archet.app` (1.2–1.5); setzt die Versionsauswahl zurück (`--select-version none`).
   `VIOLINMIDI_NO_OPEN` unterdrückt das Öffnen danach (für die CI).
-- **Versionsnummer** steht an genau einer Stelle: `project(ViolinMIDI VERSION 2.5.0)` in
+- **Versionsnummer** steht an genau einer Stelle: `project(ViolinMIDI VERSION 2.6.0)` in
   `CMakeLists.txt`; App, Info.plist und diese Dokumentation lesen sie von dort.
 - **Ablauf einer Release:** Version erhöhen, CHANGELOG-Abschnitt schreiben (er wird zu den
   Release-Notizen und erscheint in der App), README anpassen, auf `main` bringen, Tag `vX.Y.Z` oder

@@ -281,50 +281,26 @@ inline void integration22JumpGuard()
     std::vector<float> left;
     const auto hops = int22Run (sig, s, nullptr, &left);
 
-    // 2.3: the leap is taken as the pitch heard once it has held for AudioPitchGuard::kStableHops clear
-    // hops (2.2 took every hop's raw estimate, which on real takes flipped string and octave hop by hop);
-    // from then on the frame is on the leap (A4), not on a stray estimate, and the voice on F#4.
-    int heldHops = 0, framesOk = 0, judged = 0;
-    for (const Int22Hop& h : hops)
-        if (h.jump && ! h.audio.empty())
-        {
-            ++heldHops;
-            if (heldHops < vm::AudioPitchGuard::kStableHops)
-                continue;
-            ++judged;
-            const bool midiHeld = h.midi.size() == 1 && h.midi[0] == 66;
-            if (midiHeld && std::abs (h.audio[0] - 66.0f) < 0.3f && std::abs (h.pitch - 69.0f) < 0.3f)
-                ++framesOk;
-        }
-    info ("jump guard: %d hops held, %d of the %d after the guard's wait with the frame on the leap and the voice on F#4",
-          heldHops, framesOk, judged);
-    check (heldHops > 10, "the jump guard holds the leap (%d hops)", heldHops);
-    check (framesOk >= judged - 1, "the audio voice is built on the leap and stays on the held harmony (%d/%d)", framesOk, judged);
-
-    // What sounds: a second engine listens to the output during the hold.
-    vm::Engine ear;
-    ear.prepare (fs);
-    vm::Settings es = baseSettings();
-    es.lowestNote = 40;
-    es.highestNote = 96;
-    vm::MidiEventList ev;
-    ev.reserve (4096);
-    int heard = 0, onHarmony = 0, onLeap = 0;
-    for (size_t pos = 0, k = 0; pos + 64 <= left.size() && k < hops.size(); pos += 64, ++k)
+    // 2.6: the raw A4 must not take over while the MIDI tracker holds D4.
+    int heldHops = 0;
+    double peak = 0;
+    for (size_t i = 0; i < hops.size(); ++i)
     {
-        ev.clear();
-        ear.process (left.data() + pos, 64, es, ev);
-        if (hops[k].jump && k > 3 && hops[k - 3].jump && ear.meter().voiced)
-        {
-            ++heard;
-            onHarmony += std::abs (ear.meter().pitch - 66.0f) < 0.5f ? 1 : 0;
-            onLeap += std::abs (ear.meter().pitch - 73.0f) < 0.5f ? 1 : 0;   // the leap's harmony (C#5)
-        }
+        const auto& h = hops[i];
+        if (! h.jump)
+            continue;
+        ++heldHops;
+        check (h.midi.size() == 1 && h.midi[0] == 66 && h.audio.size() == 1
+            && std::abs (h.audio[0] - 66.0f) < 0.3f && std::abs (h.pitch - 62.0f) < 0.3f,
+            "MIDI, source and interval held at %.4f", h.t);
+        if (heldHops > 8)
+            for (size_t k = 64 * i; k < 64 * (i + 1); ++k)
+                peak = std::max (peak, (double) std::abs (left[k]));
     }
-    info ("jump guard: output on F#4 in %d of %d readings, on the leap's C#5 in %d", onHarmony, heard, onLeap);
-    // 2.3: the first ~7 ms of the 35 ms leap still sound from the old reference (the guard's wait)
-    check (heard > 5 && onHarmony * 10 >= heard * 6 && onLeap * 10 <= heard * 2,
-           "the audio sounds the held harmony during the hold (%d/%d, leap %d)", onHarmony, heard, onLeap);
+    info ("jump guard: %d hops, peak after fade %.6f", heldHops, peak);
+    check (heldHops > 10 && peak < 0.001, "jump protection fades rather than pitching the stray string");
+    check (hzAmplitude (left, (int) (0.45 * fs), (int) (0.60 * fs), fs, noteToHz (66)) > 1.0e-3,
+           "F#4 resumes after the hold");
 }
 
 inline void integration22DoubleStringSwitch()

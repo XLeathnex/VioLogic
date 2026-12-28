@@ -113,11 +113,17 @@ void Engine::prepare (double sampleRate)
     toneEst.prepare (fsIn);   // 2.4: string / position estimate and the piezo EQ
     piezo.prepare (fsIn);
     eqBuffer.assign (512, 0.0f);
+    gatedBuffer.assign (eqBuffer.size(), 0.0f);
+    artifact.prepare (fsIn);
+    artifactOn = false;
     fadeL.assign (512, 0.0f);   // 2.2: the double-string mode crossfade
     fadeR.assign (512, 0.0f);
-    fadeIn.assign (512, 0.0f);   // 2.4: the outgoing processor's input, through its own copy of the piezo EQ
     modeFadePos = modeFadeLen = 0;
     midiOutputsReset();   // 2.2
+    mpeOutput.prepare (fs);
+    mpeActive = false;
+    lastSettings = Settings();
+    logicalEvents.reserve (kMaxOutputEventsPerHop + DoubleString::kMaxEventsPerHop + 256);
     hopEvents.clear();
     hopEvents.reserve (64);
     wasEnabled = true;
@@ -135,12 +141,17 @@ void Engine::reset()
     bleed.reset();   // 2.3
     tracker.reset();
     stage.reset();
+    mpeOutput.reset();
+    mpeActive = false;
+    midiOutputsReset();
+    lastSettings = Settings();
     lastRevoices = stage.revoiceCount();
     doubles.reset();   // 2.2
     tuner.reset();     // 2.4
     autoKey.forgetNote();   // 2.4: the key found stays
     toneEst.reset();   // 2.4
     piezo.reset();
+    artifact.reset();
     hopFill = 0;
     decimPhase = 0;
     currentMeter = Meter();
@@ -149,8 +160,9 @@ void Engine::reset()
 int Engine::maxEventsFor (int numSamples) const noexcept
 {
     const int hops = numSamples / std::max (1, hop * decim) + 2;
-    return hops * (kMaxOutputEventsPerHop + DoubleString::kMaxEventsPerHop) + 8   // 2.2: + the second string
-         + 48;   // 2.2: note-offs and missed controllers when a MIDI output is switched (filterMidiOutputs)
+    // R12: include fan-out, output switches (up to 16 x 5 controllers and
+    // the sounding notes including tails) and the old route's final offs.
+    return MpeOutput::maxEventsFor (hops * (kMaxOutputEventsPerHop + DoubleString::kMaxEventsPerHop) + 256);
 }
 
 void Engine::configure (const Settings& s)
@@ -205,6 +217,8 @@ Settings Engine::effective (const Settings& s) noexcept
     Settings e = s;
     if (e.mpe)
         e.bendRangeSemis = kMpeBendRange;
+    if (e.lowerZone())
+        e.triadChannel = 1; // logical only: R6 never allocates channel 1 to a melody
     // 2.2 beta: double-string mode plays only octave voices, without the jump guard
     if (e.doubleString)
         e = DoubleString::restrict (e);
@@ -214,8 +228,23 @@ Settings Engine::effective (const Settings& s) noexcept
 void Engine::process (const float* input, int numSamples, const Settings& userSettings, MidiEventList& out,
                       float* left, float* right)
 {
-    const size_t midiFrom = out.size();   // 2.2: filterMidiOutputs
     const Settings settings = effective (userSettings);
+    const bool lower = settings.lowerZone();
+    if (lower != lastSettings.lowerZone())
+    {
+        // A frozen note or tail may still own a channel in the previous
+        // routing. End it there before assigning any new members.
+        if (configured)
+            shutdown (out);
+        stage.reset();
+        midiOutputsReset();
+    }
+    if (lower && ! mpeActive && settings.enabled)
+    {
+        mpeOutput.start (out);
+        mpeActive = true;
+    }
+    const size_t midiFrom = out.size();   // 2.2: filterMidiOutputs
     autoChosen = userSettings.harmonySource == HarmonySource::AutoScale;   // 2.4: double-string mode keeps the key found
     configure (settings);
     if (settings.bleedSuppression)
@@ -226,6 +255,13 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
     // last analysis found; the new state takes effect right after its hop.
     const bool hasOutput = left != nullptr && right != nullptr;
     const bool audio = hasOutput && settings.audioHarmony && settings.enabled;
+    const bool filter = audio && settings.artifactGate;
+    if (filter != artifactOn)
+    {
+        artifact.reset();
+        currentMeter.artifactReduction = 0;
+        artifactOn = filter;
+    }
     const bool audioBefore = harmonizerOn;   // 2.2
     if (audio != harmonizerOn)
     {
@@ -259,7 +295,6 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
         }
         frame = Harmonizer::Frame();
         fadeFromOctaves = octaveOn;
-        fadeEq = piezo;   // 2.4: the outgoing processor goes on getting the EQ'd input (else a click)
         modeFadePos = 0;
         modeFadeLen = audio && audioBefore ? std::max (1, (int) std::lround (kModeFadeMs * 0.001 * fsIn)) : 0;
         octaveOn = octaveAudio;
@@ -293,7 +328,16 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
         if (++hopFill == hop)
         {
             hopFill = 0;
-            analyseHop (settings, i, out);
+            if (lower)
+            {
+                logicalEvents.clear();
+                analyseHop (settings, i, logicalEvents);
+                filterMidiOutputs (settings, 0, logicalEvents);
+                if (mpeActive)
+                    mpeOutput.hop (logicalEvents, settings, stage, hopBuffer.data(), hop, currentMeter.levelDb, i, out);
+            }
+            else
+                analyseHop (settings, i, out);
 
             // 2.4: string, position and brightness of the note, while the audio harmonizer runs (the piezo
             // EQ and its display); nothing of it otherwise
@@ -335,20 +379,22 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
                 harmonizerSec += std::chrono::duration<double> (std::chrono::steady_clock::now() - started).count();
             }
 
+            if (filter)
+            {
+                artifact.update (hopInput.clarity, hopInput.voiced, tracker.wantsHint(),
+                                 tracker.trackedPitch(), currentMeter.audioHarmJumpHoldActive);
+                currentMeter.artifactReduction = currentMeter.levelDb > settings.gateOffDb ? artifact.activity() : 0;
+            }
+
             if (hopTap != nullptr)   // 2.3: the diagnosis recording
                 tapHop (settings, i, audio, octaveAudio);
         }
     }
 
-    if (audio && (spanStart < numSamples || modeFadePos < modeFadeLen))
+    if (audio && spanStart < numSamples)
     {
-        const auto started = std::chrono::steady_clock::now();   // 2.2: harmonizerSeconds()
-        if (spanStart < numSamples)
-        {
-            renderVoices (octaveAudio, input + spanStart, left + spanStart, right + spanStart, numSamples - spanStart, settings);   // 2.4
-        }
-        if (modeFadePos < modeFadeLen)
-            crossfadeModes (input, left, right, numSamples, settings);   // 2.2
+        const auto started = std::chrono::steady_clock::now();
+        renderVoices (octaveAudio, input + spanStart, left + spanStart, right + spanStart, numSamples - spanStart, settings);
         harmonizerSec += std::chrono::duration<double> (std::chrono::steady_clock::now() - started).count();
     }
     else
@@ -362,7 +408,8 @@ void Engine::process (const float* input, int numSamples, const Settings& userSe
         currentMeter.harmonyClip = octaves.clipping();   // 2.2: trimmed input or output at full scale, held 300 ms
 
     fillOutputMeter (settings);   // 2.3
-    filterMidiOutputs (settings, midiFrom, out);   // 2.2: MIDI-Hauptstimme / MIDI-Harmonien
+    if (! lower)
+        filterMidiOutputs (settings, midiFrom, out);   // 2.2: MIDI-Hauptstimme / MIDI-Harmonien
 }
 
 // 2.4: the audio voices and the dry violin (Harmonizer or, in double-string mode, OctaveShifter) get the
@@ -376,10 +423,33 @@ void Engine::renderVoices (bool octaveAudio, const float* input, float* left, fl
     {
         const int n = std::min (chunk, numSamples - at);
         piezo.process (input + at, eqBuffer.data(), n, toneEst.index(), s);
+        const float* wet = eqBuffer.data();
+        if (artifactOn)
+        {
+            artifact.process (wet, gatedBuffer.data(), n, s, (float) noteToHz (cfgLowest, cfgA4));
+            wet = gatedBuffer.data();
+        }
         if (octaveAudio)
-            octaves.process (eqBuffer.data(), left + at, right + at, n, s);
+            octaves.process (wet, left + at, right + at, n, s, eqBuffer.data());
         else
-            harmonizer.process (eqBuffer.data(), left + at, right + at, n, s);
+            harmonizer.process (wet, left + at, right + at, n, s, eqBuffer.data());
+
+        // Both sides of a mid-note Double switch hear the very same EQ,
+        // filtered wet input and unfiltered dry input, with no second FFT.
+        if (modeFadePos < modeFadeLen)
+        {
+            const int count = std::min (n, modeFadeLen - modeFadePos);
+            if (fadeFromOctaves)
+                octaves.process (wet, fadeL.data(), fadeR.data(), count, s, eqBuffer.data());
+            else
+                harmonizer.process (wet, fadeL.data(), fadeR.data(), count, s, eqBuffer.data());
+            for (int k = 0; k < count; ++k)
+            {
+                const float f = (float) (++modeFadePos) / (float) modeFadeLen;
+                left[at + k] = left[at + k] * f + fadeL[(size_t) k] * (1.0f - f);
+                right[at + k] = right[at + k] * f + fadeR[(size_t) k] * (1.0f - f);
+            }
+        }
     }
 }
 
@@ -406,7 +476,9 @@ void Engine::fillOutputMeter (const Settings& s) noexcept
     const bool wanted = s.enabled && (s.midiMain || (s.midiHarmony && s.triad) || s.audioHarmony);
     if (! wanted || currentMeter.midiOut || currentMeter.audioOut || currentMeter.levelDb < s.gateDb)
         return;
-    if (currentMeter.jumpBlocked)
+    if (currentMeter.bleedRejected)
+        currentMeter.silentWhy = Silent::bleed;
+    else if (currentMeter.jumpBlocked)
         currentMeter.silentWhy = Silent::jumpGuard;
     else if (stage.noteFiltered())   // 2.3: "Nur Töne der Tonart" / pentatonic filter holds the note back
         currentMeter.silentWhy = Silent::keyFilter;
@@ -418,36 +490,14 @@ void Engine::fillOutputMeter (const Settings& s) noexcept
         currentMeter.silentWhy = Silent::other;
 }
 
-// 2.2: double-string mode switched while the audio harmony sounds: the outgoing processor plays on
-// with what it was last told and is crossfaded against the incoming one (linear, kModeFadeMs)
-void Engine::crossfadeModes (const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept
-{
-    const int chunk = (int) fadeL.size();
-    if (chunk <= 0)
-        modeFadePos = modeFadeLen;   // not prepared: nothing to fade
-    for (int start = 0; start < numSamples && modeFadePos < modeFadeLen;)
-    {
-        const int n = std::min ({ chunk, numSamples - start, modeFadeLen - modeFadePos });
-        fadeEq.process (input + start, fadeIn.data(), n, toneEst.index(), s);
-        if (fadeFromOctaves)
-            octaves.process (fadeIn.data(), fadeL.data(), fadeR.data(), n, s);
-        else
-            harmonizer.process (fadeIn.data(), fadeL.data(), fadeR.data(), n, s);
-        for (int k = 0; k < n; ++k)
-        {
-            const float in = (float) (modeFadePos + k + 1) / (float) modeFadeLen;
-            left[start + k] = left[start + k] * in + fadeL[(size_t) k] * (1.0f - in);
-            right[start + k] = right[start + k] * in + fadeR[(size_t) k] * (1.0f - in);
-        }
-        modeFadePos += n;
-        start += n;
-    }
-}
-
 // 2.2: the clip LED and the voices of the audio harmonizer, for the display (0 while it is off)
 void Engine::fillAudioMeter (bool audio) noexcept
 {
     currentMeter.harmonyClip = audio && harmonizer.clipping();
+    currentMeter.audioHarmTargetRatio = audio && frame.sounding
+        ? (frame.voiceCount > 0 ? std::exp2 (frame.semitones[0] / 12.0f) : (frame.root ? 1.0f : 0.0f)) : 0.0f;
+    if (! audio)
+        currentMeter.audioHarmJumpHoldActive = false;
     currentMeter.audioVoiceCount = 0;
     if (! audio || ! frame.sounding || frame.mute || ! (frame.periodSamples > 0.0f))   // 2.3: muted by "Ganz sicher"
         return;
@@ -554,6 +604,7 @@ void Engine::updateHarmonizerFrame (const Settings& s) noexcept
     // re-voicing by a chord change (the voices glide in place). Taken at every frame, so the
     // counts stay in step whatever the frame says below.
     frame.attack = tracker.attacks();
+    currentMeter.audioHarmJumpHoldActive = false;
     const uint32_t revoices = stage.revoiceCount();
     frame.revoice = revoices != lastRevoices;
     lastRevoices = revoices;
@@ -603,7 +654,7 @@ void Engine::updateHarmonizerFrame (const Settings& s) noexcept
         }
         else if (tracker.wantsHint())
         {
-            frozenPitch = tracker.trackedPitch();
+            frozenPitch = tracker.outputPitch();
             frame.refreeze = ++refreezes;
             takePending = false;
         }
@@ -624,7 +675,7 @@ void Engine::updateHarmonizerFrame (const Settings& s) noexcept
         // The frozen voices are played from the tone as it was when the freeze began.
         if (! frameFrozen)
         {
-            frozenPitch = tracker.isActive() ? tracker.trackedPitch() : (float) std::max (lastRoot, 0);
+            frozenPitch = tracker.isActive() ? tracker.outputPitch() : (float) std::max (lastRoot, 0);
             takePending = false;   // 2.3: a fresh freeze takes the tone itself
         }
         frameFrozen = true;
@@ -660,7 +711,7 @@ void Engine::updateHarmonizerFrame (const Settings& s) noexcept
 
     // Settings::vibratoCoupling: at 1 the voices move with the player's pitch
     // (vibrato, intonation), at 0 they stay on the tempered note.
-    const float pitch = tracker.trackedPitch();
+    const float pitch = tracker.outputPitch();
     const float follow = std::min (std::max (s.vibratoCoupling, 0.0f), 1.0f);
 
     // 2.2: the audio voices aim at the stage's chord, taken at once: the stage already debounces a
@@ -713,15 +764,14 @@ void Engine::updateHarmonizerFrame (const Settings& s) noexcept
         bend = lockBend + vibWeight * follow * std::min (std::max (pitch - plateauPitch, -kVibratoSemis), kVibratoSemis);
     }
 
-    // 2.2: while the jump guard holds a leap back, the harmonizer still hears the leap (its grains
-    // follow the waveform that comes in): the voices are measured from that pitch, so they stay on
-    // the held harmony like the MIDI. The bend stays on the held pitch.
-    // 2.3: only a clear and stable estimate (AudioPitchGuard), never a stray one of a single hop
-    const float heard = heardGuard.update (pitch, tracker.jumpHeld(), hopInput.voiced, hopInput.pitch, hopInput.clarity, hopInput.octaveDoubt);
-
+    // Never let an unconfirmed detector pitch override the MIDI stabiliser.
+    // Octave ambiguity often occurs on a dying note. Keep the ratio
+    // steady without repeatedly muting the tail. Fade a guarded leap.
+    const bool protecting = tracker.jumpHeld() || tracker.octaveHeld();
+    currentMeter.audioHarmJumpHoldActive = protecting;
     frame.sounding = true;
-    frame.mute = s.response == Response::Certain && ! certain.open;   // 2.3: "Ganz sicher", silent while in doubt
-    frame.periodSamples = period (heard);
+    frame.mute = tracker.jumpHeld() || (s.response == Response::Certain && ! certain.open);
+    frame.periodSamples = period (pitch);
     bool unison = false;
     for (int i = 0; i < audioCount && frame.voiceCount < Harmonizer::kMaxVoices; ++i)
         if (audioNotes[i] != audioRoot)
@@ -735,21 +785,22 @@ void Engine::updateHarmonizerFrame (const Settings& s) noexcept
     // (root - heard + bend) is what pulls them towards the tempered notes, and it carries the
     // estimate's jitter. Smoothed with a time constant of up to 150 ms, fast moves (jitter, most of
     // the vibrato) stay in the violin's own pitch, slow ones (intonation) are still corrected. A new
-    // note, an attack or a jump of the correction is taken at once. 0 = as 2.2.
-    const float corr = (float) audioRoot - heard + bend;
+    // note, an attack or a jump of the correction is taken at once. A short ratio slew follows even at 0.
+    const float corr = (float) audioRoot - pitch + bend;
     const float smoothing = std::min (std::max (s.harmonyPitchSmoothing, 0.0f), 1.0f);
     if (smoothing > 0.0f && corrValid && ! take && ! attackNow && ! step && std::abs (corr - corrSmooth) < kPitchSmoothResetSemis)
         corrSmooth += (corr - corrSmooth) * (float) (1.0 - std::exp (-(double) hop / fs / (smoothing * kPitchSmoothMaxMs * 0.001)));
     else
         corrSmooth = corr;
     corrValid = true;
+    const float correction = heardGuard.update (corrSmooth, (double) hop / fs, smoothing, take || attackNow || step, protecting);
     for (int i = 0; i < frame.voiceCount; ++i)
-        frame.semitones[i] += corrSmooth;
+        frame.semitones[i] += correction;
 
     // 2.2: the root in the harmony (Settings::rootInHarmony) is the violin itself, unprocessed
     // (the harmonizer adds it only where the dry violin is not already heard). Off: no unison at all.
     const bool unisonInVoicing = (scale::cleanFreeMask (voicingMask (s)) & scale::maskBit (0)) != 0;
-    frame.root = s.rootInHarmony && (unison || unisonInVoicing);
+    frame.root = s.rootInHarmony && (smartActive (s) || unison || unisonInVoicing);
 }
 
 void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
@@ -886,15 +937,24 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
         }
     }
 
+    // One decision for both renderers, after the possible double-stop correction.
+    // Keep the measured level for diagnostics, release the note as in silence.
+    currentMeter.bleedRejected = s.bleedSuppression && in.voiced && bleed.rejectTail (in.pitch);
+    if (currentMeter.bleedRejected)
+    {
+        in.voiced = false;
+        in.levelDb = std::min (in.levelDb, s.gateOffDb - 6.0f);
+    }
     hopEvents.clear();
     tracker.process (in, s, offset, hopEvents);
     hopInput = in;   // 2.3: the audio path (AudioPitchGuard, CertainGate)
     updateCertainGate (s);   // 2.3
     // 2.2: the glissando lock watches what the tracker plays (OutputStage R4g)
     stage.setGlide (tracker.isActive() ? tracker.note() : -1, tracker.trackedPitch());
-    stage.setSecondNote (s.doubleString ? doubles.note2() : -1, 0);   // 2.2 beta: R10, the stage sends it
+    const int second = s.doubleString ? doubles.note2() : -1;
+    stage.setSecondNote (s.bleedSuppression && second >= 0 && bleed.rejectTail ((float) second, true) ? -1 : second, 0);
     autoScaleHop (s, levelDb);   // 2.4: before the key filter
-    stage.process (hopEvents.data(), (int) hopEvents.size(), levelDb, keyed (s), offset, out);
+    stage.process (hopEvents.data(), (int) hopEvents.size(), in.levelDb, keyed (s), offset, out);
 
     currentMeter.levelDb = levelDb;
     currentMeter.clarity = r.clarity;
@@ -909,6 +969,10 @@ void Engine::analyseHop (const Settings& s, int offset, MidiEventList& out)
     for (int i = 0; i < scale::kMaxVoices; ++i)
         currentMeter.triad[i] = i < stage.triadCount() ? stage.triadNote (i) : -1;
     currentMeter.frozenNote = stage.frozenNote();
+    currentMeter.harmonyFrozen = stage.harmonyFrozen();
+    currentMeter.harmonyStep = s.freezeHarmonyStep;
+    currentMeter.audioHarmTargetRatio = 0;
+    currentMeter.audioHarmJumpHoldActive = false;
     currentMeter.glissHeld = stage.harmonyHeld();   // 2.2
     // 2.2: the jump guard keeps a leap back (display)
     currentMeter.jumpBlocked = tracker.jumpHeld();
@@ -971,7 +1035,12 @@ void Engine::doubleHop (const Settings& s)
             {
                 const bool isRoot = v == OctaveShifter::kShifts;
                 if (isRoot ? root : ((shifts >> v) & 1u) != 0)
-                    currentMeter.audioVoice[n++] = p + (isRoot ? 0.0f : (float) OctaveShifter::kShiftSemis[v]);
+                {
+                    const float semis = isRoot ? 0.0f : (float) OctaveShifter::kShiftSemis[v];
+                    if (n == 0)
+                        currentMeter.audioHarmTargetRatio = std::exp2 (semis / 12.0f);
+                    currentMeter.audioVoice[n++] = p + semis;
+                }
             }
         }
         currentMeter.audioVoiceCount = n;
@@ -1107,7 +1176,19 @@ void Engine::shutdown (MidiEventList& out)
     currentMeter.triadCount = 0;
     currentMeter.frozenNote = -1;
     currentMeter.glissHeld = false;   // 2.2
-    filterMidiOutputs (lastSettings, midiFrom, out);   // 2.2
+    if (lastSettings.lowerZone())
+    {
+        // The logical offs from releaseAll refer to the stage's channels.
+        // R12 has the matching physical channel for each actual note-on.
+        out.resize (midiFrom);
+        if (mpeActive)
+            mpeOutput.stop (out);
+        mpeActive = false;
+        stage.reset();
+        midiOutputsReset();
+    }
+    else
+        filterMidiOutputs (lastSettings, midiFrom, out);   // 2.2
 }
 
 void Engine::silenceOutput (const Settings& s, int offset, MidiEventList& out)
@@ -1151,7 +1232,7 @@ void Engine::applyDropVoicing (Harmonizer::Frame& f, int root, const Settings& s
     // channel the harmony uses (on the melody's channel the played note is not
     // among the harmony notes, but it is still played).
     const int chordNotes = f.voiceCount + 1;
-    if (! s.dropVoicing || chordNotes < 3 || root < kDropFromNote || f.voiceCount < 1)
+    if (smartActive (s) || ! s.dropVoicing || chordNotes < 3 || root < kDropFromNote || f.voiceCount < 1)
         return;
 
     int top = 0;

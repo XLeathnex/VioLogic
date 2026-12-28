@@ -75,6 +75,7 @@
 #include "Harmonizer.h"
 
 #include "Biquad.h"
+#include "HarmonyEffects.h"
 
 #include <algorithm>
 #include <cmath>
@@ -360,6 +361,9 @@ struct Harmonizer::Impl
     double limEnv = 0.0, limRelease = 0.999;
     int clipHold = 0, clipHoldSamples = 13230;
     int computed = 0;
+    HarmonyEffects effects;
+    bool chordChanged = false;
+    float offsetGain = 1;
     float rootGain = 0.0f, rootRise = 0.001f;
 
     //==========================================================================
@@ -374,6 +378,7 @@ struct Harmonizer::Impl
         clipHoldSamples = (int) (kClipHoldSec * fs);
         rootRise = (float) (1.0 / (kRootRiseMs * 0.001 * fs));
 
+        effects.prepare (fs);
         buildTables();
 
         ring.assign (nextPow2 ((uint32_t) (kRingSec * fs)), 0.0f);
@@ -430,6 +435,8 @@ struct Harmonizer::Impl
 
     void reset() noexcept
     {
+        effects.reset();
+        chordChanged = false;
         std::fill (ring.begin(), ring.end(), 0.0f);
         written = 0;
         tracking = gridValid = false;
@@ -1111,6 +1118,7 @@ struct Harmonizer::Impl
                 revoiceFade = true;
         }
 
+        chordChanged = (change && ! revoiceFade && ! in.mute) || retake;
         if (! nowSounding)
             muted = false;   // 2.3: the next note starts as any note (5 ms), not as a voice coming back
 
@@ -1341,15 +1349,20 @@ struct Harmonizer::Impl
     }
 
     //==========================================================================
-    void process (const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept
+    void process (const float* input, float* left, float* right, int numSamples, const Settings& s, const float* dryInput) noexcept
     {
         if (numSamples <= 0)
             return;
 
         auto clampf = [] (float x, float lo, float hi) { return std::isfinite (x) ? std::min (hi, std::max (lo, x)) : lo; };
         ensemble  = (double) clampf (s.ensemble, 0.0f, 1.0f);
-        overlapMs = (double) clampf (s.overlapMs, 0.0f, 1500.0f);
-        releaseMs = (double) clampf (s.releaseMs, 0.0f, 3000.0f);
+        // Older presets keep their loop-based sustains until Hall is
+        // enabled. Then only the short click-free crossfades remain here.
+        overlapMs = s.hallEnabled ? 0 : (double) clampf (s.overlapMs, 0.0f, 1500.0f);
+        releaseMs = s.hallEnabled ? 0 : (double) clampf (s.releaseMs, 0.0f, 3000.0f);
+        const float offsetTarget = 1 + clampf (s.harmonyOffset, -0.5f, 0);
+        const bool fx = effects.configure (s, sounding || frozen, chordChanged);
+        chordChanged = false;
         const float spread = clampf (s.stereoSpread, 0.0f, 1.0f);
         const float dryTarget = s.dryKill ? 0.0f : 1.0f;
         // 2.2: the trim acts on what the voices are made from (and the root they bring), not on the dry violin
@@ -1385,6 +1398,7 @@ struct Harmonizer::Impl
         const double cutSmooth = 1.0 - std::exp (-(double) numSamples / (kHiCutSmoothMs * 0.001 * fs));
         if (firstBlock)
         {
+            offsetGain = offsetTarget;
             gain = gainTarget;
             dryGain = dryTarget;
             trim = trimTarget;
@@ -1421,7 +1435,9 @@ struct Harmonizer::Impl
         for (int i = 0; i < numSamples; ++i)
         {
             const float raw = input[i];
-            const float dry = std::isfinite (raw) ? raw : 0.0f;
+            const float wetInput = std::isfinite (raw) ? raw : 0.0f;
+            const float dry = dryInput ? (std::isfinite (dryInput[i]) ? dryInput[i] : 0) : wetInput;
+            offsetGain += (offsetTarget - offsetGain) * (float) gainCoeff;
             if (differs (trim, trimTarget))
             {
                 trim += (trimTarget - trim) * (float) gainCoeff;
@@ -1430,10 +1446,10 @@ struct Harmonizer::Impl
             }
             // 2.2: the ring gets the untrimmed input, the trim acts on the voices' sum and the root:
             // the marks, the bow detector and the level match never see a trim move (a bow lift)
-            float x = std::min (16.0f, std::max (-16.0f, dry));
+            float x = std::min (16.0f, std::max (-16.0f, wetInput));
             if (std::abs (x) < 1.0e-20f)
                 x = 0.0f;   // no denormals into the grains
-            if (std::abs (dry * trim) >= kClipLevel)
+            if (std::abs (wetInput * trim) >= kClipLevel)
                 clipHold = clipHoldSamples;
             ring[(size_t) ((uint64_t) written & ringMask)] = x;
             ++written;
@@ -1516,6 +1532,9 @@ struct Harmonizer::Impl
                         y = line[(writeAt - (uint32_t) v.delay) & delayMask];
                     }
 
+                    // Frame::root and a captured unison keep the original level.
+                    if (! v.unison)
+                        y *= offsetGain;
                     v.gL += v.dL;
                     v.gR += v.dR;
                     busL += y * v.gL;
@@ -1536,6 +1555,13 @@ struct Harmonizer::Impl
             const float d = dryGain == 1.0f ? dry : dry * dryGain;
             if (gain == 0.0f)
             {
+                if (fx)
+                {
+                    // Advance the history in silence. Unmuting must not
+                    // resume an old grain from a previous performance.
+                    double quietL = 0, quietR = 0;
+                    effects.process (quietL, quietR);
+                }
                 left[i] = d;
                 right[i] = d;
                 continue;
@@ -1554,6 +1580,9 @@ struct Harmonizer::Impl
             double wr = ((double) busR * (double) trim + (double) rootPart) * (double) gain;
             if (! (std::abs (wl) < 1.0e6) || ! (std::abs (wr) < 1.0e6))
                 wl = wr = 0.0;   // also NaN
+
+            if (fx)
+                effects.process (wl, wr);
 
             // 2.2: soft limiter on the wet sum (was a hard clip at +12 dBFS): the gain
             // follows the stereo peak at once and recovers over ~80 ms; below -3 dBFS
@@ -1597,9 +1626,9 @@ void Harmonizer::reset() noexcept                             { impl->reset(); }
 void Harmonizer::setFrame (const Frame& f) noexcept           { impl->setFrame (f); }
 int  Harmonizer::latencySamples (float p) const noexcept      { return impl->latencySamples ((double) p); }
 
-void Harmonizer::process (const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept
+void Harmonizer::process (const float* input, float* left, float* right, int numSamples, const Settings& s, const float* dryInput) noexcept
 {
-    impl->process (input, left, right, numSamples, s);
+    impl->process (input, left, right, numSamples, s, dryInput);
 }
 
 bool Harmonizer::clipping() const noexcept      { return impl->clipHold > 0; }

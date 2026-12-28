@@ -4,6 +4,7 @@
 #include "DescribedMenu.h"
 #include "OutputRouting.h"
 #include "Theme.h"
+#include "HallPresets.h"
 
 namespace
 {
@@ -146,7 +147,7 @@ namespace
         "Tonh\xc3\xb6hen-Gl\xc3\xa4ttung: Wie ruhig die Harmoniestimmen in der Tonh\xc3\xb6he bleiben. Die Stimmen folgen der Geige von "
         "selbst; die Korrektur zur temperierten Stimmung (nach der Vibrato-Kopplung) wird hier gegl\xc3\xa4ttet "
         "(bis 150 ms bei 100 %). Kleines Zittern der Erkennung verschwindet, das Vibrato klingt nat\xc3\xbcrlicher mit, "
-        "die Intonation wird weiter korrigiert. Neue T\xc3\xb6ne werden sofort \xc3\xbc" "bernommen. 0 % = wie bisher. Geh\xc3\xb6rt zum Sound-Preset.";
+        "die Intonation wird weiter korrigiert. Neue T\xc3\xb6ne werden sofort \xc3\xbc" "bernommen. Auch bei 0 % bleiben 5 ms Gl\xc3\xa4ttung. Geh\xc3\xb6rt zum Sound-Preset.";
     // 2.4
     const char* const kPiezoTameTip =
         "Piezo Harshness Tame: Ein mitlaufender Glockenfilter senkt die schrillen Piezo-Resonanzen zwischen 2,8 und "
@@ -325,6 +326,11 @@ void AudioPanel::setupBlock (Block& b, const juce::String& label, Kind kind, dou
 AudioPanel::AudioPanel (const Values& v, const juce::String& info)
     : current (v),
       outputInfo (info),
+      hallSwitch (4, U ("An ersetzt die bisherigen Schleifen bei Tonwechsel und Ausklang durch einen gemeinsamen, diffusen Stereo-Hall.")),
+      grainSwitch (5, U ("Legt kurze Ausschnitte der Harmoniestimmen in mehreren Schichten übereinander.")),
+      octaveSwitch (6, U ("Nur Oktavsprünge erhalten die Tonklassen aller Stimmen, auch bei wechselnder Auto-Scale. Aus erlaubt zusätzlich Quinten.")),
+      gateSwitch (7, U ("Dämpft Kratzen und Griffgeräusche vor dem Audio-Harmonizer. Die trockene Geige und MIDI bleiben unverändert.")),
+      rumbleSwitch (8, U ("Filtert tiefe Griff- und Korpusgeräusche unterhalb der tiefsten Saite.")),
       onSwitch (1, U (kMainTip)),
       dropSwitch (2, U (kDropTip)),
       dryKillSwitch (3, U (kWetTip)),
@@ -382,6 +388,8 @@ AudioPanel::AudioPanel (const Values& v, const juce::String& info)
 
     onSwitch.set (current.on);
     dropSwitch.set (current.dropVoicing);
+    dryKillSwitch.row.setComponentID ("wetOnly");
+    dryKillSwitch.onButton.setComponentID ("wetOn");
     dryKillSwitch.set (current.dryKill);
     for (auto* s : { &onSwitch, &dropSwitch, &dryKillSwitch })
     {
@@ -407,6 +415,8 @@ AudioPanel::AudioPanel (const Values& v, const juce::String& info)
     applyAllButton.onClick = [this] { if (onApplyToAllPresets) onApplyToAllPresets(); };
     addAndMakeVisible (applyAllButton);
 
+    setupEffects();
+    showPage (Page::sound);
     showOutput();
     showEnabledState();
     setOpaque (true);   // it fills its window; the curves' live line repaints often
@@ -504,7 +514,7 @@ void AudioPanel::setValues (const Values& v)
 {
     onSwitch.set (v.on);
     dropSwitch.set (v.dropVoicing);
-    dryKillSwitch.set (v.dryKill);
+    dryKillSwitch.set (output.wetRequired || v.dryKill);
 
     if (v.formant != formantEditor.getCurve())
         formantEditor.setCurve (v.formant);
@@ -525,6 +535,7 @@ void AudioPanel::setValues (const Values& v)
     eqBlocks[1].slider.setValue (v.lowPresenceDb, juce::dontSendNotification);
 
     current = v;
+    refreshEffects();
     current.formant = formantEditor.getCurve();
     current.hiCut = hiCutEditor.getCurve();
     current.level = levelEditor.getCurve();
@@ -563,7 +574,8 @@ void AudioPanel::changed()
     current.pitchSmoothing = (float) (blocks[5].slider.getValue() / 100.0);   // 2.3
     current.piezoTame = (float) (eqBlocks[0].slider.getValue() / 100.0);       // 2.4
     current.lowPresenceDb = (float) eqBlocks[1].slider.getValue();
-    current.dryKill = dryKillSwitch.isOn();
+    if (! output.wetRequired)
+        current.dryKill = dryKillSwitch.isOn();
 
     showEnabledState();
     repaint();
@@ -577,8 +589,13 @@ void AudioPanel::setOutput (const Output& o)
 {
     output = o;
     haveOutput = true;
+    dryKillSwitch.set (output.wetRequired || current.dryKill);
+    dryKillSwitch.row.setEnabled (! output.wetRequired);
+    for (auto* b : { &dryKillSwitch.offButton, &dryKillSwitch.onButton })
+        b->setTooltip (output.wetRequired ? U ("BlackHole gibt nur die Harmoniestimmen aus. Die trockene Geige hörst du über MainStage.")
+                                          : U (kWetTip));
     showOutput();
-    repaint (kMargin, kInfoY, kContentW, kInfoH);
+    repaint (kMargin, kInfoY, kContentW, kRouteSepY - kInfoY);
 }
 
 void AudioPanel::showOutput()
@@ -656,7 +673,7 @@ void AudioPanel::outputChosen()
 juce::String AudioPanel::routingInfo (bool& isProblem) const
 {
     isProblem = false;
-    const auto wet = current.dryKill ? U ("nur Harmoniestimmen") : U ("Geige und Harmoniestimmen");
+    const auto wet = output.wetRequired || current.dryKill ? U ("nur Harmoniestimmen") : U ("Geige und Harmoniestimmen");
 
     if (output.chosen.isNotEmpty() && output.chosenMissing)
     {
@@ -744,6 +761,7 @@ void AudioPanel::ClockHint::paint (juce::Graphics& g)
 //==============================================================================
 void AudioPanel::resized()
 {
+    tabRow.setBounds (178, 7, 442, 26);
     onSwitch.row.setBounds (kMargin + kContentW - kSwitchW, kMainSwitchY, kSwitchW, kSwitchH);
 
     deviceBox.setBounds (kDeviceX, kRouteControlY, kDeviceW, kBoxH);
@@ -788,10 +806,7 @@ void AudioPanel::paint (juce::Graphics& g)
     g.setColour (colour::hairline);
     g.fillRect (kMargin, kTopSepY, kContentW, 1);
     g.fillRect (kMargin, kRouteSepY, kContentW, 1);
-    g.fillRect (kMargin + kLeftW + kColumnGap / 2, kColumnsY, 1, kColumnsBottom - kColumnsY);
-    g.fillRect (kRightX, kSep1Y, kRightW, 1);
-    g.fillRect (kRightX, kSep2Y, kRightW, 1);
-    g.fillRect (kMargin, kEqSepY, kContentW, 1);   // 2.4: the piezo EQ band
+
 
     // the names of the routing band, never dimmed
     g.setFont (font (12.5f));
@@ -799,8 +814,19 @@ void AudioPanel::paint (juce::Graphics& g)
     g.drawText (U ("Ausgang f\xc3\xbcr die Harmoniestimmen"), juce::Rectangle<int> (kDeviceX, kRouteNameY, kDeviceW, kNameH),
                 juce::Justification::centredLeft, true);
     g.drawText ("Kanalpaar", juce::Rectangle<int> (kPairX, kRouteNameY, kPairW, kNameH), juce::Justification::centredLeft, true);
-    g.drawText ("Nur Harmoniestimmen (Wet)", juce::Rectangle<int> (kWetX, kRouteNameY, kWetW, kNameH),
+    g.drawText (output.wetRequired ? "Nur Harmoniestimmen (BlackHole)" : "Nur Harmoniestimmen (Wet)", juce::Rectangle<int> (kWetX, kRouteNameY, kWetW, kNameH),
                 juce::Justification::centredLeft, true);
+
+    if (page != Page::sound)
+    {
+        drawEffects (g);
+        return;
+    }
+    g.setColour (colour::hairline);
+    g.fillRect (kMargin + kLeftW + kColumnGap / 2, kColumnsY, 1, kColumnsBottom - kColumnsY);
+    g.fillRect (kRightX, kSep1Y, kRightW, 1);
+    g.fillRect (kRightX, kSep2Y, kRightW, 1);
+    g.fillRect (kMargin, kEqSepY, kContentW, 1);
 
     // Name lines, value on the right in silver; dimmed while the harmonizer is off.
     const float alpha = current.on ? 1.0f : 0.5f;
@@ -841,4 +867,275 @@ void AudioPanel::paint (juce::Graphics& g)
     g.setColour ((known ? colour::text : colour::secondary).withMultipliedAlpha (alpha));
     g.drawText (known ? estimateText() : U ("\xe2\x80\x93"), juce::Rectangle<int> (kRightX, kEqNameY + kSliderOffset, kRightW, kSliderH),
                 juce::Justification::centredLeft, true);
+}
+
+//==============================================================================
+// 2.6. Effect controls are editable even when audio is off, since the two time
+// controls on the Hall page still govern the MIDI note-offs in that case.
+namespace
+{
+    constexpr int fxLeft = 16, fxRight = 396, fxWidth = 348;
+    constexpr int fxTop = 178, fxStart = 212, fxRow = 52;
+    enum class Unit { pct, ms, sec, hz };
+    struct FxField
+    {
+        const char* name;
+        float vm::Settings::* member;
+        double low, high, step;
+        Unit unit;
+        int x, y;
+        const char* tip;
+    };
+    constexpr FxField fields[] {
+        { "Dauer", &vm::Settings::hallDecaySec, 0.5, 8, 0.05, Unit::sec, fxLeft, fxStart,
+          "Nachhallzeit bis zu einem Abfall um 60 dB. Hohe Frequenzen klingen je nach Dämpfung früher ab." },
+        { "Mix", &vm::Settings::hallMix, 0, 100, 1, Unit::pct, fxLeft, fxStart + fxRow,
+          "Anteil des Halls an den Harmoniestimmen. Die trockene Geige bleibt unverändert." },
+        { "Pre-Delay", &vm::Settings::hallPreDelayMs, 0, 100, 1, Unit::ms, fxLeft, fxStart + 2 * fxRow,
+          "Wartezeit vor dem Hall. Ein kleiner Abstand lässt den Beginn des Strichs deutlich hörbar." },
+        { "Dämpfung / High-Cut", &vm::Settings::hallHighCutHz, 1000, 16000, 50, Unit::hz, fxLeft, fxStart + 3 * fxRow,
+          "Je niedriger der Wert, desto schneller verlieren sich die Höhen im Raum." },
+        { "Diffusion", &vm::Settings::hallDiffusion, 0, 100, 1, Unit::pct, fxLeft, fxStart + 4 * fxRow,
+          "Zerstreut Anschläge und bringt die einzelnen Reflexionen langsam in Bewegung." },
+        { "Low-Cut", &vm::Settings::hallLowCutHz, 100, 300, 5, Unit::hz, fxLeft, fxStart + 5 * fxRow,
+          "Hält tiefe Frequenzen aus dem Hall heraus." },
+        { "Ducking", &vm::Settings::hallDucking, 0, 100, 1, Unit::pct, fxLeft, fxStart + 6 * fxRow,
+          "Senkt den Hall beim Spielen ab. In den Pausen wird die Fahne wieder hörbar." },
+        { "Spielüberlappung", &vm::Settings::overlapMs, 0, 1500, 10, Unit::ms, fxLeft, fxStart + 7 * fxRow,
+          "Wie lange der alte Akkord beim Tonwechsel nachklingt. Verzögert auch das MIDI-Note-Off." },
+        { "Ausklingen", &vm::Settings::releaseMs, 0, 3000, 10, Unit::ms, fxLeft, fxStart + 8 * fxRow,
+          "Blendet den Hall nach dem letzten Ton aus. 0 ms lässt die natürliche Hallfahne stehen. Für MIDI die Zeit bis zum Note-Off." },
+        { "Time", &vm::Settings::grainTimeMs, 15, 500, 1, Unit::ms, fxRight, fxStart + fxRow,
+          "Länge des Klangstücks oder Abstand der ersten Wiederholung." },
+        { "Repeat", &vm::Settings::grainRepeat, 0, 100, 1, Unit::pct, fxRight, fxStart + 2 * fxRow,
+          "Im Microloop die Zahl der Wiederholungen, sonst das Feedback zwischen links und rechts." },
+        { "Mix", &vm::Settings::grainMix, 0, 100, 1, Unit::pct, fxRight, fxStart + 3 * fxRow,
+          "Mischt die unbearbeiteten Harmoniestimmen mit Crazy-Grains." },
+        { "Space", &vm::Settings::grainSpace, 0, 100, 1, Unit::pct, fxRight, fxStart + 4 * fxRow,
+          "Schickt die Partikel in denselben Hall. Das funktioniert auch bei ausgeschaltetem Hall der Harmoniestimmen." },
+        { "Bling-Bling", &vm::Settings::grainActivity, 0, 100, 1, Unit::pct, fxRight, fxStart + 5 * fxRow,
+          "Mehr Partikel, schnellere Bewegung, weitere Verteilung im Panorama und mehr Tonhöhensprünge." },
+        { "Stärke", &vm::Settings::artifactStrength, 0, 100, 1, Unit::pct, fxLeft, 282,
+          "Wie weit das Signal bei unsicherer Tonhöhe abgesenkt wird." },
+        { "Schwelle", &vm::Settings::artifactThreshold, 0, 100, 1, Unit::pct, fxRight, 282,
+          "Bei hohen Werten greift die Dämpfung schon bei kleineren Störgeräuschen." }
+    };
+    constexpr size_t filterStart = 14;
+    constexpr double scaleFor (const FxField& f) { return f.unit == Unit::pct ? 100.0 : 1.0; }
+    constexpr bool vm::Settings::* switches[] {
+        &vm::Settings::hallEnabled, &vm::Settings::crazyGrains, &vm::Settings::grainOctaves,
+        &vm::Settings::artifactGate, &vm::Settings::artifactRumble
+    };
+}
+
+void AudioPanel::Values::applyEffects (vm::Settings& into) const
+{
+    for (const auto& f : fields)
+        into.*f.member = effects.*f.member;
+    for (auto member : switches)
+        into.*member = effects.*member;
+    into.grainMode = effects.grainMode;
+}
+
+void AudioPanel::setupEffects()
+{
+    const char* names[] = { "Klang", "Krächz-Filter", "Hall / Crazy-Grains" };
+    for (int i = 0; i < 3; ++i)
+    {
+        auto& b = tabs[i];
+        b.setButtonText (U (names[i]));
+        b.setClickingTogglesState (true);
+        b.setRadioGroupId (9);
+        b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0) | (i < 2 ? juce::Button::ConnectedOnRight : 0));
+        b.onClick = [this, i] { showPage (static_cast<Page> (i)); };
+        tabRow.add (b);
+    }
+    addAndMakeVisible (tabRow);
+    Switch* controls[] { &hallSwitch, &grainSwitch, &octaveSwitch, &gateSwitch, &rumbleSwitch };
+    static_assert (std::size (controls) == std::size (switches));
+    for (size_t i = 0; i < std::size (controls); ++i)
+    {
+        auto* sw = controls[i];
+        addChildComponent (sw->row);
+        sw->offButton.onClick = sw->onButton.onClick = [this, i, sw]
+        {
+            current.effects.*switches[i] = sw->isOn();
+            changed();
+        };
+    }
+    static_assert (std::tuple_size<decltype (effects)>::value == std::size (fields));
+    const vm::Settings defaults;
+    for (size_t i = 0; i < effects.size(); ++i)
+    {
+        auto& slider = effects[i];
+        const auto& f = fields[i];
+        slider.setName (U (f.name));
+        slider.setTooltip (U (f.tip));
+        slider.setSliderStyle (juce::Slider::LinearHorizontal);
+        slider.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+        slider.setRange (f.low, f.high, f.step);
+        slider.setDoubleClickReturnValue (true, (defaults.*f.member) * scaleFor (f));
+        slider.setBounds (f.x, f.y + kSliderOffset, fxWidth, kSliderH);
+        slider.onValueChange = [this, i]
+        {
+            const auto& field = fields[i];
+            current.effects.*field.member = (float) (effects[i].getValue() / scaleFor (field));
+            changed();
+        };
+        addChildComponent (slider);
+    }
+    grainModes.addItemList ({ "Microloop", "Grains", "Granular", "Multidelay", "Spiegel" }, 1);
+    grainModes.onChange = [this]
+    {
+        current.effects.grainMode = grainModes.getSelectedItemIndex();
+        changed();
+    };
+    addChildComponent (grainModes);
+    static_assert (std::size (vm::hallNames) == std::extent_v<decltype (hallPresets)>);
+    for (int i = 0; i < (int) std::size (hallPresets); ++i)
+    {
+        auto& button = hallPresets[i];
+        button.setButtonText (U (vm::hallNames[i]));
+        button.setBounds (fxLeft + 184 * i, 718, 176, 28);
+        button.setTooltip (U ("Übernimmt Hall und Crazy-Grains für diesen Klang. Zum Behalten das Sound-Preset speichern."));
+        button.onClick = [this, i]
+        {
+            vm::applyHallPreset (current.effects, i);
+            refreshEffects();
+            changed();
+        };
+        addChildComponent (button);
+    }
+    hallSwitch.row.setBounds (fxLeft + fxWidth - kSwitchW, fxTop, kSwitchW, kSwitchH);
+    grainSwitch.row.setBounds (fxRight + fxWidth - kSwitchW, fxTop, kSwitchW, kSwitchH);
+    grainModes.setBounds (fxRight, fxStart + 10, fxWidth, kSwitchH);
+    octaveSwitch.row.setBounds (fxRight + fxWidth - kSwitchW, fxStart + 6 * fxRow, kSwitchW, kSwitchH);
+    gateSwitch.row.setBounds (fxLeft + fxWidth - kSwitchW, fxTop, kSwitchW, kSwitchH);
+    rumbleSwitch.row.setBounds (fxRight + fxWidth - kSwitchW, fxTop, kSwitchW, kSwitchH);
+    refreshEffects();
+}
+
+void AudioPanel::refreshEffects()
+{
+    const auto& fx = current.effects;
+    hallSwitch.set (fx.hallEnabled);
+    grainSwitch.set (fx.crazyGrains);
+    octaveSwitch.set (fx.grainOctaves);
+    gateSwitch.set (fx.artifactGate);
+    rumbleSwitch.set (fx.artifactRumble);
+    grainModes.setSelectedItemIndex (fx.grainMode, juce::dontSendNotification);
+    for (size_t i = 0; i < effects.size(); ++i)
+        effects[i].setValue ((fx.*fields[i].member) * scaleFor (fields[i]), juce::dontSendNotification);
+}
+
+void AudioPanel::showPage (Page chosen)
+{
+    page = chosen;
+    tabs[(int) page].setToggleState (true, juce::dontSendNotification);
+    const bool sound = page == Page::sound, hall = page == Page::hall, filter = page == Page::filter;
+    for (auto* editor : { &formantEditor, &hiCutEditor, &levelEditor })
+        editor->setVisible (sound);
+    for (auto& b : blocks)
+        b.slider.setVisible (sound);
+    for (auto& b : eqBlocks)
+        b.slider.setVisible (sound);
+    estimateTip.setVisible (sound);
+    clipLamp.setVisible (sound);
+    dropSwitch.row.setVisible (sound);
+    applyAllButton.setVisible (sound);
+    for (auto* sw : { &hallSwitch, &grainSwitch, &octaveSwitch })
+        sw->row.setVisible (hall);
+    for (auto* sw : { &gateSwitch, &rumbleSwitch })
+        sw->row.setVisible (filter);
+    for (size_t i = 0; i < effects.size(); ++i)
+        effects[i].setVisible (i < filterStart ? hall : filter);
+    for (auto& b : hallPresets)
+        b.setVisible (hall);
+    grainModes.setVisible (hall);
+    repaint();
+}
+
+void AudioPanel::setArtifactReduction (float reduction)
+{
+    const int next = juce::jlimit (0, 100, juce::roundToInt (100 * reduction));
+    if (reductionPercent == next)
+        return;
+    reductionPercent = next;
+    if (page == Page::filter && isShowing())
+        repaint (fxLeft, 372, kContentW, 58);
+}
+
+void AudioPanel::drawEffects (juce::Graphics& g)
+{
+    using namespace brand;
+    const bool hall = page == Page::hall;
+    const auto label = [&g] (const char* text, int x, int y)
+    {
+        g.setColour (colour::text);
+        g.setFont (font (14.0f, true));
+        g.drawText (U (text), x, y, fxWidth, kSwitchH, juce::Justification::centredLeft);
+    };
+    const auto hint = [&g] (const char* text, int x, int y, int w, int h)
+    {
+        g.setColour (colour::secondary);
+        g.setFont (font (13.0f));
+        g.drawFittedText (U (text), x, y, w, h, juce::Justification::topLeft, 4, 1.0f);
+    };
+    g.setColour (colour::hairline);
+    g.fillRect (380, fxTop, 1, hall ? 496 : 150);
+    label (hall ? "Diffuser Hall" : "Krächz-Filter", fxLeft, fxTop);
+    label (hall ? "Crazy-Grains" : "Rumpelsperre", fxRight, fxTop);
+    for (size_t i = 0; i < effects.size(); ++i)
+    {
+        if (! effects[i].isVisible())
+            continue;
+        const auto& f = fields[i];
+        const auto v = effects[i].getValue();
+        const auto number = f.unit == Unit::sec ? juce::String (v, 2).replaceCharacter ('.', ',')
+                                                : juce::String (juce::roundToInt (v));
+        const auto value = number + (f.unit == Unit::pct ? " %" : f.unit == Unit::sec ? " s" : f.unit == Unit::ms ? " ms" : " Hz");
+        g.setFont (font (12.5f));
+        g.setColour (colour::secondary);
+        g.drawText (U (f.name), f.x, f.y, fxWidth, kNameH, juce::Justification::centredLeft);
+        g.setColour (colour::silver);
+        g.drawText (value, f.x, f.y, fxWidth, kNameH, juce::Justification::centredRight);
+    }
+    if (hall)
+    {
+        label ("Nur Oktavsprünge", fxRight, fxStart + 6 * fxRow);
+        const char* modes[] {
+            "Ein kurzer Ausschnitt läuft im Takt seiner eigenen Länge. Mit Bling-Bling halbierst oder viertelst du den Abstand.",
+            "Einzelne, weich ein- und ausgeblendete Partikel. Mit kurzen Zeiten und viel Bling-Bling entstehen helle Kaskaden.",
+            "Eine dichte Wolke. Bogen und Bling-Bling bewegen die Partikel im Panorama und lassen einzelne rückwärts fliegen.",
+            "Vier leicht verstimmte Wiederholungen. Mit Repeat wandern sie zwischen links und rechts.",
+            "Rückwärts anschwellende Stimmen mit wandernder Oktave. Lange Zeiten lassen den Strich erst in der Pause aufblühen."
+        };
+        hint (modes[juce::jlimit (0, 4, current.effects.grainMode)], fxRight, 566, fxWidth, 54);
+        hint ("Space führt die Partikel in denselben Hall. Nur Oktavsprünge erhält die Tonklassen bei Auto-Scale.", fxRight, 628, fxWidth, 48);
+        g.setColour (colour::hairline);
+        g.fillRect (fxLeft, 683, kContentW, 1);
+        label ("Klangvorlagen", fxLeft, 687);
+        hint (current.on ? "Zum Behalten im Sound-Preset speichern." : "Zum Hören den Audio-Harmonizer oben einschalten.", fxRight, 694, fxWidth, 20);
+    }
+    else
+    {
+        hint ("Dämpft Kratzen, Quietschen und Griffgeräusche vor den Harmoniestimmen.", fxLeft, 220, fxWidth, 48);
+        hint ("Filtert mit dem Krächz-Filter tiefe Störungen unterhalb der tiefsten Saite heraus.", fxRight, 220, fxWidth, 48);
+        g.setColour (colour::hairline);
+        g.fillRect (fxLeft, 352, kContentW, 1);
+        label ("Aktuelle Dämpfung", fxLeft, 372);
+        const int shown = current.on && current.effects.artifactGate ? reductionPercent : 0;
+        g.setColour (colour::silver);
+        g.drawText (juce::String (shown) + " %", fxLeft, 372, kContentW, kSwitchH, juce::Justification::centredRight);
+        g.setColour (colour::controlHi);
+        g.fillRoundedRectangle ((float) fxLeft, 408, (float) kContentW, 10, 4);
+        g.setColour (colour::emerald);
+        g.fillRoundedRectangle ((float) fxLeft, 408, (float) kContentW * (float) shown / 100, 10, 4);
+        hint (current.on ? "Die trockene Geige und die MIDI-Erkennung bleiben unverändert."
+                         : "Zum Hören den Audio-Harmonizer oben einschalten.", fxLeft, 438, kContentW, 24);
+        label ("Beim Einspielen", fxLeft, 506);
+        hint ("Spiele zuerst ein paar kurze, dann einige sehr leise Töne. Erhöhe die Schwelle, bis der Filter raue Bogenwechsel abfängt. "
+              "Gehen leise Töne verloren, nimm die Schwelle etwas zurück.", fxLeft, 546, kContentW, 70);
+        hint ("Mit Stärke bestimmst du, wie weit der Filter das Geräusch absenkt. Speichere die Einstellungen im Sound-Preset.", fxLeft, 618, kContentW, 70);
+    }
 }

@@ -120,12 +120,20 @@ namespace
                 setVoicing (s, v);
                 if (s.engine.voicing != before)
                 {
+                    s.engine.smartVoicing = false;
                     s.engine.voicingEdited = false;
                     s.engine.voicingVoices = vm::scale::presetMask (s.engine.voicing);
                 }
             };
             list.push_back (p);
         }
+        list.push_back (toggle ("smartVoicing", "Smart Voicing", &E::smartVoicing));
+        list.push_back (enumChoice ("smartChord", "Smart Voicing – Akkord", &E::smartChord, (int) vm::SmartChord::Count));
+        list.push_back (toggle ("smartMelodyTop", "Smart Voicing – Oberstimme", &E::smartMelodyTop));
+        list.push_back (toggle ("smartLeading", "Smart Voicing – Stimmführung", &E::smartLeading));
+        list.push_back (toggle ("smartDrop2", "Smart Voicing – Drop-2", &E::smartDrop2));
+        list.push_back (toggle ("smartDynamics", "Smart Voicing – Dynamik", &E::smartDynamics));
+        list.push_back (range ("smartThresholdDb", "Smart Voicing – RMS-Schwelle", &E::smartThresholdDb, -60.0, 0.0, 1.0));
         list.push_back (enumChoice ("harmonyMode", "Harmonie-Modus", &E::harmonyMode, 2));
         list.push_back (enumChoice ("chordMode", "Harmonie-Modus (Externe Chords)", &E::chordMode, 4));
         list.push_back (choice ("triadChannel", "Harmonie-Kanal", &E::triadChannel, 1, 16));
@@ -146,7 +154,15 @@ namespace
         list.push_back (range ("lowPresenceDb", "Low-String Presence (Audio)", &E::lowPresenceDb, 0.0, 6.0, 0.5)); // 2.4
         list.push_back (toggle ("dryKill", "Nur Harmoniestimmen (Wet)", &E::dryKill));   // id of 1.5 ("Dry-Kill")
         list.push_back (toggle ("freezeSolo", "Freeze Solo", &E::freezeSolo));
-        list.push_back (toggle ("freezeHarmony", "Freeze Harmonie", &E::freezeHarmony));   // an/aus as up to 2.2 (latching switches)
+        {
+            Param pedal = toggle ("freezeHarmony", "Freeze Harmonie", &E::freezeHarmony);
+            pedal.momentary = true;
+            list.push_back (pedal);
+        }
+        list.push_back (toggle ("artifactGate", "Krächz-Filter", &E::artifactGate));
+        list.push_back (toggle ("artifactRumble", "Krächz-Filter · Rumpelsperre", &E::artifactRumble));
+        list.push_back (range ("artifactStrength", "Krächz-Filter · Stärke", &E::artifactStrength, 0, 1, 0.01));
+        list.push_back (range ("artifactThreshold", "Krächz-Filter · Schwelle", &E::artifactThreshold, 0, 1, 0.01));
         list.push_back (action ("presetNext", "N\xc3\xa4" "chstes Preset"));
         list.push_back (action ("presetPrevious", "Vorheriges Preset"));
 
@@ -279,10 +295,8 @@ namespace
         list.push_back (action ("freezeStep", "Freeze Harmonie: Step-Modus an/aus"));
         list.push_back (action ("midiOutputs", "MIDI an/aus"));
         {
-            // The button of "Harmonie halten" (short press, 4 s hold for the step mode): a note from
-            // note-on to note-off, a controller from >= 64 to < 64; MainComponent::remoteControl
-            // handles it. Its own id, so a "freezeHarmony" binding of 2.2 keeps its an/aus meaning.
-            Param p = toggle ("freezeHarmonyButton", "Harmonie halten (Taster, 4 s = Step)", &E::freezeHarmony);
+            // Keep the second binding ID for saved pedal assignments.
+            Param p = toggle ("freezeHarmonyButton", "Harmonie halten (Taster)", &E::freezeHarmony);
             p.momentary = true;
             list.push_back (p);
         }
@@ -323,6 +337,18 @@ namespace
             p.set = [] (AppSettings& s, double v) { s.intonationReference = juce::jlimit (0, 1, juce::roundToInt (v)); };
             list.push_back (p);
         }
+
+        // --- 2.6: the space and grain controls usable from a foot pedal
+        list.push_back (toggle ("hallEnabled", "Diffuser Hall", &E::hallEnabled));
+        list.push_back (range ("hallMix", "Hall: Mix", &E::hallMix, 0.0, 1.0, 0.01));
+        list.push_back (range ("hallDecaySec", "Hall: Dauer", &E::hallDecaySec, 0.5, 8.0, 0.1));
+        list.push_back (toggle ("crazyGrains", "Crazy-Grains", &E::crazyGrains));
+        list.push_back (choice ("grainMode", "Crazy-Grains: Modus", &E::grainMode, 0, 5));
+        list.push_back (range ("grainTimeMs", "Crazy-Grains: Time", &E::grainTimeMs, 15.0, 500.0, 1.0));
+        list.push_back (range ("grainRepeat", "Crazy-Grains: Repeat", &E::grainRepeat, 0.0, 1.0, 0.01));
+        list.push_back (range ("grainMix", "Crazy-Grains: Mix", &E::grainMix, 0.0, 1.0, 0.01));
+        list.push_back (range ("grainSpace", "Crazy-Grains: Space", &E::grainSpace, 0.0, 1.0, 0.01));
+        list.push_back (range ("grainActivity", "Crazy-Grains: Bling-Bling", &E::grainActivity, 0.0, 1.0, 0.01));
 
         return list;
     }

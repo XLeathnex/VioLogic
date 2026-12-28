@@ -201,8 +201,9 @@ public:
         reset();
       return;
     }
-    int mode = s.midiChannel + (s.mpe ? 32 : 0) + (s.midiMain ? 64 : 0) +
-               (context ? 128 : 0) + (s.triad ? s.triadChannel * 256 : 0);
+    int mode = (s.midiMain ? 64 : 0) + (context ? 128 : 0) +
+               (s.lowerZone() ? 8192 : s.midiChannel + (s.mpe ? 32 : 0) +
+                                           (s.triad ? s.triadChannel * 256 : 0));
     if (mode != routing) {
       reset();
       routing = mode;

@@ -164,8 +164,8 @@ inline void ringOnRelease()
         rig.s.harmonyOffset = offset;
         rig.hop ({ cc (1, 11, 90), noteOn (1, 60, 100) });
         rig.soundingNow ("start", "1:60 2:60 2:64 2:67");
-        const int h = s3Scaled (90, offset);
-        s2Cc (rig, "harmony CC11 scaled", 2, 11, h);
+        const int h = 90;
+        s2Cc (rig, "unison keeps CC11", 2, 11, h);
         rig.hop ({ noteOff (1, 60) });
         s3Out (rig, "tracker's note-off: nothing yet", "");
         int l1 = 90, l2 = h;
@@ -180,7 +180,7 @@ inline void ringOnRelease()
                 s3Out (rig, "fade steps on both channels, nothing else", s3Join ({ a, b }));
             else
                 s3Out (rig, "end on both channels, controllers and bends made up",
-                       s3Join ({ a, "-1:60", "c1:11=100", "b1=9000", b, "-2:60 -2:64 -2:67", "c2:11=" + std::to_string (s3Scaled (100, offset)) }));   // 2.2: no bend on 2
+                       s3Join ({ a, "-1:60", "c1:11=100", "b1=9000", b, "-2:60 -2:64 -2:67", "c2:11=100" }));   // 2.2: no bend on 2
         }
         rig.soundingNow ("after", "");
         rig.hop();
@@ -193,7 +193,7 @@ inline void ringOnRelease()
         rig.s.triad = true;
         rig.s.harmonyOffset = -0.5f;
         rig.hop ({ cc (1, 1, 80), noteOn (1, 60, 100) });
-        s2Cc (rig, "CC1 mirrored and scaled", 2, 1, 40);
+        s2Cc (rig, "unison keeps CC1", 2, 1, 80);
         rig.hop ({ noteOff (1, 60) });
         for (int i = 1; i <= N; ++i)
         {
@@ -201,7 +201,7 @@ inline void ringOnRelease()
             if (i == 4)
             {
                 s2Has (rig, "CC1 not held back", "c1:1");
-                s2Cc (rig, "CC1 mirrored during the ringing", 2, 1, 15);
+                s2Cc (rig, "CC1 mirrored during the ringing", 2, 1, 30);
             }
         }
         rig.soundingNow ("after", "");
@@ -644,6 +644,7 @@ inline void harmonyOffsetTests()
         {
             StageRig rig (name);
             rig.s.triad = true;
+            rig.s.rootInHarmony = false;
             rig.s.harmonyOffset = offset;
             rig.hop ({ cc (1, 1, 100), cc (1, 2, 50), cc (1, 11, vel), noteOn (1, 60, vel) });
             const int expected = std::max (1, s3Scaled (vel, offset));
@@ -664,6 +665,17 @@ inline void harmonyOffsetTests()
             s2Cc (rig, "hand-back CC2 neutral, not scaled", 2, 2, 127);
             s2Cc (rig, "hand-back CC11 neutral, not scaled", 2, 11, 127);
         }
+    }
+    {   // R4i: a root even on the separate channel keeps its original velocity and expression.
+        StageRig rig ("R4i: unison and two companions");
+        rig.s.triad = rig.s.rootInHarmony = true;
+        rig.s.harmonyOffset = -0.25f;
+        rig.hop ({ cc (1, 11, 92), noteOn (1, 60, 100) });
+        rig.soundingNow ("root and companions", "1:60 2:60 2:64 2:67");
+        s2Cc (rig, "CC11 shared with unison unchanged", 2, 11, 92);
+        for (const auto& event : rig.last)
+            if (stIsOn (event))
+                check (event.bytes[2] == (event.bytes[1] == 60 ? 100 : 75), "only companions attenuated");
     }
     {   // offset 0 is the old behaviour: identical output
         StageRig a ("offset 0 vs default"), b ("offset 0 vs default");
@@ -689,6 +701,7 @@ inline void harmonyOffsetTests()
     {   // changed mid-note: from the next event on
         StageRig rig ("offset changed mid-note");
         rig.s.triad = true;
+        rig.s.rootInHarmony = false;
         rig.hop ({ cc (1, 11, 100), noteOn (1, 60, 100) });
         s2Cc (rig, "before", 2, 11, 100);
         rig.s.harmonyOffset = -0.5f;
@@ -704,6 +717,7 @@ inline void harmonyOffsetTests()
     {   // clamped below -0.5
         StageRig rig ("offset -0.9 clamped");
         rig.s.triad = true;
+        rig.s.rootInHarmony = false;
         rig.s.harmonyOffset = -0.9f;
         rig.hop ({ cc (1, 11, 100), noteOn (1, 60, 100) });
         s2Cc (rig, "CC11 at half", 2, 11, 50);
@@ -716,6 +730,7 @@ inline void harmonyOffsetTests()
         rig.stage.setShortNoteMs (0.0);   // 2.2: R8a-f for notes of any length
         rig.s.triad = true;
         rig.s.triadChannel = 16;
+        rig.s.rootInHarmony = false;
         rig.s.harmonyOffset = -0.5f;
         rig.hop();
         rig.hop ({ cc (1, 11, 100), noteOn (1, 60, 100) });

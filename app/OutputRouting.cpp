@@ -2,6 +2,7 @@
 #include "OutputRouting.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace routing
 {
@@ -51,6 +52,46 @@ bool clocksDiffer (const std::string& inputDevice, const std::string& outputDevi
     return ! inputDevice.empty() && ! outputDevice.empty() && inputDevice != outputDevice;
 }
 
+bool blackHole (const std::string& output) noexcept
+{
+    constexpr char name[] = "blackhole";
+    int matched = 0;
+    for (char c : output)
+    {
+        if (c == ' ' || c == '-' || c == '_')
+            continue;
+        if (c >= 'A' && c <= 'Z')
+            c = (char) (c - 'A' + 'a');
+        matched = c == name[matched] ? matched + 1 : (c == 'b' ? 1 : 0);
+        if (name[matched] == 0)
+            return true;
+    }
+    return false;
+}
+
+Timing blackHoleTiming (double outputRate, int preferredBuffer, const std::vector<double>& inputRates,
+                        const std::vector<int>& inputBuffers, const std::vector<int>& outputBuffers) noexcept
+{
+    if (! std::isfinite (outputRate) || outputRate < 1000.0 ||
+        std::none_of (inputRates.begin(), inputRates.end(), [outputRate] (double r) { return std::abs (r - outputRate) < 0.1; }))
+        return {};
+
+    // Keep an explicit 64/128 choice. Otherwise try 64 then 128. For unusual
+    // hardware use the smallest common size >= 64 or the largest below it.
+    int best = 0;
+    for (int n : outputBuffers)
+    {
+        if (n <= 0 || std::find (inputBuffers.begin(), inputBuffers.end(), n) == inputBuffers.end())
+            continue;
+        if ((n == 64 || n == 128) && n == preferredBuffer)
+            return { outputRate, n };
+        if (n == 64 || (n == 128 && best != 64) ||
+            (best != 64 && best != 128 && (best < 64 ? n > best : n >= 64 && n < best)))
+            best = n;
+    }
+    return { outputRate, best };
+}
+
 bool keepSavedOutput (const std::string& savedOutput, const std::vector<std::string>& outputs)
 {
     return savedOutput.empty() || contains (outputs, savedOutput);
@@ -62,6 +103,8 @@ Decision reconcile (const Wish& wish, const InUse& inUse, const Present& present
     const Channels wanted = channelsFor (wish.pair, present.wantedOutputChannels);
     const bool inputHere = contains (present.inputs, wish.input);
     const bool usedOutputHere = contains (present.outputs, inUse.output);
+    const bool staleBlackHole = wish.output.empty() && ! wish.harmonizerOn && blackHole (inUse.output)
+                              && inUse.output != present.defaultOutput;
 
     // The output that should be open: the chosen device while it is there (never another one in
     // its place: the voices must not end up on the speakers); with Automatisch the macOS default
@@ -82,7 +125,7 @@ Decision reconcile (const Wish& wish, const InUse& inUse, const Present& present
         target = present.defaultOutput;
         targetChannels = wanted;
     }
-    else if (usedOutputHere)
+    else if (usedOutputHere && ! staleBlackHole)
     {
         target = inUse.output;
         targetChannels = inUse.outputChannels;
@@ -117,7 +160,7 @@ Decision reconcile (const Wish& wish, const InUse& inUse, const Present& present
 
     // 3. An output is open that has gone, or one that stands in for a chosen device that is not
     //    there (JUCE's fallback): no output, the input stays.
-    if (! inUse.output.empty() && (! usedOutputHere || (! wish.output.empty() && target.empty())))
+    if (! inUse.output.empty() && (! usedOutputHere || (! wish.output.empty() && target.empty()) || staleBlackHole))
     {
         d.action = Decision::Action::dropOutput;
         d.input = inUse.input;
@@ -126,7 +169,7 @@ Decision reconcile (const Wish& wish, const InUse& inUse, const Present& present
 
     // 4. Automatisch with the harmonizer on: the default device on the pair.
     if (wish.output.empty() && wish.harmonizerOn && ! target.empty() && target == present.defaultOutput
-        && (inUse.output.empty() || (inUse.output == target && ! sameChannels (inUse.outputChannels, wanted))))
+        && (inUse.output != target || ! sameChannels (inUse.outputChannels, wanted)))
     {
         d.action = Decision::Action::openDefault;
         d.input = inUse.input;

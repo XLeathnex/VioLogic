@@ -1,15 +1,8 @@
 // ViolinMIDI core - 2.3: two small decisions of the audio path, kept apart so they can be tested.
 //
-// AudioPitchGuard: the input pitch the audio voices are measured from (Engine::updateHarmonizerFrame).
-//   Normally the tracker's accepted pitch. While the jump guard holds a leap back, the harmonizer hears
-//   the leap, so 2.2 took the raw estimate of every hop there. On the 2026-11-30 takes that estimate
-//   flipped between string, octave and fifth hop by hop (G2 / G3 / D4 on one stroke), so the frame's
-//   period and the voices' intervals jumped every hop: a new layer and crossfade each time, layers taken
-//   away mid-fade, crackle (45 takes, wet-only clicks 317 / 476 with the root on / off; 36 / 114 with this).
-//   Now a raw estimate counts only when it is clear (clarity 0.85+, no octave doubt) and either near the
-//   pitch in use (vibrato) or the same for kStableHops hops in a row (a real new pitch, which the
-//   harmonizer crossfades); otherwise the last trusted pitch holds. The run of clear estimates is counted
-//   in every hop, since a leap is usually a hop or two old when the guard starts to hold it.
+// AudioPitchGuard: the tracker owns the leap/transition window. No raw
+// detector estimate can override a held MIDI pitch. Smooth the pitch
+// correction in semitones, i.e. in the logarithm of the shift ratio.
 //
 // CertainGate: "Ganz sicher" (Response::Certain), the audio side. The tracker starts and changes notes
 //   only on a confident lock (NoteTracker C1..C3); a note start or an accepted change opens the gate.
@@ -28,36 +21,26 @@ namespace vm
 
 struct AudioPitchGuard
 {
-    static constexpr float kClarity = 0.85f;   // a raw estimate counts only this clear, without octave doubt, ...
-    static constexpr float kBand = 0.5f;       // ... near the pitch in use (same note: vibrato, intonation) ...
-    static constexpr int   kStableHops = 5;    // ... or this many hops in a row near each other (7 ms): a new pitch
+    void reset() noexcept { valid = false; }
 
-    float heard = -1.0f, cand = 0.0f;
-    int   candHops = 0;
-
-    void reset() noexcept   { heard = -1.0f; candHops = 0; }
-
-    /** `tracked`: the tracker's accepted pitch; `held`: the jump guard holds a leap back now;
-        the rest is the detector's estimate of this hop. Returns the pitch to measure the voices from. */
-    float update (float tracked, bool held, bool voiced, float raw, float clarity, bool octaveDoubt) noexcept
+    float update (float correction, double hopSec, float smoothing, bool restart, bool held) noexcept
     {
-        const bool clear = voiced && raw > 0.0f && clarity >= kClarity && ! octaveDoubt;
-        if (! clear)
-            candHops = 0;
-        else if (candHops > 0 && std::abs (raw - cand) < kBand)
-            ++candHops;
+        if (held && valid)
+            return smooth;
+        if (! valid || restart || std::abs (correction - smooth) >= 1.0f)
+            smooth = correction;
         else
         {
-            cand = raw;
-            candHops = 1;
+            const double ms = 5.0 + 20.0 * smoothing;
+            smooth += (correction - smooth) * (float) -std::expm1 (-1000.0 * hopSec / ms);
         }
-
-        if (! held || heard < 0.0f)
-            heard = tracked;
-        else if (clear && (std::abs (raw - heard) < kBand || candHops >= kStableHops))
-            heard = raw;   // the same note (vibrato), or a new pitch that holds
-        return heard;
+        valid = true;
+        return smooth;
     }
+
+private:
+    float smooth = 0;
+    bool valid = false;
 };
 
 struct CertainGate

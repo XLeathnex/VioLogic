@@ -302,6 +302,12 @@ void NoteTracker::reset() noexcept
 }
 
 //==============================================================================
+bool NoteTracker::octaveHeld() const noexcept
+{
+    return active && inTransition && transitionHops > 0 && cfg.octaveSustainGuard && cfg.octaveSustainMs > 0
+        && isOctaveLike (std::abs (transitionPrev - frozenPitch));
+}
+
 void NoteTracker::process (const Input& in, const Settings& settings, int offset, MidiEventList& out)
 {
     applySettings (sanitised (settings), offset, out);

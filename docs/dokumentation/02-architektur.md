@@ -12,7 +12,7 @@ Beziehungen der Module untereinander.
 
 ```
 VioLogic/
-├── CMakeLists.txt        Projekt ViolinMIDI, VERSION 2.5.0, Optionen, Ziele core/tests/tools
+├── CMakeLists.txt        Projekt ViolinMIDI, VERSION 2.6.0, Optionen, Ziele core/tests/tools
 ├── core/                 Bibliothek violinmidi_core: Signalverarbeitung und Logik, ohne Abhängigkeiten
 ├── app/                  JUCE-App ViolinMIDI.app: Audio, MIDI, Fenster, Kamera, Updater
 ├── tests/                violinmidi_tests: eigener Test-Harness, synthetische Geigensignale
@@ -40,7 +40,7 @@ nur einen C++17-Compiler. So lassen sich Kern, Tests und Werkzeuge auch auf Linu
 ```
 cmake -S . -B build -DVIOLINMIDI_BUILD_APP=OFF -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j2
-./build/violinmidi_tests          # „236 test group(s) run, 0 failed“ (Stand 13.12.2026)
+./build/violinmidi_tests          # „252 test group(s) run, 0 failed“ (Stand 29.12.2026)
 ```
 
 ::: warum
@@ -61,7 +61,7 @@ Alle gemeinsamen Typen stehen in `core/Types.h`. Drei davon tragen das ganze Pro
 
 ### `vm::Settings` – die Einstellungen als Wert
 
-`Settings` ist eine schlichte Struktur mit Voreinstellungen (rund 90 Felder): Tonhöhen-Modus
+`Settings` ist eine schlichte Struktur mit Voreinstellungen (rund 120 Felder): Tonhöhen-Modus
 (`bendMode`), Dynamik, Ansprache (`response`), Pegelschwellen (`gateDb`, `gateOffDb`), Tonumfang,
 Kammerton, MIDI-Kanal, die Wächter (Oktave, Sprung, Brücke), Tonart und Filter, Harmonie, Voicings,
 Harmonizer (inklusive drei Kurven vom Typ `Curve`), Double-String, Leersaiten-Dämpfung, MPE,
@@ -189,6 +189,10 @@ der nächsten Hop-Grenze.
 | `Harmonizer.h/.cpp` | `vm::Harmonizer` | TD-PSOLA-Stimmen, Formant, High-Cut, Ensemble, Freeze-Loops, Limiter | 1.5, neu 2.0 |
 | `OctaveShifter.h/.cpp` | `vm::OctaveShifter` | Oktav-Stimmen für Double-String | 2.2 |
 | `BleedGuard.h/.cpp` | `vm::BleedGuard` | Leersaiten-Dämpfung (Kammfilter, zweiter Detektor); seit 2.4 eingemessene Saiten, Stärke, Abklingfenster, Re-Trigger, Summenfrequenz | 2.3, erweitert 2.4 |
+| `ArtifactGate.h` | `vm::ArtifactGate` | Periodizität, Tonhöhenstabilität, Flachheit und Eingangsfilter der Effektstimmen | 2.6 |
+| `HarmonyEffects.h/.cpp`, `HallPresets.h` | `vm::HarmonyEffects` | Stereo-Hall, Granulareffekte und vier Voreinstellungen | 2.6 |
+| `SmartVoicing.h` | `vm::smart` | Akkordwahl und Stimmführung | 2.6 |
+| `MpeOutput.h/.cpp` | `vm::MpeOutput` | Kanalverteilung der MPE Lower Zone | 2.6 |
 | `Fft.h` | `vm::Fft` | kleine Radix-2-FFT ohne Allokation für die Summenfrequenz | 2.4 |
 | `AutoScale.h/.cpp` | `vm::AutoScale` | Tonart und Skala der zuletzt gespielten Noten (Auto-Scale) | 2.4 |
 | `Intonation.h/.cpp` | `vm::Intonation` | Zielton, vibratofreie Abweichung in Cent, Vibrato-Breite, temperiert oder rein | 2.4 |

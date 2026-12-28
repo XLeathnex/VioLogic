@@ -244,7 +244,8 @@ inline bool writeFolder (const std::string& folder, const Snapshot& s, const Set
         std::ofstream file (path ("tracking.csv"), std::ios::binary | std::ios::trunc);
         std::string csv = "sample,wav_sample,time_s,settings,detection,level_db,clarity,voiced,pitch,note,active,held,output_pitch,"
                           "note2,pitch2,frozen_note,jump_blocked,gliss_held,midi_out,audio_out,silent,harmony_clip,triad,audio_voices,chord_root,"
-                          "open_string_decay_active,detected_fopen_hz,detected_fsum_hz,calculated_ftarget_hz,ftarget_confirmed\n";
+                          "open_string_decay_active,detected_fopen_hz,detected_fsum_hz,calculated_ftarget_hz,ftarget_confirmed,"
+                          "AudioHarmTargetRatio,AudioHarmJumpHoldActive\n";
         csv.reserve (1u << 20);
         std::map<uint32_t, bool> detection;
         for (const auto& [version, settings] : versions)
@@ -286,6 +287,9 @@ inline bool writeFolder (const std::string& folder, const Snapshot& s, const Set
                 csv += ',' + (sum > 0.0 && open > 0.0 ? num (sum - open, 2) : std::string());
                 csv += flag (r.bleedSum > 0);
             }
+            const auto pitch = done < s.controls.size() ? s.controls[done] : PitchControl {};
+            csv += ',' + num (pitch.ratio(), 7);
+            csv += flag (pitch.held());
             csv += '\n';
             if (csv.size() > (1u << 20) - 1024)
             {

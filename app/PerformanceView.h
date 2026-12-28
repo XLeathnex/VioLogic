@@ -29,8 +29,7 @@ public:
         std::function<bool()> isEnabled; ///< null: always
     };
 
-    /** 2.3: a switch that acts on its press and release instead of the click (Harmonie halten: short
-        press, 4 s hold), with its own line under the name ("an" / "aus" if null). */
+    /** 2.3: a switch that acts on its press and release instead of the click (Harmonie halten), with its own line under the name ("an" / "aus" if null). */
     struct Hold
     {
         std::function<void()> press, release;

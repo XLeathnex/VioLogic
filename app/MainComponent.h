@@ -226,6 +226,9 @@ public:
         the preset as changed, saving writes the current ones. Empty if all pass, else one line per failure. */
     static juce::StringArray presetCameraSelfTest();
 
+    /** "--selftest" (2.6): pedal mappings and the Hold / Step selector, without MIDI hardware. */
+    static juce::StringArray freezeSelfTest (const juce::File& folder);
+
 private:
     struct Item
     {
@@ -294,7 +297,7 @@ private:
     AutoScalePanel::Values autoScalePanelValues() const;
     juce::String showAutoScale (const AudioHost::Meters&);   // the value text; updates the open callout
     void toggleScaleLock();
-    void showAudioPanel();
+    void showAudioPanel (AudioPanel::Page pageToShow = AudioPanel::Page::sound);
     static AudioPanel* audioPanelIn (juce::Component* dialogContent);   // 2.4: directly or in its fit holder
     float audioPanelFit() const;
     AudioPanel::Values audioPanelValues() const;
@@ -309,6 +312,7 @@ private:
     // --- 2.1: the harmonizer output (device and channel pair, chosen in the harmonizer window)
     void applyHarmonizerOutput (const juce::String& device, int pair);   // the user's choice: stored, opened now
     void reconcileAudio();                     // the wanted input and output against what is there and open
+    void protectMonitor();                     // selected or open BlackHole: direct monitor off
     void reconcileLater();                     // after a change message of the device manager (async, once)
     AudioPanel::Output harmonizerOutput() const;   // what the harmonizer window shows
     void refreshAudioPanelOutput();
@@ -326,12 +330,11 @@ private:
     void cameraZero (bool centre);           // 2.1: "Nullpunkt setzen" / "Totzone mittig setzen" (button, MIDI, keys N / M)
     bool cameraShortcut (const juce::KeyPress&);   // N, M; true if used
     void cameraFlick (cam::PadTracker::Flick);    // the scroll flick: Chord Freeze on (up) or off (down)
-    // --- 2.3: Chord Freeze with two modes on "Harmonie halten" (short press, 4 s hold), from every source
+    // --- 2.3: Chord Freeze with two modes on "Harmonie halten", from every source
     void chordFreezePress();
     void chordFreezeRelease();
     void chordFreezeTap();                     // a nod of the head: press and release
-    void chordFreezeStepMode (bool on);        // the MIDI switch for the mode: what the hold does
-    void chordFreezeTick();                    // from the timer: the hold, the button's text
+    void chordFreezeStepMode (bool on);        // select Hold or Step
     void refreshFreezeButton();
     juce::String freezeStateText() const;      // the performance view's line under "Harmonie halten"
     // --- 2.3: MIDI an/aus (both MIDI outputs) and own voicings
@@ -457,6 +460,7 @@ private:
 
     juce::Component::SafePointer<juce::DialogWindow> audioDialog;   // the audio harmonizer's window
     juce::Component::SafePointer<VoicingPanel> voicingPanel;        // the open voicing matrix, if any
+    juce::Component::SafePointer<SmartVoicingPanel> smartPanel;
     int voicingPanelType = -1;                                      // ...and the voicing it was opened for
     juce::Component::SafePointer<TrackingPanel> trackingPanel;      // the open tracking filter callout, if any
 
@@ -466,11 +470,11 @@ private:
     FreezeBadge freezeBadge;         // over the display while the harmony is frozen (2.1)
     IntonationMeter tuneMeter;       // 2.4: over the display's tuning band, under the note
     juce::TextButton masterButton;   // these three sit on the display, under the note
-    juce::TextButton freezeSoloButton, freezeHarmonyButton;
+    juce::TextButton freezeSoloButton, freezeHarmonyButton, freezeModeButton;
     // 2.3
     juce::TextButton midiButton;     // "MIDI an/aus" beside the master switch
     double freezeStateAtPress = 0.0; // the MIDI status of the button while it is down (feedbackState)
-    int freezeSwitchLast = -1;       // the last controller state of "Freeze Harmonie" (0/1), -1 none yet
+    vm::ChordFreeze pedalFreeze;    // a MIDI release never rearms the mouse or vice versa
     MidiRemote::Binding freezeSwitchFrom;   // 2.3: the binding that state came from (another one starts afresh)
     vm::ChordFreeze chordFreeze;     // the two modes of "Harmonie halten"
     struct PressListener;            // the freeze button's press and release
@@ -498,11 +502,12 @@ private:
     juce::TextButton octaveButton;
 
     // pitch
-    juce::Label modeName, bendRangeName, smoothingName, smoothingValue, overlapName, overlapValue, releaseName, releaseValue;
+    juce::Label modeName, bendRangeName, smoothingName, smoothingValue, hallName, artifactName;
     juce::TextButton modeButtons[3];
     ButtonRow modeRow;
     juce::ComboBox bendRangeBox;
-    juce::Slider smoothingSlider, overlapSlider, releaseSlider;
+    juce::Slider smoothingSlider;
+    juce::TextButton hallButton, artifactButton;
 
     // key
     juce::Label keyName, filterName, holdName;
@@ -586,7 +591,7 @@ private:
     bool reconcileQueued = false, reconciling = false;
     bool harmonizerWasOn = false;    // pushSettings(): the harmonizer was switched on since the last push
     juce::String lastReconcile;      // the decision applied last and the devices it was made for: not again
-    juce::String audioInitError;
+    juce::String audioInitError, outputError;
     bool midiPortOk = false, loading = false, audioReady = false;
     int silentTicks = 0, clipTicks = 0;
     // 2.2: UI rates - ticks of the main timer, and whether the camera makes its preview picture

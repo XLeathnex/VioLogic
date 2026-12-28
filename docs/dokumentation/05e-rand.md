@@ -119,7 +119,7 @@ Bild wird nur berechnet, wenn das Kamera-Fenster zu sehen ist oder die Kamera et
 
 ## Statusrückmeldung und MIDI-Fernsteuerung {#fernsteuerung}
 
-**Fernsteuerung (1.3, `app/MidiRemote.*`):** Jedes der 77 Bedienelemente (`app/Params.cpp`, Stand 2.4)
+**Fernsteuerung (1.3, `app/MidiRemote.*`):** Jedes der 98 Bedienelemente (`app/Params.cpp`, Stand 2.6)
 kann per „Lernen“ einem Controller oder einer Note eines MIDI-Eingangs zugewiesen werden
 (Rechtsklick → MIDI lernen, dann den Regler am Controller bewegen). Schalter reagieren auf
 Note-on/off oder Controller ≥ 64 / < 64, Auswahlfelder schalten weiter oder wählen direkt, Regler
@@ -223,7 +223,7 @@ muss.
 
 Seit 2.3 hält VioLogic im Hintergrund **die letzten 10 Minuten** bereit (`core/DiagRing.h`,
 `core/DiagExport.h`, `app/Diagnosis.*`): das Rohsignal der Geige (24 Bit), den Klang des
-Harmonizers (16 Bit), eine Zeile pro Hop mit dem `Engine::Meter` (72 Byte), jede gesendete
+Harmonizers (16 Bit), eine Zeile pro Hop mit dem `Engine::Meter` (72 Byte und 4 Byte für Ratio und Sprungschutz), jede gesendete
 MIDI-Nachricht (16 Byte, bis 2¹⁹) und die gültige Einstellungs-Version – alles auf **einer
 Zeitachse**: Eingangs-Samples seit Beginn der Aufnahme. Ein Sample in `input.wav`, eine Hop-Zeile und
 ein MIDI-Ereignis mit derselben Sample-Nummer geschahen im selben Augenblick.
@@ -232,7 +232,7 @@ ein MIDI-Ereignis mit derselben Sample-Nummer geschahen im selben Augenblick.
   Jeder Ring hat 5 s Reserve (`kGuardSec`), damit das Fenster, das gerade kopiert wird, nicht
   überschrieben wird; danach prüft der Leser die Schreibzähler und schneidet ab, was überschrieben
   sein könnte.
-- **Speicher:** für 605 s bei 44,1 kHz 174 MB, bei 48 kHz 185 MB, bei 96 kHz 334 MB; ausgeschaltet
+- **Speicher:** für 605 s bei 44,1 kHz 176 MB, bei 48 kHz 188 MB, bei 96 kHz 333 MB; ausgeschaltet
   nichts.
 - **Export** („Diagnose speichern …“) in einem Hintergrund-Thread als Ordner „VioLogic Diagnose
   <Datum Uhrzeit>“: `input.wav`, `harmony.wav`, `tracking.csv` (ein Wert alle ~1,3 ms), `midi.csv`,

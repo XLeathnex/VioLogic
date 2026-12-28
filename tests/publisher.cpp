@@ -60,6 +60,19 @@ int main(int argc, char **) {
   e.bytes[0] = 0xef;
   CHECK(vm::melody(e, s));
   {
+    auto zone = s;
+    zone.mpeLower = true;
+    auto member = e;
+    member.bytes[0] = 0x91;  // the old fixed harmony channel is now free
+    CHECK(vm::melody(member, zone));
+    member.harmony = true;
+    CHECK(!vm::melody(member, zone));
+    member.bytes[0] = 0x8f; // a member may change role within the block
+    CHECK(!vm::melody(member, zone));
+    member.harmony = false;
+    CHECK(vm::melody(member, zone));
+  }
+  {
     vm::Settings strings;
     strings.doubleString = true;
     vm::MidiEvent second;

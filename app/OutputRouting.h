@@ -31,6 +31,20 @@ Channels channelsFor (int pair, int outputChannels) noexcept;
 /** Input and output are different devices (both named): their clocks drift apart. */
 bool clocksDiffer (const std::string& inputDevice, const std::string& outputDevice);
 
+/** Covers the 2, 16 and 64 channel drivers and named aggregate devices. */
+bool blackHole (const std::string& output) noexcept;
+
+/** The current output clock is authoritative. A failed probe or incompatible
+    interface must never cause a nearest-rate substitution by the device manager. */
+struct Timing
+{
+    double rate = 0;
+    int buffer = 0;
+    bool usable() const noexcept { return rate > 0 && buffer > 0; }
+};
+Timing blackHoleTiming (double outputRate, int preferredBuffer, const std::vector<double>& inputRates,
+                        const std::vector<int>& inputBuffers, const std::vector<int>& outputBuffers) noexcept;
+
 /** At start: the output device the saved audio state names is present (otherwise it is removed
     from the state before JUCE opens it, so JUCE keeps the input). An empty name is kept. */
 bool keepSavedOutput (const std::string& savedOutput, const std::vector<std::string>& outputs);

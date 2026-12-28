@@ -18,7 +18,7 @@ namespace
 
     const char* kSwitchTip = "Nimmt laufend die letzten 10 Minuten auf: das Geigensignal, den Klang des Audio-Harmonizers und "
                              "die Erkennung (Tonh\xc3\xb6he, Pegel, Noten, MIDI, Einstellungen) auf einer gemeinsamen Zeitachse. "
-                             "Belegt etwa 185 MB Arbeitsspeicher (bei 48 kHz). Aus: kein Speicher, keine Rechenzeit.";
+                             "Belegt etwa 188 MB Arbeitsspeicher (bei 48 kHz). Aus: kein Speicher, keine Rechenzeit.";
     const char* kSaveTip = "Speichert die letzten (bis zu) 10 Minuten in einen neuen Ordner \xe2\x80\x9eVioLogic Diagnose \xe2\x80\xa6\xe2\x80\x9c: "
                            "Audio, Erkennungsdaten, MIDI und Einstellungen zum Weitergeben f\xc3\xbcr die Fehleranalyse. "
                            "Die Aufnahme l\xc3\xa4uft dabei weiter.";

@@ -8,8 +8,8 @@ namespace
     constexpr int kFlashMs = 400;
 
     const char* const kBadgeTip =
-        "Chord Freeze ist an: Die Harmonie bleibt stehen. Aus mit \xe2\x80\x9aHarmonie halten\xe2\x80\x98, per MIDI oder, mit "
-        "eingeschalteter Schnecken-Geste, die Schnecke schnell nach unten.";
+        "Die Harmonie bleibt stehen. Zum Lösen die Taste oder das Pedal erneut drücken, im Step-Modus "
+        "in einer Spielpause. Bei aktiver Schnecken-Geste die Schnecke schnell nach unten bewegen.";
 }
 
 FreezeBadge::FreezeBadge()

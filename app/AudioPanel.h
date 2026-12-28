@@ -28,6 +28,7 @@
 #include "Curve.h"
 #include "CurveEditor.h"
 #include "Widgets.h"
+#include "Types.h"
 
 #include <array>
 #include <functional>
@@ -35,8 +36,15 @@
 class AudioPanel final : public juce::Component
 {
 public:
+    enum class Page { sound, filter, hall };
+    void showPage (Page);
+    void setArtifactReduction (float reduction);
+
     struct Values
     {
+        vm::Settings effects;
+        void applyEffects (vm::Settings&) const;
+
         bool      on = false;
         vm::Curve formant = vm::curve::defaultFormant();   // share of the body kept, 0 .. 1, over the played pitch
         vm::Curve hiCut = vm::curve::defaultHiCut();       // cut-off of the voices' low-pass in Hz, over the played pitch
@@ -98,6 +106,7 @@ public:
         int  pair = 0;
         juce::String inputDevice, outputDevice; ///< for the clock hint
         bool clocksDiffer = false;
+        bool wetRequired = false;           ///< BlackHole keeps the direct path muted
     };
 
     /** After every device change (no onOutputChange). */
@@ -155,6 +164,9 @@ private:
                      double defaultValue, const juce::String& tip);
     juce::String valueText (const Block&) const;
     void showEnabledState();
+    void setupEffects();
+    void refreshEffects();
+    void drawEffects (juce::Graphics&);
     void changed();
     void showOutput();                                   // the two boxes and the hint from `output`
     void outputChosen();                                 // a box changed by the user
@@ -165,6 +177,14 @@ private:
     bool outputIsProblem = false;
     Output output;
     bool haveOutput = false;      // setOutput() was called: the info line describes the routing
+
+    Page page = Page::sound;
+    juce::TextButton tabs[3], hallPresets[4];
+    ButtonRow tabRow;
+    Switch hallSwitch, grainSwitch, octaveSwitch, gateSwitch, rumbleSwitch;
+    juce::ComboBox grainModes;
+    std::array<juce::Slider, 16> effects;
+    int reductionPercent = 0;
 
     Switch onSwitch, dropSwitch, dryKillSwitch;
     juce::ComboBox deviceBox, pairBox;

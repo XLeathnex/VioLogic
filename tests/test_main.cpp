@@ -5,6 +5,7 @@
 
 #include "Harness.h"
 #include "../core/Calibration.h"
+#include "../core/HallPresets.h"
 #include "../core/CalibrationReport.h"
 #include "../core/CalibrationExample.h"   // 2.2
 #include "../core/Chord.h"
@@ -13,6 +14,7 @@
 #include "../core/OutputStage.h"
 #include "../core/Profiles.h"
 #include "../core/Scale.h"
+#include "../core/SmartVoicing.h"
 #include "../core/SettingsText.h"
 #include "../core/SpscRing.h"
 #include "../core/MidiTxMonitor.h"
@@ -135,11 +137,15 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_perf22.h"   // 2.2: real-time efficiency
 #include "test_stage22.h"   // 2.2: harmony channel, root switch, glissando lock, short notes, second note
 #include "test_doublestring.h"   // 2.2 beta
+#include "test_hall26.h"
 #include "test_harmonizer22.h"   // 2.2: audio harmonizer
 #include "test_bleed23.h"   // 2.3: open-string bleed suppression
+#include "test_audio26.h"
 #include "test_bleed24.h"   // 2.4: calibrated strings, strength, window, re-trigger, sum frequency
 #include "test_integration22.h"   // 2.2: audio and MIDI harmony together
+#include "test_smart26.h"         // 2.6: Smart Voicing
 #include "test_midiout22.h"   // 2.2: MIDI-Hauptstimme / MIDI-Harmonien
+#include "test_mpe26.h"
 #include "test_octavefreeze22.h"   // 2.2: double-string freeze and glissando lock (review fixes)
 #include "test_doublestring23.h"   // 2.3: double-string repair
 #include "test_chordfreeze23.h"   // 2.3: Chord Freeze step mode
@@ -1179,6 +1185,10 @@ const TestCase kTests[] = {
     { "settings changes", settingsChanges },
     { "broken input", garbage },
     { "random stress", randomStress },
+    { "hall 2.6: presets and bypass", hall26Presets },
+    { "hall 2.6: diffuse stereo response and envelopes", hall26Room },
+    { "hall 2.6: grain modes and send", hall26Grains },
+    { "hall 2.6: audio offset and unchanged roots", hall26Offset },
     { "scale tables", scaleTables },
     { "stage pass-through", stagePassThrough },
     { "stage key filter", stageKeyFilter },
@@ -1196,6 +1206,8 @@ const TestCase kTests[] = {
     { "harmony settings: identical voices kept", harmonyNoRetrigger },
     { "dynamics controllers", dynamicsControllers },
     { "mpe", mpeTests },
+    { "mpe 2.6: zone, expression and switching", mpe26Engine },
+    { "mpe 2.6: round robin and exhaustion", mpe26Allocator },
     { "freeze", freezeTests },
     { "freeze collisions", freezeCollisions },
     { "engine: mpe, freeze, all notes off", engineMpeFreeze },
@@ -1357,6 +1369,9 @@ const TestCase kTests[] = {
     { "chord freeze 2.3: step in the octave shifter", octaveStepFreeze },
     { "chord freeze 2.3: a second step in the lead-in", harmonizerStepInLeadIn },
     { "chord freeze 2.3: the button", chordFreezeButton },
+    { "chord freeze 2.6: silent Step ends both audio paths (R7g)", silentStep26 },
+    { "bleed 2.6: exposed tail", bleed26ExposedTail },
+    { "artifact 2.6: audio-only gate", artifact26 },
     // 2.3: open-string bleed suppression
     { "bleed 2.3: ringing open string, new note", bleedOpenStringRinging },
     { "bleed 2.3: open string bowed again", bleedOpenStringRebowed },
@@ -1401,6 +1416,10 @@ const TestCase kTests[] = {
     { "intonation 2.4: Kammerton", intonation24A4 },
     { "intonation 2.4: through the engine", intonation24Engine },
     { "intonation 2.4: packing and cost", intonation24Pack },
+    { "smart voicing 2.6: R11 palette, inversions and drop-2", smartPalette26 },
+    { "smart voicing 2.6: R11 dynamic extensions", smartDynamics26 },
+    { "smart voicing 2.6: R11 sound presets and bypass", smartSettings26 },
+    { "smart voicing 2.6: R11 Auto-Scale, audio and MIDI", smartAudio26 },
     // 2.4 (S): Auto-Scale
     { "auto-scale 2.4: every mode and its tonic", autoScaleModes },
     { "auto-scale 2.4: C-Dur to G-Dur, not on one F#", autoScaleModulation },

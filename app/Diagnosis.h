@@ -21,7 +21,7 @@ public:
     //==========================================================================
     // Message thread
 
-    /** On: the rings are allocated (about 185 MB at 48 kHz, as soon as the device's rate is known)
+    /** On: the rings are allocated (about 188 MB at 48 kHz, as soon as the device's rate is known)
         and recording starts; off: they are freed (an export that runs keeps its copy until done). */
     void setEnabled (bool on);
     bool isEnabled() const noexcept               { return enabled; }

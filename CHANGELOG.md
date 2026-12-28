@@ -2,6 +2,33 @@
 
 Der Abschnitt einer Version erscheint in der App unter Einstellungen, wenn man die Version auswählt.
 
+## 2.6.0
+
+- **Hall / Crazy-Grains** im Audio-Harmonizer mit vier Startklängen. Holzsaal liefert dichten
+  Raumklang, Glasregen verstreut kurze Partikel, Polarlicht legt eine lange Stereo-Wolke unter
+  die Geige und Zeitspiegel spielt Ausschnitte rückwärts. Bling-Bling lässt sich mit dem
+  Fußpedal steuern. Bei älteren Presets bleiben Hall und Crazy-Grains aus. Erst mit dem
+  Einschalten des Halls ersetzt die diffuse Hallfahne die bisherigen Ausklangschleifen.
+- **Harmonie halten** hat einen eigenen Schalter für Hold und Step im Sound-Preset. Step
+  wechselt den gehaltenen Akkord bei jedem Druck und löst ihn in Stille. CC 25 reagiert
+  einmal auf 127. Loslassen gibt den nächsten Druck frei. Die Vier-Sekunden-Geste entfällt.
+- **Harmonie-Offset** senkt die Begleitstimmen in Audio und MIDI. Der Grundton bleibt gleich
+  laut. Der Audio-Harmonizer übernimmt die stabilisierte Tonhöhe, glättet die Korrektur
+  und blendet bei geschützten Sprüngen aus. Beides lässt sich in der Diagnose verfolgen.
+- **Leersaiten-Dämpfung** prüft Nachschwinger vor beiden Ausgängen. Der neue **Krächz-Filter**
+  dämpft Bogen- und Griffgeräusche nur vor den Effektstimmen.
+- **Smart Voicing** mit Sus2, Sus4, Septime, None, add9, dynamischen Erweiterungen,
+  Stimmführung, Melodie als Oberstimme und Drop-2. **MPE Lower Zone** legt die Stimmen
+  auf einzelne Kanäle mit eigenem Pitch-Bend, Aftertouch und optional CC 74.
+  Bestehende MPE-Presets behalten ihre Kanalbelegung.
+- **BlackHole** nutzt die Geräterate und bevorzugt 64 oder 128 Samples. Der Direktmonitor
+  wird dabei ausgeschaltet und gesperrt.
+- Der synthetische Vergleich mit 2.5.1 unter Linux ergab bei 44,1 und 48 kHz je 24 Anschläge
+  und mit Werkseinstellungen bytegleiche MIDI-Listen und Stereo-WAVs. Im separaten Test
+  mit nachklingender A-Saite entfielen vier falsche Note-Ons einschließlich Begleitstimmen.
+  Die früheren Einmessaufnahmen lagen für eine neue Fehltonzählung nicht vor.
+  Das Zusammenspiel mit BlackHole und MainStage bleibt am Bühnen-Mac zu prüfen.
+
 ## 2.5.1
 
 - **MIDI-Monitor** unter Einstellungen: Zeigt live, welche Noten, Controller und Pitch-Bend-Werte

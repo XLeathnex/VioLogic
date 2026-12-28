@@ -8,33 +8,21 @@
 namespace
 {
 
-// 1. The guard alone: stray estimates during a held leap are ignored, a leap that holds is taken.
+// The ratio is a one-pole slew after the tracker. A protected leap holds exactly.
 inline void audio23PitchGuard()
 {
-    vm::AudioPitchGuard g;
-    // Not held: always the tracker's pitch, whatever the estimate says.
-    check (std::abs (g.update (55.0f, false, true, 43.0f, 0.99f, false) - 55.0f) < 1.0e-4f, "not held: the tracked pitch");
-
-    // Held, the estimate flipping between G2, D4 and G3 hop by hop (s3-d of 2026-11-30, 0.27-0.29 s).
-    const float flips[] = { 43.0f, 62.4f, 43.0f, 55.0f, 74.2f, 43.0f, 62.4f, 55.1f, 43.0f, 62.3f };
-    int moved = 0;
-    for (float raw : flips)
-        moved += std::abs (g.update (55.0f, true, true, raw, 0.92f, false) - 55.0f) > 0.5f ? 1 : 0;
-    info ("held leap, flipping estimates: %d of 10 hops moved the pitch heard (2.2: every one that was not G3)", moved);
-    check (moved == 0, "stray estimates move nothing (%d)", moved);
-
-    // Vibrato on the same note follows; unclear or octave-doubt estimates are ignored.
-    check (std::abs (g.update (55.0f, true, true, 55.3f, 0.9f, false) - 55.3f) < 1.0e-4f, "vibrato is followed");
-    check (std::abs (g.update (55.0f, true, true, 67.3f, 0.6f, false) - 55.3f) < 1.0e-4f, "an unclear estimate is ignored");
-    check (std::abs (g.update (55.0f, true, true, 67.3f, 0.99f, true) - 55.3f) < 1.0e-4f, "an octave-doubt estimate is ignored");
-
-    // A real leap: taken after kStableHops clear hops in a row.
-    int taken = -1;
-    for (int k = 0; k < 10 && taken < 0; ++k)
-        if (std::abs (g.update (55.0f, true, true, 62.0f + 0.02f * (float) k, 0.95f, false) - 62.0f) < 0.5f)
-            taken = k + 1;
-    info ("a leap that holds is taken after %d hops", taken);
-    check (taken == vm::AudioPitchGuard::kStableHops, "the leap is taken after %d hops (%d)", vm::AudioPitchGuard::kStableHops, taken);
+    for (float amount : { 0.0f, 0.5f, 1.0f })
+    {
+        vm::AudioPitchGuard guard;
+        guard.update (0, 0.001, amount, true, false);
+        float value = 0;
+        for (int i = 0; i < 5 + 20 * amount; ++i)
+            value = guard.update (0.5f, 0.001, amount, false, false);
+        check (std::abs (value - 0.31606f) < 0.0001f, "5..25 ms: one time constant");
+        for (float leap : { 12.0f, -12.0f, 7.0f, -5.0f })
+            check (guard.update (leap, 0.001, amount, false, true) == value, "guard holds throughout the MIDI window");
+        check (guard.update (0.4f, 0.001, amount, true, false) == 0.4f, "a confirmed attack resets the slew");
+    }
 }
 
 // 2. The harmonizer's octave filter: while a jump of the period waits to be believed, the voices keep

@@ -57,6 +57,9 @@ enum class HarmonyMode : int
     Chromatic = 1  ///< always the same semitone distances
 };
 
+/** 2.6: chord palette, stored by index independently of the original voicing matrix. */
+enum class SmartChord : int { Triad, Sus2, Sus4, Seventh, Ninth, Add9, Count };
+
 /** Which controller carries the bow loudness (DynamicsMode::Continuous). */
 enum class DynamicsTarget : int
 {
@@ -137,6 +140,24 @@ struct Settings
     float        overlapMs          = 0.0f;  ///< at a change of note the previous one stays this long, 0 .. 1500
     float        releaseMs          = 0.0f;  ///< after the end of playing the note fades out over this time, 0 .. 3000
 
+    // --- 2.6: one diffuse space for the harmony and the granular send, Sound-Preset
+    bool         hallEnabled    = false;    ///< off: previous loop-based overlap and release
+    float        hallDecaySec   = 2.0f;     ///< RT60, 0.5 .. 8 seconds
+    float        hallMix        = 0.25f;     ///< 0 .. 1
+    float        hallPreDelayMs = 12.0f;    ///< 0 .. 100 milliseconds
+    float        hallHighCutHz  = 6500.0f;  ///< 1000 .. 16000, damping in the feedback paths
+    float        hallDiffusion  = 0.85f;    ///< 0 .. 1
+    float        hallLowCutHz   = 150.0f;   ///< 100 .. 300
+    float        hallDucking    = 0.0f;     ///< lower the return while the voices play, 0 .. 1
+    bool         crazyGrains    = false;
+    int          grainMode      = 0;        ///< 0 Microloop, 1 Grains, 2 Granular, 3 Multidelay, 4 Spiegel
+    float        grainTimeMs    = 120.0f;   ///< 15 .. 500
+    float        grainRepeat    = 0.35f;    ///< repetitions or feedback, 0 .. 1
+    float        grainMix       = 0.35f;    ///< 0 .. 1
+    float        grainSpace     = 0.0f;     ///< send to the shared reverb, 0 .. 1
+    float        grainActivity  = 0.25f;    ///< density, pitch, pan and trigger rate, 0 .. 1
+    bool         grainOctaves   = false;    ///< preserve all pitch classes in a changing scale
+
     // --- loudness
     Articulation   articulation       = Articulation::Off;
     DynamicsTarget dynamicsTarget     = DynamicsTarget::Expression;
@@ -170,6 +191,15 @@ struct Settings
     uint64_t     freeVoicing    = scale::maskBit (0) | scale::maskBit (4) | scale::maskBit (7); ///< Total Free Voicing; both masks: bit (semitones + 24) for -24 .. +24, at most 10 set
     float        harmonyOffset  = 0.0f;   ///< harmony softer than the played note: -0.5 .. 0 (velocity and dynamics controllers are scaled by 1 + this)
 
+    // --- 2.6: Smart Voicing (R11), all part of the sound preset
+    bool         smartVoicing     = false;
+    SmartChord   smartChord       = SmartChord::Triad;
+    bool         smartMelodyTop   = false;
+    bool         smartLeading     = true;
+    bool         smartDrop2       = false;
+    bool         smartDynamics    = false;
+    float        smartThresholdDb = -24.0f; ///< RMS after input gain, -60 .. 0 dBFS
+
     // --- the harmony as sound: the violin's own tone, shifted (Harmonizer)
     bool         audioHarmony   = false;
     Curve        formantCurve   = curve::defaultFormant(); ///< over the played pitch: share of the body resonance the voices keep (1: it stays where it is, 0: it moves with the pitch)
@@ -192,7 +222,7 @@ struct Settings
 
     // --- 2.3
     bool         bleedSuppression = false;  ///< "Leersaiten-Dämpfung": a ringing open string is masked once a new note starts on another pitch (detection for MIDI and audio)
-    float        harmonyPitchSmoothing = 0.0f; ///< "Tonhöhen-Glättung" of the audio harmonizer, 0 .. 1 (0 = as 2.2)
+    float        harmonyPitchSmoothing = 0.0f; ///< "Tonhöhen-Glättung" of the audio harmonizer, 0 .. 1 (0 = minimum slew)
     int          doubleChannel  = 0;        ///< 2.3 "2. Ton auf": the double-string second note's channel, 0 = midiChannel (2.2), 1 .. 16 = that channel (a mono patch on the main channel plays only one note)
 
     // --- 2.4: open-string suppression (BleedGuard; only with bleedSuppression on)
@@ -213,10 +243,20 @@ struct Settings
 
     // --- MPE: every note on its own channel 2..16, bend range 48 (OutputStage)
     bool         mpe            = false;
+    bool         mpeLower       = false;    ///< 2.6: each harmony note also owns a member (legacy presets retain R6)
+    bool         mpeTimbre      = false;    ///< 2.6: optional spectral centroid on CC74 in the Lower Zone
+    bool lowerZone() const noexcept { return mpe && mpeLower; }
 
     // --- 2.2: the MIDI outputs (Engine: dropped at the end of process(); the audio harmonizer runs either way)
     bool         midiMain       = true;     ///< "MIDI-Hauptstimme": notes, bend and controllers of the main voice (midiChannel, with mpe channel 1 and the member channels)
     bool         midiHarmony    = true;     ///< "MIDI-Harmonien": the harmony channel (triadChannel)
+
+    // --- 2.6: per sound, independent of the live freeze and of the input device
+    bool         freezeStepMode = false;
+    bool         artifactGate = false;
+    bool         artifactRumble = false;
+    float        artifactStrength = 0.75f;
+    float        artifactThreshold = 0.55f;
 
     // --- freeze: what sounds on that track stays, nothing new is sent there (OutputStage). Not stored.
     bool         freezeSolo     = false;
@@ -225,6 +265,11 @@ struct Settings
     // replaces the frozen chord with the one played now (OutputStage R7f). Not stored.
     unsigned     freezeHarmonyStep = 0;
 };
+
+inline bool smartActive (const Settings& s) noexcept
+{
+    return s.smartVoicing && ! s.doubleString && s.harmonySource != HarmonySource::ExternalChords;
+}
 
 /** The voices of the harmony as a template (see scale::voices): the Total Free
     Voicing's own, those of a preset voicing that were edited, or else the
@@ -255,6 +300,7 @@ struct MidiEvent
     int     sampleOffset = 0; ///< position inside the processed block
     uint8_t size         = 3; ///< number of valid bytes
     uint8_t bytes[3]     = { 0, 0, 0 };
+    bool    harmony      = false; ///< Local routing only: a Lower Zone member currently belongs to the harmony.
 };
 
 using MidiEventList = std::vector<MidiEvent>;

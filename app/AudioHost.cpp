@@ -1,9 +1,11 @@
 #include "AudioHost.h"
 
 #include "CameraBow.h"
+#include "OutputRouting.h"
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <thread>
 
 namespace
@@ -100,6 +102,8 @@ AudioHost::Meters AudioHost::takeMeters() noexcept
     // 2.2
     m.note2 = mNote2.load();
     m.pitch2 = mPitch2.load();
+    m.harmonyStepState = mHarmonyStepState.load();
+    m.artifactReduction = mArtifactReduction.load();
     m.jumpBlocked = mJumpBlocked.exchange (false);
     m.glissHeld = mGlissHeld.exchange (false);
     m.midiOut = mMidiOut.exchange (false);   // 2.3
@@ -239,7 +243,16 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
             audioVersion = sharedVersion;   // 2.3
         }
     }
-    const vm::Settings& settings = audioSettings;
+    // Protect both dry paths even if a stale UI update arrived during
+    // a restart. Leave the user's other outputs and preset untouched.
+    const bool wetOnly = wetRequired();
+    std::optional<vm::Settings> wetSettings;
+    if (wetOnly && audioSettings.audioHarmony && ! audioSettings.dryKill)
+    {
+        wetSettings.emplace (audioSettings);
+        wetSettings->dryKill = true;
+    }
+    const vm::Settings& settings = wetSettings ? *wetSettings : audioSettings;
 
     // 2.3: the diagnosis recording (null while it is off): every chunk's input and output, every
     // hop's meter (the engine's tap) and every MIDI message sent (send()), on one sample count
@@ -348,7 +361,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
         else
         {
             engine.process (block, n, settings, events);
-            if (vmpPort.dry.load() && settings.enabled && firstOut != nullptr && input != nullptr && live == nullptr)
+            if (! wetOnly && vmpPort.dry.load() && settings.enabled && firstOut != nullptr && input != nullptr && live == nullptr)
                 for (int i = 0; i < n; ++i)
                 {
                     const float x = std::isfinite (block[i]) ? std::clamp (block[i], -1.0f, 1.0f) : 0.0f;
@@ -405,6 +418,8 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
     for (int i = 0; i < vm::scale::kMaxVoices; ++i)
         mTriad[i].store (meter.triad[i]);
     mTriadCount.store (meter.triadCount);
+    mHarmonyStepState.store (((uint64_t) meter.harmonyStep << 1) | (meter.harmonyFrozen ? 1u : 0u));
+    mArtifactReduction.store (meter.artifactReduction);
     mFrozenNote.store (meter.frozenNote);
 
     // 2.1
@@ -531,6 +546,12 @@ void AudioHost::mixOneShot (float* left, float* right, int numSamples) noexcept
 
 void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* device)
 {
+    // CoreAudio names a split duplex device after its output. Its callback
+    // can start before the message thread sees an automatic device change.
+    blackHoleOpen.store (device != nullptr && ! device->getActiveOutputChannels().isZero()
+                         && routing::blackHole (device->getName().toStdString()));
+    if (wetRequired())
+        vmpPort.dry.store (false);
     const double sampleRate = device != nullptr ? device->getCurrentSampleRate() : 48000.0;
     engine.prepare (sampleRate);
     // Room for the worst case of one chunk at this rate, so the list never grows on the audio thread.
@@ -581,6 +602,7 @@ void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* device)
 
 void AudioHost::audioDeviceStopped()
 {
+    blackHoleOpen.store (false);
     vmpPort.reset();
     // No more audio blocks arrive, so this is the only thread using the port now.
     events.clear();
@@ -592,6 +614,8 @@ void AudioHost::audioDeviceStopped()
     mActive.store (false);
     mHeld.store (false);
     mTriadCount.store (0);
+    mArtifactReduction.store (0.0f);
+    mHarmonyStepState.store (0);
     mFrozenNote.store (-1);
     mVoiced.store (false);
     mNote.store (-1);

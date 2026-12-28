@@ -55,6 +55,11 @@ void OctaveShifter::prepare (double sampleRate)
     holdMask = hold - 1;
     loopL.assign ((size_t) std::ceil (2.0 * kLoopMaxSec * fs) + 8, 0.0f);
     loopR.assign (loopL.size(), 0.0f);
+    holdRootL.assign (holdL.size(), 0);
+    holdRootR.assign (holdR.size(), 0);
+    loopRootL.assign (loopL.size(), 0);
+    loopRootR.assign (loopR.size(), 0);
+    effects.prepare (fs);
     reset();
 }
 
@@ -81,6 +86,8 @@ void OctaveShifter::reset() noexcept
     muted = false;   // 2.3
     muteGain = 1.0f;
     first = true;
+    effects.reset();
+    chordChanged = false;
     limEnv = 0.0;
     clipHold = 0;
     std::fill (holdL.begin(), holdL.end(), 0.0f);
@@ -96,6 +103,7 @@ void OctaveShifter::reset() noexcept
 
 void OctaveShifter::setState (unsigned shiftMask, bool root, bool isSounding, float key, float second) noexcept
 {
+    chordChanged = sounding && isSounding && (shifts != shiftMask || std::abs (key - keyNote) > 0.7f);
     shifts = shiftMask;
     rootOn = root;
     sounding = isSounding;
@@ -185,6 +193,8 @@ void OctaveShifter::engageFreeze (float levelDb) noexcept
         const size_t a = (size_t) ((holdPos - count + j) & holdMask);
         loopL[(size_t) j] = holdL[a];
         loopR[(size_t) j] = holdR[a];
+        loopRootL[(size_t) j] = holdRootL[a];
+        loopRootR[(size_t) j] = holdRootR[a];
     }
     loopPos = 0.0;
     frozenLevelDb = levelDb;
@@ -202,7 +212,7 @@ float OctaveShifter::read (const std::vector<float>& line, double delay) const n
     return a + (b - a) * frac;
 }
 
-void OctaveShifter::process (const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept
+void OctaveShifter::process (const float* input, float* left, float* right, int numSamples, const Settings& s, const float* dryInput) noexcept
 {
     if (numSamples <= 0)
         return;
@@ -255,8 +265,12 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
         }
     }
 
+    const float offsetTarget = clampf (s.harmonyOffset, -0.5f, 0);
+    const bool fx = effects.configure (s, sounding || frozen, chordChanged);
+    chordChanged = false;
     if (first)
     {
+        offset = offsetTarget;
         gain = gainTarget;
         dryLevel = dryTarget;
         trimGain = trim;
@@ -276,7 +290,7 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
     const int heardMax = (int) (kFreezeLeadInSec * fs) + 1;
 
     const float attack = (float) (1.0 / (kAttackSec * fs));
-    const float release = (float) (1.0 / (std::max (kMinReleaseSec, 0.001 * (double) clampf (s.releaseMs, 0.0f, 3000.0f)) * fs));
+    const float release = (float) (1.0 / (std::max (kMinReleaseSec, s.hallEnabled ? 0 : 0.001 * (double) clampf (s.releaseMs, 0.0f, 3000.0f)) * fs));
     const float fade = (float) (1.0 / (kVoiceFadeSec * fs));
     const float muteDown = (float) (1.0 / (0.005 * fs)), muteUp = (float) (1.0 / (0.015 * fs));   // 2.3
     const float smooth = (float) (1.0 - std::exp (-1.0 / (kGainSmoothSec * fs)));
@@ -284,8 +298,10 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
     for (int i = 0; i < numSamples; ++i)
     {
         const float raw = input[i];
-        const float dry = std::isfinite (raw) ? raw : 0.0f;
-        float x = std::min (16.0f, std::max (-16.0f, dry));
+        const float wetInput = std::isfinite (raw) ? raw : 0.0f;
+        const float dry = dryInput ? (std::isfinite (dryInput[i]) ? dryInput[i] : 0) : wetInput;
+        offset += (offsetTarget - offset) * smooth;
+        float x = std::min (16.0f, std::max (-16.0f, wetInput));
         if (std::abs (x) < 1.0e-20f)
             x = 0.0f;
         if (std::abs (x * trim) >= kClipLevel)
@@ -324,6 +340,7 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
             outR += y * rootR;
         }
 
+        const float unisonL = outL, unisonR = outR;
         for (int v = 0; v < kShifts; ++v)
         {
             Voice& voice = voices[v];
@@ -369,7 +386,11 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
         // gives back) over 60 ms.
         holdL[(size_t) holdPos] = outL;
         holdR[(size_t) holdPos] = outR;
+        holdRootL[(size_t) holdPos] = unisonL;
+        holdRootR[(size_t) holdPos] = unisonR;
         holdPos = (holdPos + 1) & holdMask;
+        outL += (outL - unisonL) * offset;
+        outR += (outR - unisonR) * offset;
         const float liveGain = gain * trimGain;
         outL *= liveGain;
         outR *= liveGain;
@@ -387,8 +408,12 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
                 const double base = std::floor (p);
                 const size_t a0 = (size_t) base, a1 = a0 + 1;
                 const float frac = (float) (p - base);
-                heldL += g * (loopL[a0] + (loopL[a1] - loopL[a0]) * frac);
-                heldR += g * (loopR[a0] + (loopR[a1] - loopR[a0]) * frac);
+                const float allL = loopL[a0] + (loopL[a1] - loopL[a0]) * frac;
+                const float rootLAt = loopRootL[a0] + (loopRootL[a1] - loopRootL[a0]) * frac;
+                heldL += g * (allL + offset * (allL - rootLAt));
+                const float allR = loopR[a0] + (loopR[a1] - loopR[a0]) * frac;
+                const float rootRAt = loopRootR[a0] + (loopRootR[a1] - loopRootR[a0]) * frac;
+                heldR += g * (allR + offset * (allR - rootRAt));
             }
             loopPos += 1.0;
             if (loopPos >= loopLen)
@@ -403,6 +428,8 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
         double wl = outL, wr = outR;
         if (! (std::abs (wl) < 1.0e6) || ! (std::abs (wr) < 1.0e6))
             wl = wr = 0.0;   // also NaN
+        if (fx)
+            effects.process (wl, wr);
         const double peak = std::max (std::abs (wl), std::abs (wr));
         if (peak >= (double) kClipLevel)
             clipHold = clipHoldSamples;

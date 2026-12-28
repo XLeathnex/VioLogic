@@ -6,6 +6,7 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "Types.h"
 
 #include <cstdint>
 #include <functional>
@@ -83,6 +84,26 @@ private:
     juce::TooltipWindow tooltips { this, 700 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VoicingPanel)
+};
+
+/** Smart chords follow the key. Switching back to a matrix leaves its voices intact. */
+class SmartVoicingPanel final : public juce::Component
+{
+public:
+    explicit SmartVoicingPanel (const vm::Settings&);
+    void setValues (const vm::Settings&);
+    void writeTo (vm::Settings&) const;
+    std::function<void()> onChange;
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    juce::ComboBox chord, role;
+    juce::TextButton leading, drop { "Drop-2" }, dynamics;
+    juce::Slider threshold;
+    juce::TooltipWindow tips { this, 700 };
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SmartVoicingPanel)
 };
 
 //==============================================================================

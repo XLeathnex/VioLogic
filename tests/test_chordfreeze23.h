@@ -1,7 +1,7 @@
 // Tests for the 2.3 Chord Freeze step mode (spec point 7): Settings::freezeHarmonyStep makes the
 // output stage replace the frozen harmony with the one played now (R7f: note-offs of the old
 // frozen chord, note-ons of the new), and the audio voices (Harmonizer, OctaveShifter) follow it
-// without a click; the button logic (core/ChordFreeze.h) turns presses and holds into those settings.
+// without a click; the button logic (core/ChordFreeze.h) turns rising edges into those settings.
 //
 // Included by test_main.cpp after test_octavefreeze22.h (StageRig helpers, int22Run, ofRms, hz* helpers);
 // core/ChordFreeze.h is included at the top of test_main.cpp.
@@ -15,6 +15,40 @@ namespace
 inline void stageStepFreeze()
 {
     const auto step = [] (StageRig& rig) { ++rig.s.freezeHarmonyStep; };
+    {
+        StageRig rig = s2HarmonyRig ("R7g: physical CC25 presses with simultaneous note changes");
+        vm::ChordFreeze pedal;
+        rig.s.freezeStepMode = true;
+        rig.hop();
+        pedal.controller (127, rig.s);
+        rig.hop ({ noteOn (1, 60, 90) });
+        check (rig.stage.harmonyFrozen() && rig.stage.frozenHarmonyRoot() == 60, "first press takes C");
+        pedal.controller (127, rig.s);
+        rig.hop ({ noteOn (1, 62, 90), noteOff (1, 60) });
+        rig.soundingNow ("a repeated 127 does not take D", "1:62 2:60 2:64 2:67");
+        pedal.controller (0, rig.s);
+        rig.hop();
+        s2Nothing (rig, "pedal up does not affect the frozen chord");
+        pedal.controller (127, rig.s);
+        rig.hop ({ noteOn (1, 65, 90), noteOff (1, 62) });
+        rig.soundingNow ("step takes F, not the preceding D", "1:65 2:65 2:69 2:72");
+        check (rig.stage.freezeTakes() == 2, "one capture per press");
+        pedal.controller (0, rig.s);
+        pedal.controller (127, rig.s);
+        rig.hop ({ noteOff (1, 65) });
+        rig.soundingNow ("step at note-off ends the drone", "");
+        check (! rig.stage.harmonyFrozen(), "the silent step does not stay active");
+    }
+    {
+        StageRig rig = s2HarmonyRig ("R7g: switching from an armed Hold to Step");
+        rig.s.freezeHarmony = true;
+        rig.hop();
+        rig.s.freezeStepMode = true;
+        rig.hop ({ noteOn (1, 60, 90) });
+        check (! rig.stage.harmonyFrozen(), "switching to Step cancels deferred capture");
+        rig.hop ({ noteOff (1, 60) });
+        rig.soundingNow ("no drone", "");
+    }
     {
         StageRig rig = s2HarmonyRig ("step freeze: the chord played now replaces the frozen one");
         rig.hop ({ noteOn (1, 60, 90) });
@@ -56,47 +90,25 @@ inline void stageStepFreeze()
         rig.soundingNow ("after", "");
     }
     {
-        StageRig rig = s2HarmonyRig ("step freeze in silence: the frozen chord waits for the next harmony");
+        StageRig rig = s2HarmonyRig ("R7g: step in silence releases without arming");
+        rig.s.freezeStepMode = true;
         rig.hop ({ noteOn (1, 60, 90) });
         rig.s.freezeHarmony = true;
+        step (rig);
         rig.hop();
         rig.hop ({ noteOff (1, 60) });
         rig.soundingNow ("the frozen chord rings", "2:60 2:64 2:67");
         step (rig);
         rig.hop();
-        s2Nothing (rig, "a step with nothing played");
+        rig.noteSet ("silence releases immediately", "-2:60 -2:64 -2:67");
+        check (! rig.stage.harmonyFrozen(), "R7g: released");
+        step (rig);
         rig.hop();
-        rig.soundingNow ("the old chord sounds on meanwhile", "2:60 2:64 2:67");
+        s2Nothing (rig, "still quiet");
         rig.hop ({ noteOn (1, 65, 90) });
-        rig.noteSet ("the next harmony replaces it", "+1:65 -2:60 -2:64 -2:67 +2:65 +2:69 +2:72");
-        check (rig.stage.harmonyFrozen() && rig.stage.triadNote (0) == 65, "%s: frozen on F's chord", rig.where().c_str());
-        rig.hop ({ noteOn (1, 67, 90), noteOff (1, 65) });
-        s2Silent (rig, "F's chord is frozen", 2);
-        rig.hop ({ noteOff (1, 67) });
-        rig.releaseAll();
-        rig.soundingNow ("all off", "");
-    }
-    {
-        StageRig rig = s2HarmonyRig ("step freeze while only armed, and a pending step cleared");
-        rig.s.freezeHarmony = true;
-        rig.hop();
-        step (rig);
-        rig.hop();
-        s2Nothing (rig, "armed: a step changes nothing");
-        rig.hop ({ noteOn (1, 60, 90) });
-        rig.noteSet ("the next harmony is frozen as before", "+1:60 +2:60 +2:64 +2:67");
-        rig.hop ({ noteOff (1, 60) });
-        step (rig);
-        rig.hop();
-        rig.s.freezeHarmony = false;
-        rig.hop();
-        rig.noteSet ("released while the step waited", "-2:60 -2:64 -2:67");
-        rig.hop ({ noteOn (1, 62, 90) });
-        rig.noteSet ("not frozen: D plays as usual", "+1:62 +2:62 +2:65 +2:69");
-        rig.hop ({ noteOn (1, 64, 90), noteOff (1, 62) });
-        s2Has (rig, "the harmony follows", "+2:64");
-        rig.hop ({ noteOff (1, 64) });
-        rig.soundingNow ("after", "");
+        rig.noteSet ("next chord plays normally", "+1:65 +2:65 +2:69 +2:72");
+        rig.hop ({ noteOff (1, 65) });
+        rig.soundingNow ("the next chord was never frozen", "");
     }
 }
 
@@ -229,6 +241,36 @@ inline void harmonizerStepFreeze()
     }
 }
 
+// R7g: no UI acknowledgement is needed for either audio path to stop.
+inline void silentStep26()
+{
+    const double fs = 48000.0;
+    Synth synth (fs, 26);
+    const auto sig = synth.render ({ rest (0.3), tone (60.0, 1.2), rest (1.3), tone (65.0, 0.9), rest (0.6) }, Timbre());
+    for (bool octaves : { false, true })
+    {
+        vm::Settings s = int22Settings();
+        s.voicing = 10;
+        s.voicingVoices = vm::scale::presetMask (10);
+        s.doubleString = octaves;
+        s.freezeStepMode = true;
+        vm::ChordFreeze pedal;
+        std::vector<float> audio;
+        vm::Engine engine;
+        int22Run (sig, s, [&] (vm::Engine&, double t, vm::Settings& live) {
+            pedal.controller ((t >= 0.9 && t < 1.0) || (t >= 2.0 && t < 2.1) ? 127 : 0, live);
+        }, &audio, &engine);
+        const auto& m = engine.meter();
+        check (m.harmonyStep == 2 && ! m.harmonyFrozen && m.triadCount == 0,
+               "R7g: the second press reports a released harmony (octaves %d)", (int) octaves);
+        const double held = ofRms (audio, fs, 1.7, 1.95), off = ofRms (audio, fs, 2.2, 2.7);
+        const double next = ofRms (audio, fs, 3.1, 3.5), tail = ofRms (audio, fs, 4.0, 4.25);
+        info ("R7g octaves %d: held %.5f, after release %.5f, next %.5f, tail %.5f", (int) octaves, held, off, next, tail);
+        check (held > 1.0e-3 && off < 1.0e-4 && next > 1.0e-3 && tail < 1.0e-4,
+               "R7g: silence stops the loop and the next note releases normally (octaves %d)", (int) octaves);
+    }
+}
+
 // review 2.3: a second step during the lead-in of the first, on a new tone: the lead-in starts again
 // on that tone, so the loop is never taken from a tone the harmonizer has barely heard.
 inline void harmonizerStepInLeadIn()
@@ -313,82 +355,26 @@ inline void octaveStepFreeze()
 }
 
 //==============================================================================
-// The button: short press toggles, a 4 s hold switches to step mode and back.
+// Momentary hardware, including duplicate controller values and long presses.
 inline void chordFreezeButton()
 {
     vm::Settings s;
     vm::ChordFreeze b;
-    double t = 10.0;
-    const auto tap = [&] (double length = 0.2) {
-        b.press (t, s);
-        for (double u = 0.0; u < length; u += 0.05)
-            b.tick (t + u, s);
-        b.release (t + length, s);
-        t += length + 0.5;
-    };
-
-    tap();
-    check (s.freezeHarmony && ! b.stepMode(), "a short press freezes (toggle mode)");
-    tap();
-    check (! s.freezeHarmony && ! b.stepMode(), "a second short press releases");
-    tap (3.9);
-    check (s.freezeHarmony && ! b.stepMode(), "3.9 s is still a short press");
-    tap();
-    check (! s.freezeHarmony, "released");
-
-    // Hold 4 s from toggle mode, not frozen: frozen at the press, step mode after 4 s.
-    b.press (t, s);
-    check (s.freezeHarmony && b.held() && ! b.stepMode(), "frozen at the press");
-    check (b.holdProgress (t + 2.0) > 0.45 && b.holdProgress (t + 2.0) < 0.55, "progress half way after 2 s (%.2f)",
-           b.holdProgress (t + 2.0));
-    bool changed = b.tick (t + 4.01, s);
-    check (changed && b.stepMode() && s.freezeHarmony, "step mode after 4 s, still frozen");
-    check (! b.tick (t + 6.0, s) && b.stepMode(), "the hold acts once");
-    b.release (t + 6.5, s);
-    t += 7.0;
-
-    // In step mode every short press is a new take.
-    const unsigned steps = s.freezeHarmonyStep;
-    tap();
-    check (s.freezeHarmony && s.freezeHarmonyStep == steps + 1 && b.stepMode(), "step: a short press takes the chord now");
-    tap();
-    check (s.freezeHarmony && s.freezeHarmonyStep == steps + 2, "step: each press is a new take");
-    // Something else ended the freeze (panic, master switch): the next press freezes again.
-    s.freezeHarmony = false;
-    tap();
-    check (s.freezeHarmony && s.freezeHarmonyStep == steps + 2, "step: with the freeze ended a press freezes anew");
-
-    // Hold 4 s in step mode: toggle mode, the freeze released.
-    b.press (t, s);
-    b.tick (t + 4.0, s);
-    check (! b.stepMode() && ! s.freezeHarmony, "back to toggle mode, released, after 4 s");
-    b.release (t + 4.2, s);
-    t += 5.0;
-    tap();
-    check (s.freezeHarmony && ! b.stepMode(), "toggle mode again");
-
-    // Frozen in toggle mode, hold 4 s: released at the press, the chord now frozen after 4 s, step mode.
-    b.press (t, s);
-    check (! s.freezeHarmony, "the press releases");
-    b.tick (t + 4.0, s);
-    check (s.freezeHarmony && b.stepMode(), "frozen again and step mode after 4 s");
-    b.release (t + 4.1, s);
-
-    // setStepMode (the MIDI switch for the mode) does the same as the hold.
-    b.setStepMode (false, s);
-    check (! b.stepMode() && ! s.freezeHarmony, "setStepMode (false): toggle mode, released");
-    b.setStepMode (true, s);
-    check (b.stepMode() && s.freezeHarmony, "setStepMode (true): step mode, frozen");
-
-    // A release without a press and a second press while held change nothing.
-    vm::Settings q;
-    vm::ChordFreeze c;
-    c.release (1.0, q);
-    check (! q.freezeHarmony && ! c.held(), "a lone release does nothing");
-    c.press (2.0, q);
-    c.press (2.5, q);
-    check (q.freezeHarmony, "a repeated press (a controller sending 127 twice) counts once");
-    c.release (2.6, q);
+    check (! b.controller (0, s) && ! b.controller (126, s) && ! s.freezeHarmony, "no partial press");
+    check (b.controller (127, s) && s.freezeHarmony, "Hold takes");
+    for (int i = 0; i < 5000; ++i)
+        check (! b.controller (127, s) && s.freezeHarmony && ! s.freezeStepMode, "no long press or repeats");
+    check (! b.controller (0, s) && s.freezeHarmony && ! b.held(), "release only rearms");
+    check (b.controller (127, s) && ! s.freezeHarmony, "Hold releases on next press");
+    b.release();
+    s.freezeStepMode = true;
+    check (b.controller (127, s) && s.freezeHarmonyStep == 1, "first Step");
+    check (! b.controller (42, s) && ! b.controller (127, s) && s.freezeHarmonyStep == 1, "no duplicate");
+    b.controller (0, s);
+    check (b.controller (127, s) && s.freezeHarmonyStep == 2, "second Step");
+    vm::Settings saved;
+    check (vm::settingsfile::fromText (vm::settingsfile::toText (s), saved)
+        && saved.freezeStepMode && ! saved.freezeHarmony && saved.freezeHarmonyStep == 0, "only Step mode persists");
 }
 
 } // namespace
