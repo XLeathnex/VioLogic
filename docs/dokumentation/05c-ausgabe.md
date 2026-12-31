@@ -1,8 +1,8 @@
 ## Ausgabestufe: `OutputStage` {#outputstage}
 
 Der NoteTracker entscheidet, *was die Geige spielt*. Die Ausgabestufe (`core/OutputStage.h/.cpp`,
-knapp 2300 Zeilen mit Kopf) entscheidet, *was davon gesendet wird*: Tonart-Filter, „Ton halten“, die
-Harmoniestimmen auf einem zweiten Kanal, externe Akkorde, Freeze, MPE, Nachklingen und der zweite
+zusammen mit `core/MidiEffects.h` und `core/MpeOutput.cpp`) entscheidet, *was davon gesendet wird*: Tonart-Filter, „Ton halten“, die
+Harmoniestimmen auf einem zweiten Kanal, externe Akkorde, Freeze, MPE, MIDI-Effekte und der zweite
 Ton von Double-String. Sie ist echtzeitsicher: feste Zustandsgrößen, keine Allokation, keine Locks.
 
 Ihr Kopfkommentar ist eine **nummerierte Spezifikation (R0–R12)**, auf die die Tests verweisen
@@ -116,7 +116,10 @@ mit der Anschlagstärke der Hauptnote:
 
 Der **Harmonie-Offset** (`harmonyOffset`, −0,5 … 0, R4i) multipliziert den Audiopegel und die
 MIDI-Anschlagstärke der Begleitstimmen mit (1 + Offset). Der gespielte Ton behält seinen Pegel.
-Dynamik-Controller werden nur abgesenkt, wenn der Kanal für Begleitstimmen reserviert ist.
+Änderungen wirken auf laufende Dynamik-Controller, wenn der Kanal für Begleitstimmen
+reserviert ist. In der Lower Zone gilt die Absenkung auch für Channel Pressure. Teilen sich
+Begleitstimmen und Grundton einen Kanal, greift die Absenkung über die Anschlagstärke beim
+nächsten Note-on. So bleibt der Grundton unverändert, auch bei festem Anschlag.
 
 ### R5: Einstellungsänderungen
 
@@ -144,7 +147,8 @@ Kanal. Die `OutputStage` trennt intern Melodie und Harmonie. Nach den beiden MID
 verteilt `MpeOutput` die hörbaren Noten reihum auf die freien Kanäle 2 bis 16. Kanal 1 meldet
 die Lower Zone mit 15 Mitgliedern an (RPN 6). Alle Mitglieder erhalten ±48 Halbtöne (RPN 0).
 Zu jeder Note speichert VioLogic den Kanal bis zum Note-off. Sind alle 15 belegt, endet
-zuerst die älteste ausklingende Note, andernfalls die älteste aktive Note.
+zuerst das älteste MIDI-Partikel, andernfalls die älteste aktive Note. Ein Partikel
+kann keine gespielte Note verdrängen.
 
 Die Melodie bekommt 14-Bit-Pitch-Bend. Für die Harmonie bleibt der Bend in der Mitte.
 Der RMS-Pegel zwischen −54 und −12 dBFS steuert den Druck pro Kanal (Channel Pressure),
@@ -165,9 +169,11 @@ Freeze gibt es getrennt für die Solostimme (`freezeSolo`) und die Harmonie (`fr
   und die Note startet – außer es ist genau die eingefrorene, dann klingt sie einfach weiter.
 - **Step (R7f/g)** wählst du seit 2.6 direkt neben „Harmonie“. Das Sound-Preset speichert
   `freezeStepMode`. Jeder Druck erhöht den flüchtigen Zähler `freezeHarmonyStep`.
-  Nach den Notenereignissen desselben Hops beendet die Ausgabestufe den alten Akkord und übernimmt
-  die jetzt erkannte Harmonie. In einer Pause endet der Akkord und der nächste Ton bleibt frei.
-  Der Audio-Thread meldet den Zähler samt tatsächlichem Freeze-Zustand an die Oberfläche zurück.
+  Liegt nach den Notenereignissen dieses Hops ein Akkord an, übernimmt die Ausgabestufe ihn sofort.
+  Bei Stille hält sie den bisherigen Akkord bis zur nächsten erkannten Harmonie, höchstens für
+  die Mute-Toleranz (`freezeGraceMs`, 0–300 ms, Vorgabe 100 ms). Bleibt es still, sendet sie
+  Note-offs und gibt den nächsten Ton frei. 0 ms stellt das Verhalten von 2.6 wieder her.
+  Der Audiothread meldet den Zähler zusammen mit dem Warte- und Haltezustand an die Oberfläche.
 - `core/ChordFreeze.h` verarbeitet den Druck der Taste im Hauptfenster, in der Performance-Ansicht
   und per Kopfnicken. Das Pedal hat einen eigenen Schaltzustand. Für „Freeze Harmonie“ auf
   ChordsMidi, Kanal 1, CC 25 löst ausschließlich 127 aus. Erst 0 lässt einen neuen Druck zu.
@@ -176,17 +182,21 @@ Der Audio-Harmonizer friert mit: Er spielt die Stimmen aus einer Schleife weiter
 ein Freeze, der vor der Note scharf geschaltet wurde, setzt erst nach 0,25 s Ton ein
 (`Engine::kFreezeLeadInSec`), damit die Schleife einen eingeschwungenen Ton hat.
 
-### R8: Nachklingen (Spiel-Überlappung, Ausklingen)
+### R8 · MIDI-Effekte ab 2.7
 
-- **Überlappung** (`overlapMs`, 0–1500): Beim Tonwechsel klingt das Vorige so lange weiter und
-  bekommt dann seine Note-offs.
-- **Ausklingen** (`releaseMs`, 0–3000): Fällt der Pegel unter die Out-Schwelle, ohne dass etwas
-  folgt, klingen Note und Harmonie weiter und werden über diese Zeit ausgeblendet.
-- Ausgeblendet wird mit CC11 in Schritten bis 0 (mit MPE auch Channel Pressure); nach den Note-offs
-  bekommt der Controller den Wert zurück, den er hätte. Höchstens 8 ausklingende Gruppen
-  (`kMaxTails`).
-- **R8g (2.2):** Eine Note, die kürzer als 50 ms klang, klingt nicht nach – eine kurze Fehlnote soll
-  nicht zu einer hörbaren gedehnt werden.
+Nach den MIDI-Ausgabeschaltern verarbeitet `MidiEffects` die tatsächlich gesendeten Noten.
+Für jedes Preset lassen sich Solo und Harmonien einzeln oder zusammen auswählen. Der Hall-Mix
+steuert CC 91 (0–127). Für getrennten Hall müssen die Stimmen eigene Kanäle haben. Wenn
+ein gemeinsamer Kanal nur für eine der beiden Spuren Hall erhalten soll, bleibt CC 91 aus.
+Der Klangerzeuger muss den Controller unterstützen.
+
+Crazy-Grains erzeugt aus den gespielten Noten bis zu acht gleichzeitige kurze MIDI-Noten.
+Mit Oktavbindung bleibt die Tonklasse erhalten. Ohne sie können im Granular- und Spiegelmodus
+Quinten hinzukommen. Zeit, Modus und Aktivität beeinflussen die Folge, Mix und Ducking die
+Anschlagstärke. Wiederholungen verklingen nach spätestens sechs weiteren Partikeln pro Spur.
+Bei einem Konflikt auf demselben Kanal und Ton endet zuerst das Partikel. Das Abschalten
+einer Spur und „Alle Noten aus“ beenden auch ihre Partikel. Die Quellnoten selbst enden
+ohne zusätzliche Verzögerung.
 
 ### R9: Externe Chords
 
@@ -208,18 +218,59 @@ Bei fester Tonart und Auto-Scale kann `smartVoicing` die Intervall-Matrix ersetz
 Double-String verwenden weiter das gewählte Matrix-Voicing. Beim Zurückschalten gilt die
 gespeicherte Smart-Auswahl wieder.
 
-- **Akkord und Melodierolle (R11a)**. Die Palette umfasst Dreiklang, Sus2, Sus4, Septakkord,
-  Nonakkord (7/9) und add9. Die Stufen folgen der Skala. In C-Dur ergeben sich so beispielsweise
-  Cmaj7, Dm7 und G7. Die Geige spielt den Grundton oder bleibt als Oberstimme über den
-  Begleitstimmen. Diese zweite Variante beginnt mit der Quinte oben.
-- **Stimmführung (R11b)**. Die App vergleicht zulässige Umkehrungen mit dem vorherigen Akkord
-  und minimiert die Summe der Wege in Halbtönen. Ändert sich die Stimmenzahl, zählt die günstigste
-  Zuordnung der verbleibenden Stimmen. Drop-2 senkt die zweithöchste Stimme um eine Oktave.
-  Die Geige bleibt stets auf ihrem Ton. Das zusätzliche Drop-Voicing des Audio-Harmonizers entfällt.
-- **Dynamik (R11c)**. Ab der eingestellten RMS-Schwelle (−60 bis 0 dBFS, anfangs −24 dBFS)
-  erklingen auch die gewählte Septime und/oder None. Erst 3 dB unter dieser Schwelle fallen sie
-  wieder weg. Beim Wechsel bleiben gemeinsame Stimmen liegen. Eingefrorene Akkorde ändern sich
-  erst bei Freigabe oder dem nächsten Step.
+**Akkord und Melodierolle (R11a)**
+
+Wähle Dreiklang (1, 3, 5) oder Powerchord (1, 5). Der Powerchord verwendet immer die reine
+Quinte, auch auf Stufen mit verminderter Quinte. Die Geige kann den Grundton, die Terz,
+die Quinte oder die Oberstimme spielen. Beim Powerchord ist die Terz gesperrt.
+„Automatisch“ prüft zuerst, ob der Melodieton zur vorherigen Harmonie passt, und bevorzugt
+sonst Tonika, Subdominante und Dominante. Die Skala liefert die Tonstufen.
+
+**Stimmführung und Dynamik (R11b/c)**
+
+Die Stimmführung minimiert die Summe der Wege in Halbtönen. Ändert sich die Stimmenzahl,
+zählt die günstigste Zuordnung der verbleibenden Stimmen. Drop-2 senkt die zweithöchste
+Stimme um eine Oktave, sofern die Melodierolle, die Bassvorgabe und das Register dies zulassen.
+Das zusätzliche Drop-Voicing des Audio-Harmonizers entfällt.
+
+Mit „Dynamik für 7 und 9“ ist zusätzlich der Eingangspegel entscheidend. Ab der eingestellten
+RMS-Schwelle (−60 bis 0 dBFS, anfangs −24 dBFS) dürfen passende Septimen und Nonen dazukommen.
+Erst 3 dB unter dieser Schwelle fallen sie wieder weg. Gemeinsame Stimmen klingen weiter.
+Eingefrorene Akkorde ändern sich erst bei Freigabe oder dem nächsten Step.
+
+**Freigaben und Klangfarbe (R11d)**
+
+Die fünf Schalter erlauben Erweiterungen einzeln oder in Kombination. Bei jedem Anschlag
+prüft die App die aktuelle Tonart, die vorherige Harmonie und die letzten Melodieschritte.
+Ohne passende Freigabe erklingt der Dreiklang. Ein 2.6-Preset mit einem gewählten Septakkord
+erlaubt künftig die Septime. Das gilt entsprechend für die anderen vier Erweiterungen.
+
+- **7** passt besonders zur Dominante, zu Mollstufen, zu Durchgängen und beim Ansteuern
+  der Sexte oder Septime.
+- **add9** erlaubt die None ohne Septime, **7/9** beide zusammen. Eine ruhige Tonika oder
+  Subdominante begünstigt add9. Zwischen None und Terz vermeidet die App Halbtonreibungen.
+- **sus2** und **sus4** ersetzen die Terz für einen vorbereiteten Vorhalt. Mit „Automatisch“
+  kann beispielsweise D nach C als Sekundvorhalt über C stehen. Das folgende E löst ihn auf.
+  Selbst bei Tonwiederholung endet der Vorhalt am nächsten Anschlag.
+
+| Klangfarbe | Wirkung |
+|---|---|
+| 0 % · Geradeaus | Dreiklang oder Powerchord |
+| 33 % · Dezent | gelegentliche Vorhalte oder add9 |
+| 66 % · Ausgewogen | passende Erweiterungen nach Stufe und Melodie, Voreinstellung |
+| 100 % · Jazzig | auch spannungsreichere Septimen und Nonen |
+
+Die Klangfarbe beeinflusst die musikalischen Auswahlkriterien. Ein höherer Wert lockert sie.
+Der Powerchord bleibt zweistimmig.
+
+**Register und Bass (R11e)**
+
+„Tiefster Harmonieton“ und „Höchster Harmonieton“ begrenzen die Harmoniestimmen in MIDI und
+Audio. Die Anzeige nennt jeweils Ton und MIDI-Nummer. Stimmen außerhalb der Grenzen werden
+oktavweise versetzt, der Soloton bleibt unverändert. „Grundton im Bass“ hält den
+Akkordgrundton unter den übrigen Stimmen. Ein zu enger Bereich kann Stimmen ausschließen.
+Die Grenzen gelten zusätzlich zum Arbeitsbereich des Audio-Harmonizers von knapp vier Oktaven
+in jede Richtung. Alle Einstellungen gehören ins Sound-Preset.
 
 ## Externe Chords {#externe-chords}
 

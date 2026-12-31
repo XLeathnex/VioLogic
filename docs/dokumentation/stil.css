@@ -46,6 +46,7 @@ h1 {
   letter-spacing: -0.01em;
 }
 h1 .nr { color: var(--karmesin); margin-right: 0.45em; font-weight: 700; }
+h2.neue-seite { break-before: page; margin-top: 0; }
 h2 {
   font-size: 13.2pt;
   margin: 1.45em 0 0.55em 0;

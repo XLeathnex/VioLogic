@@ -71,6 +71,8 @@ int main(int argc, char **) {
     CHECK(!vm::melody(member, zone));
     member.harmony = false;
     CHECK(vm::melody(member, zone));
+    member.particle = true;
+    CHECK(!vm::melody(member, zone)); // generated notes never replace the real melody snapshot
   }
   {
     vm::Settings strings;

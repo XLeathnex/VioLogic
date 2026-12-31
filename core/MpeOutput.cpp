@@ -8,7 +8,7 @@ namespace vm
 {
 namespace
 {
-    void send (MidiEventList& out, int offset, int status, int ch, int a, int b, bool harmony = false)
+    void send (MidiEventList& out, int offset, int status, int ch, int a, int b, bool harmony = false, bool particle = false)
     {
         MidiEvent e;
         e.sampleOffset = offset;
@@ -17,6 +17,7 @@ namespace
         e.bytes[1] = (uint8_t) a;
         e.bytes[2] = (uint8_t) b;
         e.harmony = harmony;
+        e.particle = particle;
         out.push_back (e);
     }
 
@@ -67,7 +68,10 @@ void MpeOutput::stop (MidiEventList& out)
     for (int ch = 1; ch <= 15; ++ch)
     {
         auto& m = member[ch];
+        const bool harmony = m.source == 0;
         end (ch, 0, out);
+        if (m.controls.hall)
+            send (out, 0, 0xb0, ch, 91, 0, harmony);
         if (m.controls.bend != 8192)
             send (out, 0, 0xe0, ch, 0, 64);
         if (m.pressure > 0)
@@ -85,11 +89,11 @@ void MpeOutput::end (int ch, int offset, MidiEventList& out)
 {
     auto& m = member[ch];
     if (m.note >= 0)
-        send (out, offset, 0x80, ch, m.note, 0, m.source == 0);
+        send (out, offset, 0x80, ch, m.note, 0, m.source == 0, m.particle);
     m.source = m.note = -1;
 }
 
-int MpeOutput::allocate (int offset, MidiEventList& out)
+int MpeOutput::allocate (int offset, MidiEventList& out, bool particle)
 {
     int oldest = next;
     for (int attempt = 0; attempt < 15; ++attempt)
@@ -100,10 +104,12 @@ int MpeOutput::allocate (int offset, MidiEventList& out)
         if (m.note < 0)
             return ch;
         const auto& candidate = member[oldest];
-        if ((m.tail && ! candidate.tail) || (m.tail == candidate.tail && m.age < candidate.age))
+        if ((m.particle && ! candidate.particle) || (m.particle == candidate.particle && m.age < candidate.age))
             oldest = ch;
     }
-    // More than 15 simultaneous notes: release the oldest decay first.
+    // A particle never steals a real voice. Prioritise the oldest particle.
+    if (particle && ! member[oldest].particle)
+        return -1;
     // Its subsequent logical off no longer owns this member.
     end (oldest, offset, out);
     next = oldest % 15 + 1;
@@ -202,6 +208,12 @@ void MpeOutput::hop (const MidiEventList& events, const Settings& s, const Outpu
             return (int) std::lround (value * (1.0f + std::clamp (s.harmonyOffset, -0.5f, 0.0f)));
         return value;
     };
+    const auto force = [&] (const Member& m)
+    {
+        if (m.source == 0 && ! m.root)
+            return (int) std::lround (pressure * (1.0f + std::clamp (s.harmonyOffset, -0.5f, 0.0f)));
+        return pressure;
+    };
     for (const MidiEvent& e : events)
     {
         const int source = e.bytes[0] & 15, type = e.bytes[0] & 0xf0;
@@ -210,16 +222,18 @@ void MpeOutput::hop (const MidiEventList& events, const Settings& s, const Outpu
         if (type == 0x80 || type == 0x90)
         {
             for (int ch = 1; ch <= 15; ++ch)
-                if (member[ch].source == source && member[ch].note == a)
+                if (member[ch].source == source && member[ch].note == a && member[ch].particle == e.particle)
                     end (ch, at, out);
             if (type != 0x90 || b == 0)
                 continue;
 
-            const int ch = allocate (at, out);
+            const int ch = allocate (at, out, e.particle);
+            if (ch < 0)
+                continue;
             auto& m = member[ch];
             m.source = source;
             m.note = a;
-            m.tail = false;
+            m.particle = e.particle;
             m.root = source == 0 && a == root;
             m.age = ++serial;
             m.pressure = m.timbre = -1;
@@ -227,8 +241,14 @@ void MpeOutput::hop (const MidiEventList& events, const Settings& s, const Outpu
             send (out, at, 0xe0, ch, c.bend & 127, c.bend >> 7, source == 0);
             for (int k = 0; k < 3; ++k)
                 control (ch, k, dynamics (m, k), at, out);
-            send (out, at, 0x90, ch, a, b, source == 0);
-            express (ch, pressure, at, out);
+            if (m.controls.hall != c.hall)
+            {
+                send (out, at, 0xb0, ch, 91, c.hall, source == 0);
+                m.controls.hall = c.hall;
+            }
+            send (out, at, 0x90, ch, a, b, source == 0, e.particle);
+            // A repeat may start in silence. Its own envelope supplies Z.
+            express (ch, m.particle ? b : force (m), at, out);
         }
         else if (type == 0xe0 && source != 0)
         {
@@ -242,7 +262,17 @@ void MpeOutput::hop (const MidiEventList& events, const Settings& s, const Outpu
         }
         else if (type == 0xb0)
         {
-            if (a == 120 || a == 123)
+            if (a == 91)
+            {
+                c.hall = b;
+                for (int ch = 1; ch <= 15; ++ch)
+                    if (member[ch].source == source && member[ch].controls.hall != b)
+                    {
+                        send (out, at, 0xb0, ch, 91, b, source == 0);
+                        member[ch].controls.hall = b;
+                    }
+            }
+            else if (a == 120 || a == 123)
             {
                 for (int ch = 1; ch <= 15; ++ch)
                     if (member[ch].source == source)
@@ -263,20 +293,22 @@ void MpeOutput::hop (const MidiEventList& events, const Settings& s, const Outpu
         }
     }
 
-    // A held chord and previous legato tails keep their own expression.
+    // Held voices keep their expression. CC values are recalculated on
+    // offset changes even while the bow controller itself is stationary.
     for (int ch = 1; ch <= 15; ++ch)
     {
         auto& m = member[ch];
-        if (m.note < 0)
+        if (m.note < 0 || m.particle)
             continue;
         const bool harmony = m.source == 0;
-        m.tail = harmony || m.source != stage.mainChannel();
         if (harmony)
-            for (int i = 0; i < stage.triadCount(); ++i)
-                if (stage.triadNote (i) == m.note)
-                    m.tail = false;
-        if (refresh && ! m.tail && (harmony ? ! stage.harmonyFrozen() : stage.frozenNote() < 0 && ! stage.isHeld()))
-            express (ch, pressure, offset, out);
+        {
+            m.root = m.note == root;
+            for (int k = 0; k < 3; ++k)
+                control (ch, k, dynamics (m, k), offset, out);
+        }
+        if (refresh && (harmony ? ! stage.harmonyFrozen() : stage.frozenNote() < 0 && ! stage.isHeld()))
+            express (ch, force (m), offset, out);
     }
 }
 } // namespace vm

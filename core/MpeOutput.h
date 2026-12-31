@@ -1,6 +1,6 @@
 // ViolinMIDI core - MPE Lower Zone, after the output switches.
 // R12: logical channel 0 carries the chord, 1..15 carry the melody and its
-// tails (OutputStage R6). Every audible note, including each chord tone, owns
+// particles (OutputStage R6). Every audible note, including each chord tone, owns
 // a physical member until its matching off. A member can change roles, so the
 // local harmony tag follows the event instead of relying on a channel number.
 #pragma once
@@ -29,7 +29,7 @@ public:
 private:
     struct Controls
     {
-        int bend = 8192;
+        int bend = 8192, hall = 0;
         int dynamics[3] = { 0, 127, 127 };
         bool received[3] = {};
     };
@@ -37,7 +37,7 @@ private:
     {
         int source = -1, note = -1;
         int pressure = -1, timbre = -1;
-        bool tail = false, root = false;
+        bool particle = false, root = false;
         uint64_t age = 0;
         Controls controls;
     };
@@ -56,7 +56,7 @@ private:
     bool yEnabled = false;
     bool measure (const float* samples, int count, bool timbre) noexcept;
 
-    int allocate (int offset, MidiEventList& out);
+    int allocate (int offset, MidiEventList& out, bool particle);
     void end (int ch, int offset, MidiEventList& out);
     void control (int ch, int k, int value, int offset, MidiEventList& out);
     void express (int ch, int pressure, int offset, MidiEventList& out);

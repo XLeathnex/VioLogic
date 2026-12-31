@@ -247,7 +247,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
     // a restart. Leave the user's other outputs and preset untouched.
     const bool wetOnly = wetRequired();
     std::optional<vm::Settings> wetSettings;
-    if (wetOnly && audioSettings.audioHarmony && ! audioSettings.dryKill)
+    if (wetOnly && audioSettings.rendersAudio() && ! audioSettings.dryKill)
     {
         wetSettings.emplace (audioSettings);
         wetSettings->dryKill = true;
@@ -316,7 +316,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
     send (events);
     if (! events.empty()) vmpPort.capture (engine, settings, events, 0.0);
 
-    const bool sound = settings.audioHarmony && firstOut != nullptr;
+    const bool sound = settings.rendersAudio() && firstOut != nullptr;
 
     // 2.1, the camera's bow cue: the window it announced, compared with when each chunk was heard.
     const uint64_t cue = bowCue.load (std::memory_order_acquire);
@@ -418,7 +418,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
     for (int i = 0; i < vm::scale::kMaxVoices; ++i)
         mTriad[i].store (meter.triad[i]);
     mTriadCount.store (meter.triadCount);
-    mHarmonyStepState.store (((uint64_t) meter.harmonyStep << 1) | (meter.harmonyFrozen ? 1u : 0u));
+    mHarmonyStepState.store (((uint64_t) meter.harmonyStep << 1) | ((meter.harmonyFrozen || meter.harmonyPending) ? 1u : 0u));
     mArtifactReduction.store (meter.artifactReduction);
     mFrozenNote.store (meter.frozenNote);
 

@@ -19,6 +19,7 @@ inline void stageStepFreeze()
         StageRig rig = s2HarmonyRig ("R7g: physical CC25 presses with simultaneous note changes");
         vm::ChordFreeze pedal;
         rig.s.freezeStepMode = true;
+        rig.s.freezeGraceMs = 0;
         rig.hop();
         pedal.controller (127, rig.s);
         rig.hop ({ noteOn (1, 60, 90) });
@@ -44,6 +45,7 @@ inline void stageStepFreeze()
         rig.s.freezeHarmony = true;
         rig.hop();
         rig.s.freezeStepMode = true;
+        rig.s.freezeGraceMs = 0;
         rig.hop ({ noteOn (1, 60, 90) });
         check (! rig.stage.harmonyFrozen(), "switching to Step cancels deferred capture");
         rig.hop ({ noteOff (1, 60) });
@@ -92,6 +94,7 @@ inline void stageStepFreeze()
     {
         StageRig rig = s2HarmonyRig ("R7g: step in silence releases without arming");
         rig.s.freezeStepMode = true;
+        rig.s.freezeGraceMs = 0;
         rig.hop ({ noteOn (1, 60, 90) });
         rig.s.freezeHarmony = true;
         step (rig);

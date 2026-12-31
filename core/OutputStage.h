@@ -170,35 +170,13 @@
 //        hop the frozen harmony is released as in (c) - its note-offs, then the
 //        note-ons of the harmony played now - and that harmony is frozen
 //        instead (same notes on the same channel: nothing is sent).
-//     g) 2.6: a Step is resolved only in its own hop. In silence it ends
-//        the frozen chord and never arms a capture of the next one.
+//     g) A Step captures immediately or waits up to freezeGraceMs for the
+//        next detected chord. The old drone lasts until capture or timeout.
 //
-// R8  Ringing on (overlapMs, releaseMs; both 0: nothing here applies).
-//     a) Overlap. At a change of note - the tracker's legato change, or an
-//        exchange of the harmony voices (R4c) - what sounded before is not
-//        ended but rings on for overlapMs, then gets its note-offs. With mpe
-//        the old main note has a channel of its own and is faded there (c);
-//        on a channel it shares with the new notes it rings at full level.
-//     b) Release. When the tracker ends the main note with nothing following
-//        (the level fell below the out threshold), the note and its harmony
-//        ring on for releaseMs and are faded out over that time.
-//     c) A fade lowers controller 11 on that channel step by step from the
-//        value it had to 0 (with mpe the channel pressure as well); after the note-offs the controller gets back the
-//        value it would have had. A new note starting on a channel where
-//        something is fading ends the fade (the controller is the new note's
-//        now) and what rings there has overlapMs left at most.
-//     d) A note-on for a note that is still ringing on that channel takes it
-//        over: note-off first, then the note-on (R1e holds for ringing notes
-//        too).
-//     e) While something rings on a channel and its track has no live note
-//        there, pitch bend and controller 11 for that channel are held back;
-//        the channel is brought up to date when the ringing ends or a new
-//        note starts.
-//     f) Nothing rings on from a frozen track (R7), from a held note (R1c), or
-//        across a change of key, harmony or channel settings (R5) and
-//        releaseAll(): there everything ringing ends at once.
-//     g) 2.2: nothing rings on from a note (or harmony root) that sounded less
-//        than 50 ms: a short stray note is not stretched into an audible one.
+// R8  MIDI effects (2.7, MidiEffects.h). Source notes end at their
+//     actual note-off. After the output switches, CC91 and short MIDI
+//     particles follow the selected parts. A played note always takes
+//     priority over a particle. R12 then assigns Lower Zone members.
 //
 // R9  External chords (2.1, harmonySource == ExternalChords). Before every
 //     process() call the Engine hands over a chord::Context (setChord): the
@@ -219,13 +197,11 @@
 //          tracker's note from then on (its 30 ms count starts again);
 //        - a note the player is bowing carries on, allowed or not: the filter
 //          decides at note starts only;
-//        - what rings on the harmony channel (R8) ends at once, if the
-//          harmony has a channel of its own (on a shared one, R4f, it rings out);
 //        - the harmony is re-voiced by (d), `targets` decided again. A frozen
 //          harmony (R7) stays; its live state follows as in R7b.
 //     d) Re-voicing changes only what differs: note-offs for the voices that
 //        go, then note-ons for the new ones (velocity of the harmony), same
-//        sample offset; voices in both carry on untouched. No overlap (R8a),
+//        sample offset; voices in both carry on untouched.
 //        no bend or controller is resent. revoiceCount() counts them.
 //     e) A harmony that would start while keys are being struck waits for that
 //        chord, at most 35 ms (ChordTracker::kMaxGatherSec); the main note is
@@ -251,18 +227,24 @@
 //     a channel). While the harmony is frozen its voices stay as they are (part
 //     of the frozen chord) until the freeze ends or releaseAll(). A note-on
 //     of the main tracks for a note the second note or its harmony has takes
-//     it over (off first, as R8d). Changes are made at the end of the hop:
+//     it over (off first). Changes are made at the end of the hop:
 //     what goes ends on the channel it was started on, then what is new
-//     starts. No ringing on (R8), no bend or controllers of its own: the
+//     starts. No bend or controllers of its own: the
 //     channels' bend and controllers are the main note's and the harmony's.
 //
 // R11 Smart voicing (2.6, fixed key or Auto-Scale, single string).
-//     a) One diatonic chord for both MIDI and audio. The player's note is the
-//        root or the highest voice. R4f and R4h still remove a doubled unison.
+//     a) One chord for both MIDI and audio. The player supplies its root,
+//        third, fifth, highest note or a context-dependent tone (Automatic).
+//        R4f and R4h still remove a doubled unison.
 //     b) Voice leading minimises total movement from the preceding chord.
 //        Drop-2 lowers the second voice from the top by one octave.
 //     c) Dynamic sevenths and ninths open at the RMS threshold and close
 //        3 dB below. Only changed voices are sent (R9d), also mid-note.
+//     d) 2.7: extensions are permissions. The current key and the last
+//        attack determine their suitability at the chosen colour. Suspensions
+//        resolve on the next attack. A power chord always has a perfect fifth.
+//     e) The generated voices stay inside the selected register, optionally
+//        with the chord root in the bass. The soloist's pitch is unchanged.
 //
 // R12 MPE Lower Zone (2.6): Engine uses R6 to make a logical melody plus
 //     chord bus. After the MIDI switches, MpeOutput assigns a separate
@@ -271,8 +253,8 @@
 //     Pressure follows input RMS, optional CC74 the spectral centroid.
 //
 // Settings::harmonyOffset (-0.5 .. 0) makes the harmony softer: the velocity
-// of the voices and the dynamics controllers repeated on the harmony channel
-// are multiplied by (1 + harmonyOffset). Neutral values are not scaled.
+// of companions and the dynamics controllers on companion-only channels
+// are multiplied by (1 + harmonyOffset). The unison keeps its level.
 //
 // The master switch (Settings::enabled) is handled by the Engine: it shuts the
 // tracker down and calls releaseAll().
@@ -281,6 +263,7 @@
 #include "Chord.h"
 #include "GlissDetector.h"
 #include "Scale.h"
+#include "SmartVoicing.h"
 #include "Types.h"
 
 #include <algorithm>
@@ -322,6 +305,7 @@ public:
     /** The semitone the harmony is built on right now, or -1 if no harmony is sounding live. */
     int  harmonyRoot() const noexcept { return harmActive && harmFreeze != Freeze::On ? harmRoot : -1; }
     /** The harmony track is frozen and has notes. */
+    bool waitingForStep() const noexcept { return harmRefreeze; }
     bool harmonyFrozen() const noexcept { return harmFreeze == Freeze::On && harmDroneCount > 0; }
     /** 2.3: the tracker plays a note the key filter does not let through (R1b): the timeline's "Tonart". */
     bool noteFiltered() const noexcept  { return blocked && srcActive; }
@@ -361,13 +345,6 @@ public:
     int  secondTriadCount() const noexcept               { return secondHarmCount; }
     int  secondTriadNote (int i) const noexcept          { return secondHarm[i]; }
 
-    /** R8g (2.2): the shortest note that rings on, 50 ms. Tests of R8a-f set 0 (every note rings). */
-    void setShortNoteMs (double ms) noexcept
-    {
-        shortMs = std::max (0.0, ms);
-        shortHops = (int) std::lround (shortMs * 0.001 * hopRate);
-    }
-
     /** R5e (2.4): the key change of the next process() call comes with a note that starts in it. */
     void keyFollowsNote() noexcept                       { keyWithNote = true; }
 
@@ -384,7 +361,6 @@ private:
         int  channel = 0;    ///< 0..15, the channel it was started on
         int  src = -1;       ///< the tracker note it stands for
         bool held = false;   ///< kept although the tracker has left it
-        long long born = 0;  ///< 2.2: the hop it started in (R8g)
     };
 
     static constexpr int kDynCount = 3;   // controllers 1, 2 and 11
@@ -393,13 +369,13 @@ private:
     void applyFreeze (const Settings& n, int offset, MidiEventList& out);
     void handle (const MidiEvent& e, bool noteOnAhead, float levelDb, int offset, MidiEventList& out);
     void startMain (int note, int velocity, int srcNote, int channel, int offset, MidiEventList& out);
-    void endVoice (Voice& v, int offset, MidiEventList& out, int tailHops = 0, bool fade = false);
+    void endVoice (Voice& v, int offset, MidiEventList& out);
     void beginHold (int offset, MidiEventList& out);
 
     void beginHarmony (int offset, MidiEventList& out);
     void updateHarmony (int offset, MidiEventList& out);
     void startTriad (int offset, MidiEventList& out);
-    void endTriad (int offset, MidiEventList& out, int tailHops = 0, bool fade = false);
+    void endTriad (int offset, MidiEventList& out);
     void neutraliseTriadChannel (int channel, int offset, MidiEventList& out);
     void handBackChannel (int channel, int offset, MidiEventList& out);
     void mirrorBend (int offset, MidiEventList& out);
@@ -416,31 +392,6 @@ private:
     void captureHarmony (int offset, MidiEventList& out);
     void releaseHarmony (int offset, MidiEventList& out);
 
-    // R8
-    struct Tail
-    {
-        bool active = false;
-        int  channel = 0;
-        int  notes[scale::kMaxVoices] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
-        int  count = 0;
-        int  hops = 0, total = 1;     ///< how long it has rung and how long it will
-        bool fade = false;
-        int  startValue = 127, lastValue = 127;   ///< controller 11 at the start of the fade and as last sent
-        int  startPressure = -1, lastPressure = -1; ///< mpe: channel pressure likewise, -1 = not faded
-    };
-
-    void startTail (int channel, const int* notes, int count, int hops, bool fade, int offset, MidiEventList& out);
-    void finishTail (Tail&, int offset, MidiEventList& out);
-    void advanceTails (int offset, MidiEventList& out);
-    void stopFades (int channel, int offset, MidiEventList& out);
-    void takeFromTails (int channel, int note, int offset, MidiEventList& out);
-    void flushTails (int offset, MidiEventList& out);
-    void flushTailsOn (int channel, int offset, MidiEventList& out);
-    bool tailOn (int channel) const noexcept;
-    bool heldBack (Track, int status, int channel, int data1) const noexcept;
-    int  liveExpression (int channel) const noexcept;
-    int  overlapHops() const noexcept;
-    int  releaseHops() const noexcept;
     int  forHarmony (int value) const noexcept;
     int  harmonyVelocity (int note) const noexcept;
     int  harmonyController (int value) const noexcept;
@@ -509,6 +460,7 @@ private:
     int    harmDroneCount = 0;
     int    harmDroneChan = 0;
     int    harmDroneRoot = -1;
+    int    graceRemaining = 0;    // analysis hops, not device blocks or UI ticks
     bool   harmRefreeze = false;   // 2.3 R7f: a step is waiting for a harmony to take
     unsigned harmTakes = 0;        // 2.3: freezeTakes()
 
@@ -519,8 +471,6 @@ private:
 
     int   mpeNext = 1;             // the member channel the next note tries first, 1..15
 
-    static constexpr int kMaxTails = 8;
-    Tail  tails[kMaxTails];
     double hopRate = 750.0;
 
     // external chords (R9)
@@ -529,8 +479,9 @@ private:
     bool chordsOn() const noexcept                        { return chordsFor (cfg); }
     unsigned filterMask (const Settings&) const noexcept;                            // R1 / R9a
     bool targetsFor (int root, const Settings&) const noexcept;                      // R9b
-    scale::Voices voicesFor (int root, const Settings&, bool targets, scale::Voices* remember = nullptr) const noexcept;
-    scale::Voices priorSmart;      // R11b: the full chord including the player's note
+    scale::Voices voicesFor (int root, const Settings&, bool targets, smart::History* remember = nullptr) const noexcept;
+    smart::History priorSmart;     // R11b/d: current and preceding chord, before suppressing a unison
+    unsigned smartAttack = 0;      // a repeated pitch still counts as a new event
     bool smartOpen = false;        // R11c: hysteresis for dynamic extensions
     bool sameVoices (const scale::Voices&) const noexcept;
     static bool sameHarmony (const chord::Context&, const chord::Context&) noexcept;
@@ -547,15 +498,10 @@ private:
     uint32_t revoices = 0;         // counts on, never reset (the engine compares it hop by hop)
 
     // 2.2
-    bool shortNote (long long born) const noexcept     { return hopCounter - born < shortHops; }   // R8g
     void updateSecond (int offset, MidiEventList& out);                                           // R10
     void endSecond (int offset, MidiEventList& out);
     void takeFromSecond (int channel, int note, int offset, MidiEventList& out);
 
-    long long hopCounter = 0;      // process() calls since prepare()
-    double    shortMs = 50.0;      // R8g
-    int       shortHops = 38;      // R8g: shortMs in hops
-    long long harmBorn = 0;        // the hop the sounding harmony started in (R8g)
     GlissDetector gliss;           // R4g
     int   glideNote = -1;
     float glidePitch = 0.0f;

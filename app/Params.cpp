@@ -128,8 +128,59 @@ namespace
             list.push_back (p);
         }
         list.push_back (toggle ("smartVoicing", "Smart Voicing", &E::smartVoicing));
-        list.push_back (enumChoice ("smartChord", "Smart Voicing – Akkord", &E::smartChord, (int) vm::SmartChord::Count));
-        list.push_back (toggle ("smartMelodyTop", "Smart Voicing – Oberstimme", &E::smartMelodyTop));
+        {
+            // Keep the 2.6 CC ranges. Each old choice now allows one extension.
+            using C = vm::SmartChord;
+            Param p = enumChoice ("smartChord", "Smart Voicing – Einzelfreigabe (2.6)", &E::smartChord, (int) C::Power);
+            p.get = [] (const AppSettings& a) {
+                const auto& s = a.engine;
+                return (double) (int) (s.smartSus2 ? C::Sus2 : s.smartSus4 ? C::Sus4 : s.smartSeventh ? C::Seventh
+                                       : s.smartNinth ? C::Ninth : s.smartAdd9 ? C::Add9 : C::Triad);
+            };
+            p.set = [] (AppSettings& a, double v) {
+                auto& s = a.engine;
+                const auto choice = static_cast<C> (juce::roundToInt (v));
+                s.smartSus2 = choice == C::Sus2;
+                s.smartSus4 = choice == C::Sus4;
+                s.smartSeventh = choice == C::Seventh;
+                s.smartNinth = choice == C::Ninth;
+                s.smartAdd9 = choice == C::Add9;
+            };
+            list.push_back (p);
+        }
+        {
+            Param p = action ("smartPower", "Smart Voicing – Powerchord");
+            p.kind = Param::Kind::Toggle;
+            p.get = [] (const AppSettings& a) { return a.engine.smartChord == vm::SmartChord::Power ? 1.0 : 0.0; };
+            p.set = [] (AppSettings& a, double v) { a.engine.smartChord = v >= 0.5 ? vm::SmartChord::Power : vm::SmartChord::Triad; };
+            list.push_back (p);
+        }
+        {
+            Param p = action ("smartMelodyTop", "Smart Voicing – Oberstimme (2.6)");
+            p.kind = Param::Kind::Toggle;
+            p.get = [] (const AppSettings& a) { return a.engine.smartRole == vm::SmartRole::Top ? 1.0 : 0.0; };
+            p.set = [] (AppSettings& a, double v) {
+                if (v >= 0.5 || a.engine.smartRole == vm::SmartRole::Top)
+                    a.engine.smartRole = v >= 0.5 ? vm::SmartRole::Top : vm::SmartRole::Root;
+            };
+            list.push_back (p);
+        }
+        list.push_back (enumChoice ("smartRole", "Smart Voicing – Melodierolle", &E::smartRole, (int) vm::SmartRole::Count));
+        list.push_back (toggle ("smartSus2", "Smart Voicing – sus2", &E::smartSus2));
+        list.push_back (toggle ("smartSus4", "Smart Voicing – sus4", &E::smartSus4));
+        list.push_back (toggle ("smartSeventh", "Smart Voicing – 7", &E::smartSeventh));
+        list.push_back (toggle ("smartNinth", "Smart Voicing – 7/9", &E::smartNinth));
+        list.push_back (toggle ("smartAdd9", "Smart Voicing – add9", &E::smartAdd9));
+        list.push_back (choice ("smartColour", "Smart Voicing – Klangfarbe", &E::smartColour, 0, 101));
+        list.push_back (toggle ("smartBass", "Smart Voicing – Grundton im Bass", &E::smartBass));
+        {
+            Param low = choice ("smartLow", "Smart Voicing – Tiefster Ton", &E::smartLow, 0, 128);
+            Param high = choice ("smartHigh", "Smart Voicing – Höchster Ton", &E::smartHigh, 0, 128);
+            low.set = [] (AppSettings& a, double v) { a.engine.smartLow = juce::jlimit (0, a.engine.smartHigh, juce::roundToInt (v)); };
+            high.set = [] (AppSettings& a, double v) { a.engine.smartHigh = juce::jlimit (a.engine.smartLow, 127, juce::roundToInt (v)); };
+            list.push_back (low);
+            list.push_back (high);
+        }
         list.push_back (toggle ("smartLeading", "Smart Voicing – Stimmführung", &E::smartLeading));
         list.push_back (toggle ("smartDrop2", "Smart Voicing – Drop-2", &E::smartDrop2));
         list.push_back (toggle ("smartDynamics", "Smart Voicing – Dynamik", &E::smartDynamics));
@@ -222,8 +273,6 @@ namespace
         list.push_back (range ("bleedWindowMs", "Leersaiten-D\xc3\xa4mpfung: Abklingfenster", &E::bleedWindowMs, 100.0, 2500.0, 10.0));
         list.push_back (choice ("bleedRetrigger", "Leersaiten-D\xc3\xa4mpfung: Re-Trigger", &E::bleedRetrigger, 0, 3));
         list.push_back (range ("bridge", "\xc3\x9c" "berbr\xc3\xbc" "ckung", &E::bridgeMs, 0.0, 200.0, 1.0));
-        list.push_back (range ("overlap", "Spiel-\xc3\x9c" "berlappung", &E::overlapMs, 0.0, 1500.0, 10.0));
-        list.push_back (range ("release", "Ausklingen", &E::releaseMs, 0.0, 3000.0, 10.0));
 
         {
             // The two thresholds keep their order: Out never above In.
@@ -339,6 +388,12 @@ namespace
         }
 
         // --- 2.6: the space and grain controls usable from a foot pedal
+        list.push_back (range ("freezeGraceMs", "Freeze Harmonie · Mute-Toleranz", &E::freezeGraceMs, 0.0, 300.0, 1.0));
+        list.push_back (toggle ("fxAudioSolo", "Effekte · Audio Solo", &E::fxAudioSolo));
+        list.push_back (toggle ("fxAudioHarmony", "Effekte · Audio Harmonien", &E::fxAudioHarmony));
+        list.push_back (toggle ("fxMidiSolo", "Effekte · MIDI Solo", &E::fxMidiSolo));
+        list.push_back (toggle ("fxMidiHarmony", "Effekte · MIDI Harmonien", &E::fxMidiHarmony));
+        list.push_back (range ("grainDucking", "Crazy-Grains · Ducking", &E::grainDucking, 0.0, 1.0, 0.01));
         list.push_back (toggle ("hallEnabled", "Diffuser Hall", &E::hallEnabled));
         list.push_back (range ("hallMix", "Hall: Mix", &E::hallMix, 0.0, 1.0, 0.01));
         list.push_back (range ("hallDecaySec", "Hall: Dauer", &E::hallDecaySec, 0.5, 8.0, 0.1));
@@ -376,6 +431,11 @@ bool applyMidi (const Param& p, AppSettings& settings, bool isNote, int value)
 {
     value = juce::jlimit (0, 127, value);
     const double before = p.get (settings);
+    // The old single-choice controller can also clear extra permissions
+    // without changing the first one (the value visible to its feedback).
+    const auto& e = settings.engine;
+    const bool replacingList = p.id == "smartChord"
+        && (e.smartSus2 + e.smartSus4 + e.smartSeventh + e.smartNinth + e.smartAdd9 > 1);
 
     switch (p.kind)
     {
@@ -401,7 +461,7 @@ bool applyMidi (const Param& p, AppSettings& settings, bool isNote, int value)
     }
 
     const double after = p.get (settings);
-    return after < before || after > before;   // "changed", without comparing floats for equality
+    return replacingList || after < before || after > before;
 }
 
 } // namespace params

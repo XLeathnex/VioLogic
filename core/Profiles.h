@@ -79,8 +79,8 @@ std::vector<int> outsideChanges (const ProfileValues& outside, const ProfileValu
     since 2.2 the profile's curve too, and the wiring keep their live values). */
 inline void keepProfile (Settings& loaded, const Settings& live)   { keepOnPresetLoad (loaded, live); }
 
-/** The factory preset "Lowest Latenz": Ansprache Schnell, Bewegung Stufenlos, both smoothings 0,
-    overlap 0, release 0. It touches no profile field (2.1). The buffer is the app's part. */
+/** The factory preset "Lowest Latenz": Ansprache Schnell, Bewegung Stufenlos, both smoothings 0.
+    It touches no profile field (2.1). The buffer is the app's part. */
 void applyLowestLatency (Settings&) noexcept;
 
 struct InstrumentProfile

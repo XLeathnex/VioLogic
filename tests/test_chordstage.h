@@ -4,7 +4,7 @@
 // waits for a chord being struck, freeze, and a random stress with chords.
 // Also the 2.1 filter changes with a fixed key (pentaFilter, "Ton halten" for
 // every filter) and the bow-change shapes the camera adds (B3/B4: note-off and
-// note-on in one hop), which rely on R1e and R8d.
+// note-on in one hop), which rely on R1e.
 //
 // Included by test_main.cpp inside its anonymous namespace (it uses check());
 // OutputStage.h and Engine.h are included at its top; test_stage.h and
@@ -268,23 +268,22 @@ void chordStage()
         }
     }
 
-    // --- R9c/d: C -> F under a sustained C: only the changed voices, offs before ons; ringing harmony ends
+    // --- R9c/d: C -> F under a sustained C: only the changed voices, offs before ons
     {
         ChordStageRig c ("re-voicing C -> F");
         c.rig.s.triad = true;
         c.rig.s.chordMode = vm::ChordMode::HybridA;
-        c.rig.s.overlapMs = 200.0f;
         c.chord ({ cC, cE, cG });
         TrackerSim t;
         Events in;
         t.start (in, 62, 100, 8192);
         c.hop (in);
         check (c.on (2) == "62 65 69", "%s: D over C (not a chord tone): D F A, found %s", c.rig.where().c_str(), c.on (2).c_str());
-        c.hops (40);   // 2.2: longer than 50 ms, so it rings on (R8g)
+        c.hops (40);
         in.clear();
         t.change (in, 60, 100, 8192);
         c.hop (in);
-        check (c.on (2) == "60 62 64 65 67 69", "%s: legato to C: the old voices ring on (overlap), found %s", c.rig.where().c_str(), c.on (2).c_str());
+        check (c.on (2) == "60 64 67", "%s: legato to C: the old voices end, found %s", c.rig.where().c_str(), c.on (2).c_str());
         c.hops (5);
         const uint32_t before = c.rig.stage.revoiceCount();
         c.chord ({ cF, cA, cC });
@@ -293,7 +292,7 @@ void chordStage()
         check (c.on (2) == "60 65 69", "%s: after the change to F: C F A, found %s", c.rig.where().c_str(), c.on (2).c_str());
         check (c.events (1).empty(), "%s: nothing on the main channel, found %s", c.rig.where().c_str(), c.events (1).c_str());
         check (ev.find ("2:60") == std::string::npos, "%s: the common voice C was touched: %s", c.rig.where().c_str(), ev.c_str());
-        check (ev.find ("-2:62") != std::string::npos, "%s: the ringing D of the old harmony did not end at the chord change: %s",
+        check (ev.find ("-2:62") == std::string::npos, "%s: second off for the D that already ended: %s",
                c.rig.where().c_str(), ev.c_str());
         const size_t lastOff = ev.rfind ('-'), firstOn = ev.find ('+');
         check (firstOn != std::string::npos && lastOff < firstOn, "%s: note-offs before note-ons: %s", c.rig.where().c_str(), ev.c_str());
@@ -308,10 +307,9 @@ void chordStage()
         check (c.rig.last.empty() && c.rig.stage.revoiceCount() == before + 1, "%s: F -> F/C is no chord change: %s",
                c.rig.where().c_str(), stList (c.rig.last).c_str());
     }
-    {   // only `gathering` changing is no chord change: the ringing harmony and the count stay
+    {   // only `gathering` changing is no chord change: the harmony and the count stay
         ChordStageRig c ("keys being struck are no chord change");
         c.rig.s.triad = true;
-        c.rig.s.overlapMs = 300.0f;
         c.chord ({ cC, cE, cG });
         TrackerSim t;
         Events in;
@@ -322,9 +320,9 @@ void chordStage()
         c.hop (in);
         c.gathering (true);
         c.hop();
-        check (c.events (2).empty(), "%s: gathering began, the ringing voices were cut: %s", c.rig.where().c_str(), c.events (2).c_str());
+        check (c.events (2).empty(), "%s: gathering began, the voices were cut: %s", c.rig.where().c_str(), c.events (2).c_str());
     }
-    {   // a shared channel (R4f): ringing notes there ring out, the voices still change
+    {   // a shared channel (R4f): the voices still change
         ChordStageRig c ("re-voicing on a shared channel");
         c.rig.s.triad = true;
         c.rig.s.triadChannel = 1;
@@ -603,14 +601,12 @@ void chordStage()
     }
 
     // --- the bow changes the camera adds (NoteTracker B3/B4): note-off and note-on in one hop
-    for (int variant = 0; variant < 4; ++variant)
+    for (int variant = 0; variant < 2; ++variant)
     {
-        const char* names[] = { "plain", "release and overlap", "mpe", "release, overlap and mpe" };
+        const char* names[] = { "plain", "mpe" };
         StageRig rig ("bow change in one hop");
         rig.s.triad = true;
-        rig.s.releaseMs = variant == 1 || variant == 3 ? 200.0f : 0.0f;
-        rig.s.overlapMs = variant == 1 || variant == 3 ? 150.0f : 0.0f;
-        rig.s.mpe = variant >= 2;
+        rig.s.mpe = variant == 1;
         rig.hop ({ bend (1, 8192), cc (1, 11, 90), noteOn (1, 60, 100) });
         // B3: the same note again
         rig.hop ({ noteOff (1, 60), bend (1, 8300), cc (1, 11, 100), noteOn (1, 60, 110) });
@@ -618,7 +614,7 @@ void chordStage()
         if (! rig.s.mpe)
         {
             const int off = stFind (rig.last, "-1:60"), on = stFind (rig.last, "+1:60");
-            check (off >= 0 && on > off, "%s, %s: B3: note-off before the new note-on (R1e, R8d): %s", rig.where().c_str(), names[variant],
+            check (off >= 0 && on > off, "%s, %s: B3: note-off before the new note-on (R1e): %s", rig.where().c_str(), names[variant],
                    stList (rig.last).c_str());
         }
         // B4: a new note
@@ -722,7 +718,7 @@ void chordStageRandom()
                     case 5:  s.triad = pick (0, 4) != 0; break;
                     case 6:  s.triadChannel = pick (0, 3) == 0 ? s.midiChannel : pick (1, 6); break;
                     case 7:  s.voicing = pick (0, 12); break;
-                    case 8:  s.overlapMs = (float) (pick (0, 2) * 100); s.releaseMs = (float) (pick (0, 2) * 150); break;
+                    case 8:  s.harmonyOffset = -0.25f * (float) pick (0, 2); break;
                     case 9:  s.freezeHarmony = pick (0, 5) == 0; s.freezeSolo = pick (0, 8) == 0; break;
                     case 10: s.hybridLockMs = (float) pick (150, 1000); break;
                     case 11: s.mpe = pick (0, 6) == 0; break;

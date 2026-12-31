@@ -71,13 +71,13 @@ public:
         Uses from Settings: formantCurve, hiCutCurve (2.2: both read for every
         voice at its own target pitch), harmonyLevelCurve (at the pitch being
         played, on top of harmonyGainDb), harmonyTrimDb (the voices and the
-        root, not the dry), ensemble, stereoSpread, harmonyGainDb, dryKill, overlapMs,
-        releaseMs. (audioHarmony, vibratoCoupling, dropVoicing, rootInHarmony
+        root, not the dry), ensemble, stereoSpread, harmonyGainDb, dryKill,
+        harmonyOffset and effects. (audioHarmony, vibratoCoupling, dropVoicing, rootInHarmony
         and glissLock are the caller's business: it decides whether to call
         this at all and where the voices lie.)
 
         When dryInput is supplied, use that signal for the dry path and input
-        for all wet voices. Hall and Crazy-Grains affect only the wet bus.
+        for all wet voices. Solo effects use dryInput as a send without adding a direct copy.
         Output = the violin unchanged and undelayed in the centre (left out
         with dryKill) + the wet sum (the voices, and with Frame::root and
         dryKill the violin as the root), through a soft limiter that leaves

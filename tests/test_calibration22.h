@@ -311,8 +311,6 @@ void calib22Restrikes()
     take.audio = sig.samples;
     vm::Settings before;
     before.lowestNote = 54;
-    before.releaseMs = 240.0f;   // the player's ringing: the detection runs leave it out
-    before.overlapMs = 110.0f;
     const auto rows = cal::measurePass (take, before);
     const auto refs = cal::referenceNotes (rows, take, in, -85.0f);
     check (refs.size() == 4, "four strokes in one clear run: %zu reference notes", refs.size());

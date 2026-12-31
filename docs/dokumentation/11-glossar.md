@@ -6,7 +6,6 @@
 | **Ansprache** | `Settings::response`: Schnell, Normal, Sicher, Ganz sicher – Abwägung Latenz gegen Sicherheit. |
 | **Anstreich-Schutz** | Wartet am Tonbeginn bis zu `octaveAttackMs`, wenn der Detector Oktavzweifel meldet (Oktav-„Pfeifen“). |
 | **Audio-Harmonizer** | `vm::Harmonizer`: die Harmoniestimmen als Klang aus dem Signal der Geige (TD-PSOLA). |
-| **Ausklingen** | `releaseMs`: Nach dem Ende des Spiels wird die Note über diese Zeit mit CC11 ausgeblendet (R8b). |
 | **Ausklingzeit (T40)** | Zeit, in der eine frei klingende leere Saite um 40 dB fällt; das Einmessen (2.4) misst sie aus der Steigung (`stringCal[].decayMs`). |
 | **Auto-Scale** | Dritte Harmonie-Quelle (2.4, `vm::AutoScale`): die Tonart aus den zuletzt gespielten 8–16 Noten. |
 | **Bend-Bereich** | Halbtöne, die ein voller Pitch-Bend-Ausschlag bedeutet; muss im Instrument gleich eingestellt sein. |
@@ -14,7 +13,8 @@
 | **Bogen-Cue** | Ankündigung eines Bogenwechsels durch die Kamera (Zeitfenster als 64-Bit-Wort). |
 | **Brücke (Überbrückung)** | `bridgeMs`: Eine Note überlebt so lange ohne erkennbare Tonhöhe, solange der Pegel über Out bleibt. |
 | **CertainGate** | Tor des Harmonizers bei „Ganz sicher“: stumm bei Zweifel (`core/AudioGuards.h`). |
-| **Chord Freeze** | „Harmonie halten“: Akkord einfrieren; mit Step-Modus (2.3). |
+| **Chord Freeze** | Hält den Akkord fest. Step wartet in einer Pause bis zum Ende der Mute-Toleranz auf eine neue Harmonie. |
+| **Crazy-Grains** | Zerlegt das Audiosignal in kleine Klangstücke. Auf MIDI erzeugt das Modul zusätzliche kurze Noten. |
 | **Clarity (Klarheit)** | Wert der NSDF an der gewählten Periode, 0…1; Maß für Periodizität. |
 | **Dezimierung** | Herunterrechnen der Abtastrate (auf ≤ 48 kHz) nach einem Anti-Aliasing-Tiefpass. |
 | **Diatonisch / Chromatisch** | Harmonie in Stufen der Tonart gezählt bzw. in festen Halbtönen. |

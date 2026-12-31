@@ -146,9 +146,11 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_smart26.h"         // 2.6: Smart Voicing
 #include "test_midiout22.h"   // 2.2: MIDI-Hauptstimme / MIDI-Harmonien
 #include "test_mpe26.h"
+#include "test_midifx27.h"
 #include "test_octavefreeze22.h"   // 2.2: double-string freeze and glissando lock (review fixes)
 #include "test_doublestring23.h"   // 2.3: double-string repair
 #include "test_chordfreeze23.h"   // 2.3: Chord Freeze step mode
+#include "test_live27.h"
 #include "test_diag23.h"   // 2.3: the diagnosis recording
 #include "test_audio23.h"   // 2.3 (A): harmonizer pitch guard, pitch smoothing, "Ganz sicher"
 #include "test_audio231.h"   // 2.3.1: ringing out under In, the common period of two strings, FV in audio
@@ -1185,6 +1187,8 @@ const TestCase kTests[] = {
     { "settings changes", settingsChanges },
     { "broken input", garbage },
     { "random stress", randomStress },
+    { "hall 2.7: independent sends and unchanged dry signal", hall27Routing },
+    { "hall 2.7: extended ambient space and ducking", hall27Ambient },
     { "hall 2.6: presets and bypass", hall26Presets },
     { "hall 2.6: diffuse stereo response and envelopes", hall26Room },
     { "hall 2.6: grain modes and send", hall26Grains },
@@ -1208,6 +1212,8 @@ const TestCase kTests[] = {
     { "mpe", mpeTests },
     { "mpe 2.6: zone, expression and switching", mpe26Engine },
     { "mpe 2.6: round robin and exhaustion", mpe26Allocator },
+    { "MIDI FX: routing", midiEffectsRoutes },
+    { "MIDI FX: lifecycle", midiEffectsSafety },
     { "freeze", freezeTests },
     { "freeze collisions", freezeCollisions },
     { "engine: mpe, freeze, all notes off", engineMpeFreeze },
@@ -1230,12 +1236,9 @@ const TestCase kTests[] = {
     { "playing aids audio", playingAidsAudio },
     { "harmonizer pitch", harmonizerPitch },
     { "harmonizer body", harmonizerBody },
-    { "harmonizer release and overlap", harmonizerReleaseOverlap },
+    { "harmonizer transitions and freeze", harmonizerReleaseOverlap },
     { "harmonizer robustness", harmonizerRobustness },
     { "harmonizer performance", harmonizerPerformance },
-    { "ring-on release", ringOnRelease },
-    { "ring-on overlap", ringOnOverlap },
-    { "ring-on interrupted", ringOnInterrupted },
     { "harmony offset", harmonyOffsetTests },
     { "stage random 3", stageRandom3 },
     { "camera pad", cameraPad },
@@ -1327,12 +1330,12 @@ const TestCase kTests[] = {
     { "detector block cache", detectorBlockCache },
     { "detector skipped hops", detectorSkippedHops },
     { "onset after skipped analysis", onsetAfterSkippedAnalysis },
-    // 2.2: MIDI output (OutputStage R4e, R4g, R4h, R8g, R10)
+    // 2.2: MIDI output (OutputStage R4e, R4g, R4h, R10)
     { "stage 2.2: harmony never bent", stageNoHarmonyBend },
     { "stage 2.2: root in harmony, octaves, no doubled voice", stageRootInHarmony },
     { "stage 2.2: slide detector", glissDetector },
     { "stage 2.2: glissando lock", stageGlissLock },
-    { "stage 2.2: short notes do not ring on", stageShortNotes },
+    { "stage 2.2: immediate note-offs", stageShortNotes },
     { "stage 2.2: second note", stageSecondNote },
     { "stage 2.2: engine glissando lock", engineGlissLock },
     // 2.2 beta: double-string mode
@@ -1369,6 +1372,10 @@ const TestCase kTests[] = {
     { "chord freeze 2.3: step in the octave shifter", octaveStepFreeze },
     { "chord freeze 2.3: a second step in the lead-in", harmonizerStepInLeadIn },
     { "chord freeze 2.3: the button", chordFreezeButton },
+    { "bleed 2.7: quiet bow priority in the detector and pitch display", openAttack27 },
+    { "chord freeze 2.7: grace deadlines and note ownership", stepGrace27 },
+    { "chord freeze 2.7: bow attack with CC25", stepBow27 },
+    { "hall 2.7: Solo audio with harmony off and 2.6 presets", soloFx27 },
     { "chord freeze 2.6: silent Step ends both audio paths (R7g)", silentStep26 },
     { "bleed 2.6: exposed tail", bleed26ExposedTail },
     { "artifact 2.6: audio-only gate", artifact26 },
@@ -1420,6 +1427,8 @@ const TestCase kTests[] = {
     { "smart voicing 2.6: R11 dynamic extensions", smartDynamics26 },
     { "smart voicing 2.6: R11 sound presets and bypass", smartSettings26 },
     { "smart voicing 2.6: R11 Auto-Scale, audio and MIDI", smartAudio26 },
+    { "smart voicing 2.7: R11d permissions, colour and melodic context", smartContext27 },
+    { "smart voicing 2.7: R11e register, bass and melody roles", smartRegister27 },
     // 2.4 (S): Auto-Scale
     { "auto-scale 2.4: every mode and its tonic", autoScaleModes },
     { "auto-scale 2.4: C-Dur to G-Dur, not on one F#", autoScaleModulation },

@@ -165,6 +165,7 @@ private:
     juce::String valueText (const Block&) const;
     void showEnabledState();
     void setupEffects();
+    void updateEffectAvailability();
     void refreshEffects();
     void drawEffects (juce::Graphics&);
     void changed();
@@ -179,11 +180,11 @@ private:
     bool haveOutput = false;      // setOutput() was called: the info line describes the routing
 
     Page page = Page::sound;
-    juce::TextButton tabs[3], hallPresets[4];
+    juce::TextButton tabs[3], hallPresets[4], effectTargets[4];
     ButtonRow tabRow;
     Switch hallSwitch, grainSwitch, octaveSwitch, gateSwitch, rumbleSwitch;
     juce::ComboBox grainModes;
-    std::array<juce::Slider, 16> effects;
+    std::array<juce::Slider, 15> effects;
     int reductionPercent = 0;
 
     Switch onSwitch, dropSwitch, dryKillSwitch;

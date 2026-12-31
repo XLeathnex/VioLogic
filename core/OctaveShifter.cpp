@@ -12,7 +12,7 @@ namespace
     constexpr double kHalfGrainSec = 0.010;   // the heads at least this far apart (times the speed difference)
     constexpr double kMaxGrainSec = 0.20;
     constexpr double kMinDelay = 2.0;         // samples, for the interpolation
-    constexpr double kAttackSec = 0.005, kMinReleaseSec = 0.03, kVoiceFadeSec = 0.02, kGainSmoothSec = 0.01;
+    constexpr double kAttackSec = 0.005, kStopFadeSec = 0.005, kVoiceFadeSec = 0.02, kGainSmoothSec = 0.01;
     // as in the Harmonizer
     constexpr double kClipHoldSec = 0.3;            // the clip LED stays on this long
     constexpr double kLimitKnee = 0.70794578;       // soft limiter: untouched below -3 dBFS, ...
@@ -87,7 +87,6 @@ void OctaveShifter::reset() noexcept
     muteGain = 1.0f;
     first = true;
     effects.reset();
-    chordChanged = false;
     limEnv = 0.0;
     clipHold = 0;
     std::fill (holdL.begin(), holdL.end(), 0.0f);
@@ -103,7 +102,6 @@ void OctaveShifter::reset() noexcept
 
 void OctaveShifter::setState (unsigned shiftMask, bool root, bool isSounding, float key, float second) noexcept
 {
-    chordChanged = sounding && isSounding && (shifts != shiftMask || std::abs (key - keyNote) > 0.7f);
     shifts = shiftMask;
     rootOn = root;
     sounding = isSounding;
@@ -266,8 +264,7 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
     }
 
     const float offsetTarget = clampf (s.harmonyOffset, -0.5f, 0);
-    const bool fx = effects.configure (s, sounding || frozen, chordChanged);
-    chordChanged = false;
+    const bool fx = effects.configure (s);
     if (first)
     {
         offset = offsetTarget;
@@ -290,7 +287,7 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
     const int heardMax = (int) (kFreezeLeadInSec * fs) + 1;
 
     const float attack = (float) (1.0 / (kAttackSec * fs));
-    const float release = (float) (1.0 / (std::max (kMinReleaseSec, s.hallEnabled ? 0 : 0.001 * (double) clampf (s.releaseMs, 0.0f, 3000.0f)) * fs));
+    const float stopFade = (float) (1.0 / (kStopFadeSec * fs));
     const float fade = (float) (1.0 / (kVoiceFadeSec * fs));
     const float muteDown = (float) (1.0 / (0.005 * fs)), muteUp = (float) (1.0 / (0.015 * fs));   // 2.3
     const float smooth = (float) (1.0 - std::exp (-1.0 / (kGainSmoothSec * fs)));
@@ -313,7 +310,7 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
         lines[2][w] = (float) aa[1][1].process (aa[1][0].process (x));
         written = (written + 1) & mask;
 
-        gate = sounding ? std::min (1.0f, gate + attack) : std::max (0.0f, gate - release);
+        gate = sounding ? std::min (1.0f, gate + attack) : std::max (0.0f, gate - stopFade);
         // 2.3: a freeze loops only voices that sounded unmuted for the lead-in (not the dip of a mute)
         heard = sounding && ! muted ? std::min (heardMax, heard + 1) : 0;
         // the voices come back only with a sounding note (or once they are silent anyway): the release
@@ -389,15 +386,14 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
         holdRootL[(size_t) holdPos] = unisonL;
         holdRootR[(size_t) holdPos] = unisonR;
         holdPos = (holdPos + 1) & holdMask;
-        outL += (outL - unisonL) * offset;
-        outR += (outR - unisonR) * offset;
         const float liveGain = gain * trimGain;
+        float baseL = unisonL * liveGain, baseR = unisonR * liveGain;
         outL *= liveGain;
         outR *= liveGain;
         freezeMix = frozen ? std::min (1.0f, freezeMix + freezeStep) : std::max (0.0f, freezeMix - freezeStep);
         if (freezeMix > 0.0f && loopLen > 2.0)
         {
-            float heldL = 0.0f, heldR = 0.0f;
+            float heldL = 0.0f, heldR = 0.0f, heldRootL = 0, heldRootR = 0;
             for (int h = 0; h < 2; ++h)
             {
                 double p = loopPos + 0.5 * loopLen * h;
@@ -410,10 +406,12 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
                 const float frac = (float) (p - base);
                 const float allL = loopL[a0] + (loopL[a1] - loopL[a0]) * frac;
                 const float rootLAt = loopRootL[a0] + (loopRootL[a1] - loopRootL[a0]) * frac;
-                heldL += g * (allL + offset * (allL - rootLAt));
+                heldL += g * allL;
+                heldRootL += g * rootLAt;
                 const float allR = loopR[a0] + (loopR[a1] - loopR[a0]) * frac;
                 const float rootRAt = loopRootR[a0] + (loopRootR[a1] - loopRootR[a0]) * frac;
-                heldR += g * (allR + offset * (allR - rootRAt));
+                heldR += g * allR;
+                heldRootR += g * rootRAt;
             }
             loopPos += 1.0;
             if (loopPos >= loopLen)
@@ -421,19 +419,24 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
             const float held = loopGain * trimGain;
             outL += (heldL * held - outL) * freezeMix;
             outR += (heldR * held - outR) * freezeMix;
+            baseL += (heldRootL * held - baseL) * freezeMix;
+            baseR += (heldRootR * held - baseR) * freezeMix;
         }
 
         // Soft limiter on the voices (as in the Harmonizer): the gain follows the stereo peak at
         // once and recovers over ~80 ms; below -3 dBFS nothing happens.
-        double wl = outL, wr = outR;
+        // The unattenuated chord drives the limiter. The live and held
+        // roots are both excluded from the offset.
+        const double reference = std::max (std::abs (outL), std::abs (outR));
+        double wl = outL + offset * (outL - baseL), wr = outR + offset * (outR - baseR);
         if (! (std::abs (wl) < 1.0e6) || ! (std::abs (wr) < 1.0e6))
             wl = wr = 0.0;   // also NaN
         if (fx)
-            effects.process (wl, wr);
+            effects.process (wl, wr, dry, unisonL * liveGain * (1 - freezeMix), unisonR * liveGain * (1 - freezeMix));
         const double peak = std::max (std::abs (wl), std::abs (wr));
         if (peak >= (double) kClipLevel)
             clipHold = clipHoldSamples;
-        limEnv = std::max (peak, limEnv * limRelease);
+        limEnv = std::max ({ peak, limEnv * limRelease, reference });
         if (limEnv > kLimitKnee)
         {
             const double over = (limEnv - kLimitKnee) / (kLimitCeiling - kLimitKnee);

@@ -1,5 +1,4 @@
 #include "OutputStage.h"
-#include "SmartVoicing.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,7 +12,6 @@ namespace
     constexpr double kSettleSec = 0.030;
     constexpr float  kSettleTolerance = 0.30f;
     constexpr float  kHarmonyHysteresis = 0.15f;  // R4c: semitones past the half-way point
-    constexpr int    kFadeController = 11;        // R8: what rings on is faded with expression
 
     // The controllers that may carry the bow loudness, and where they rest.
     constexpr int kDynNumber[3]  = { 1, 2, 11 };
@@ -37,7 +35,6 @@ void OutputStage::prepare (double hopsPerSecond) noexcept
 {
     hopRate = std::max (50.0, hopsPerSecond);
     settleHops = std::max (1, (int) std::lround (kSettleSec * hopRate));
-    setShortNoteMs (shortMs);
     gliss.prepare (hopRate);
     reset();
 }
@@ -46,8 +43,6 @@ void OutputStage::reset() noexcept
 {
     cur = Voice();
     old = Voice();
-    for (Tail& t : tails)
-        t = Tail();
     haveCfg = false;
     scaleMask = 0xFFFu;
     srcActive = false;
@@ -77,13 +72,12 @@ void OutputStage::reset() noexcept
     harmDroneChan = 0;
     harmDroneRoot = -1;
     harmRefreeze = false;   // 2.3
+    graceRemaining = 0;
     mpeNext = 1;
     chordNow = chord::Context();
     harmTargets = false;
     lockCount = 0;
     harmWaiting = false;
-    hopCounter = 0;
-    harmBorn = 0;
     gliss.reset();
     glideNote = -1;
     glidePitch = 0.0f;
@@ -141,13 +135,11 @@ uint64_t OutputStage::harmonyMask (const Settings& s) noexcept
     return mask;
 }
 
-scale::Voices OutputStage::voicesFor (int root, const Settings& s, bool targets, scale::Voices* remember) const noexcept
+scale::Voices OutputStage::voicesFor (int root, const Settings& s, bool targets, smart::History* remember) const noexcept
 {
     if (smartActive (s))
     {
-        auto notes = smart::voices (root, s, smartOpen, priorSmart);
-        if (remember != nullptr)
-            *remember = notes;
+        auto notes = smart::voices (root, s, smartOpen, priorSmart, smartAttack, remember);
         if (! s.rootInHarmony || ! mirrorFor (s))
             notes.count = (int) (std::remove (notes.notes, notes.notes + notes.count, root) - notes.notes);
         return notes;
@@ -182,10 +174,6 @@ void OutputStage::applyChordChange (int offset, MidiEventList& out)
     }
     settleCount = 0;
     settleTarget = -1;
-
-    // What rings on the harmony's own channel belongs to the old chord.
-    if (mirror())
-        flushTailsOn (cfg.triadChannel - 1, offset, out);
 
     if (harmActive && cur.note >= 0)
     {
@@ -259,8 +247,7 @@ void OutputStage::emitAlways (int offset, int status, int channel, int data1, in
 
     if (status == 0x90)
     {
-        takeFromTails (channel, data1, offset, out);  // R8d: off first, never two of the same note
-        takeFromSecond (channel, data1, offset, out); // R10, likewise
+        takeFromSecond (channel, data1, offset, out); // R10, off before reusing the note
     }
 
     MidiEvent e;
@@ -308,21 +295,7 @@ void OutputStage::emit (Track track, int offset, int status, int channel, int da
         && soloFreeze == Freeze::On && soloDrone.channel == (channel & 0x0F))
         return;
 
-    if (heldBack (track, status, channel & 0x0F, data1))   // R8e
-        return;
-
     emitAlways (offset, status, channel, data1, data2, out);
-}
-
-bool OutputStage::heldBack (Track track, int status, int channel, int data1) const noexcept
-{
-    if (status != 0xE0 && ! (status == 0xB0 && data1 == kFadeController))
-        return false;
-
-    if (! tailOn (channel))
-        return false;
-
-    return track == Track::Solo ? cur.note < 0 : ! harmActive;
 }
 
 bool OutputStage::soloHas (int channel, int note) const noexcept
@@ -362,7 +335,6 @@ void OutputStage::process (const MidiEvent* in, int numIn, float levelDb, const 
     chordNow = pendingChord;
 
     // 2.2
-    ++hopCounter;
     if (settings.glissLock)
     {
         // R4g: a new attack is a note-on while the tracker has no note (fresh, or after its note-off).
@@ -396,7 +368,7 @@ void OutputStage::process (const MidiEvent* in, int numIn, float levelDb, const 
         const bool keep = smartOpen && harmActive && cfg.smartDynamics && settings.smartThresholdDb == cfg.smartThresholdDb;
         smartOpen = ! settings.smartDynamics || levelDb >= db - (keep ? 3.0f : 0.0f);
     }
-    else if (smartOpen || priorSmart.count > 0)
+    else if (smartOpen || priorSmart.current.melody >= 0)
     {
         smartOpen = false;
         priorSmart = {};
@@ -407,7 +379,6 @@ void OutputStage::process (const MidiEvent* in, int numIn, float levelDb, const 
     if (newChord && chordsOn())
         applyChordChange (offset, out);                // R9c
 
-    advanceTails (offset, out);
 
     for (int i = 0; i < numIn; ++i)
     {
@@ -479,8 +450,11 @@ void OutputStage::process (const MidiEvent* in, int numIn, float levelDb, const 
 
     // 2.3 R7f: step freezing. The frozen harmony is let go before this hop's harmony changes
     // go out (and the second note's voices follow it), and the harmony as it is then is taken.
-    // R7g: no deferred capture. Releasing in silence ends the drone now.
-    const bool refreeze = harmRefreeze;
+    // R7g: triadCount_ is the live harmony, unlike triadCount() which may
+    // report the drone. Never send an intermediate Note-Off while waiting.
+    const bool refreeze = harmRefreeze && (triadCount_ > 0 || graceRemaining <= 0 || ! cfg.triad || ! cfg.enabled);
+    if (harmRefreeze && ! refreeze)
+        --graceRemaining;
     if (refreeze)
     {
         harmRefreeze = false;
@@ -488,7 +462,7 @@ void OutputStage::process (const MidiEvent* in, int numIn, float levelDb, const 
     }
 
     updateHarmony (offset, out);
-    if (wasOpen != smartOpen && harmActive && smartActive (cfg) && cfg.smartChord >= SmartChord::Seventh)
+    if (wasOpen != smartOpen && harmActive && smartActive (cfg) && (cfg.smartSeventh || cfg.smartNinth || cfg.smartAdd9))
         revoice (offset, out);
     updateSecond (offset, out);                         // R10
 
@@ -508,7 +482,6 @@ void OutputStage::releaseAll (int offset, MidiEventList& out)
     const int  droneChannel = harmDroneChan;
 
     endSecond (offset, out);                          // R10
-    flushTails (offset, out);
     endVoice (old, offset, out);
     endVoice (cur, offset, out);
     endTriad (offset, out);
@@ -526,6 +499,7 @@ void OutputStage::releaseAll (int offset, MidiEventList& out)
                 emitAlways (offset, 0x80, droneChannel, harmDrone[i], 0, out);
     harmDroneCount = 0;
     harmRefreeze = false;   // 2.3
+    graceRemaining = 0;
 
     soloFreeze = haveCfg && cfg.freezeSolo ? Freeze::Armed : Freeze::Off;
     harmFreeze = haveCfg && cfg.freezeHarmony && ! cfg.freezeStepMode ? Freeze::Armed : Freeze::Off;
@@ -599,6 +573,7 @@ void OutputStage::applySettings (const Settings& s, int offset, MidiEventList& o
         scaleMask = filterMask (cfg);
         soloFreeze = cfg.freezeSolo ? Freeze::Armed : Freeze::Off;
         harmRefreeze = cfg.freezeHarmony && cfg.freezeStepMode;
+        graceRemaining = harmRefreeze ? (int) std::lround (clampf (n.freezeGraceMs, 0, 300) * 0.001 * hopRate) : 0;
         harmFreeze = cfg.freezeHarmony && ! harmRefreeze ? Freeze::Armed : Freeze::Off;
         if (cfg.mpe)
             sendMpeZone (15, offset, out);
@@ -613,9 +588,7 @@ void OutputStage::applySettings (const Settings& s, int offset, MidiEventList& o
                          || n.pentatonic != cfg.pentatonic || n.pentaSustain != cfg.pentaSustain
                          || n.pentaFilter != cfg.pentaFilter || sourceChanged;
     const bool smartChanged = smartActive (n) != smartActive (cfg)
-                           || (smartActive (n) && (n.smartChord != cfg.smartChord || n.smartMelodyTop != cfg.smartMelodyTop
-                               || n.smartLeading != cfg.smartLeading || n.smartDrop2 != cfg.smartDrop2
-                               || n.rootInHarmony != cfg.rootInHarmony));
+                           || (smartActive (n) && smart::changed (n, cfg));
     const bool triadChanged = smartChanged || n.triad != cfg.triad
                            || n.triadChannel != cfg.triadChannel || n.voicing != cfg.voicing
                            || n.harmonyMode != cfg.harmonyMode || harmonyMask (n) != harmonyMask (cfg) || sourceChanged;
@@ -624,12 +597,15 @@ void OutputStage::applySettings (const Settings& s, int offset, MidiEventList& o
 
     if (! keyChanged && ! triadChanged && ! channelChanged)
     {
+        const bool updateLevel = std::abs (n.harmonyOffset - cfg.harmonyOffset) > 1.0e-6f;
         cfg = n;
         scaleMask = filterMask (cfg);
+        if (updateLevel && mirror())
+            for (int k = 0; k < kDynCount; ++k)
+                if (sentDyn[k] >= 0 && harmonyController (sentDyn[k]) != triadDyn[k])
+                    mirrorDynamics (k, sentDyn[k], offset, out);
         return;
     }
-
-    flushTails (offset, out);                         // R8f
 
     if (mpeChanged)
     {
@@ -755,9 +731,20 @@ void OutputStage::applyFreeze (const Settings& n, int offset, MidiEventList& out
     // note. A sounding frozen chord survives switching modes.
     if (n.freezeStepMode && harmFreeze == Freeze::Armed)
         harmFreeze = Freeze::Off;
+    if (cfg.freezeStepMode && ! n.freezeStepMode && harmRefreeze)
+    {
+        // A pending press becomes a normal Hold, or keeps the old drone.
+        harmRefreeze = false;
+        graceRemaining = 0;
+        if (n.freezeHarmony && harmFreeze == Freeze::Off)
+            harmFreeze = Freeze::Armed;
+    }
     if (n.freezeHarmony && (n.freezeHarmonyStep != cfg.freezeHarmonyStep
                             || (n.freezeStepMode && ! cfg.freezeHarmony)))
+    {
         harmRefreeze = true;
+        graceRemaining = n.freezeStepMode ? (int) std::lround (clampf (n.freezeGraceMs, 0, 300) * 0.001 * hopRate) : 0;
+    }
     else if (n.freezeHarmony != cfg.freezeHarmony)
     {
         if (! n.freezeHarmony)
@@ -803,7 +790,7 @@ void OutputStage::handle (const MidiEvent& e, bool noteOnAhead, float levelDb, i
                     // Legato from the tracker: new note on, then its note-off for the old one.
                     // R4g: a harmony the glissando lock holds carries on with the new note.
                     if (! harmonyHeld())
-                        endTriad (offset, out, overlapHops(), false);
+                        endTriad (offset, out);
                     old = cur;
                     cur = Voice();
                 }
@@ -828,14 +815,14 @@ void OutputStage::handle (const MidiEvent& e, bool noteOnAhead, float levelDb, i
     {
         if (old.note >= 0 && old.src == data1)
         {
-            endVoice (old, offset, out, overlapHops(), cfg.mpe);      // R8a
+            endVoice (old, offset, out);
         }
         else if (cur.note >= 0 && ! cur.held && cur.src == data1)
         {
             if (canHold() && levelDb >= cfg.gateOffDb)
                 beginHold (offset, out);
             else
-                endVoice (cur, offset, out, releaseHops(), true);     // R8b
+                endVoice (cur, offset, out);
         }
         // else: this note was never sent
 
@@ -867,7 +854,7 @@ void OutputStage::handle (const MidiEvent& e, bool noteOnAhead, float levelDb, i
             return;
         }
 
-        if (soloFreeze != Freeze::On && ! heldBack (Track::Solo, status, channel, data1))
+        if (soloFreeze != Freeze::On)
             append (e, out);                          // R0: exactly as it came
         sentBend14 = srcBend14;
         mirrorBend (offset, out);
@@ -880,7 +867,7 @@ void OutputStage::handle (const MidiEvent& e, bool noteOnAhead, float levelDb, i
 
         if (! cfg.mpe)
         {
-            if (soloFreeze != Freeze::On && ! heldBack (Track::Solo, status, channel, data1))
+            if (soloFreeze != Freeze::On)
                 append (e, out);
         }
         else if (k < 0)
@@ -920,18 +907,15 @@ void OutputStage::handle (const MidiEvent& e, bool noteOnAhead, float levelDb, i
 //==============================================================================
 void OutputStage::startMain (int note, int vel, int srcNoteFor, int channel, int offset, MidiEventList& out)
 {
+    if (smartActive (cfg))
+        ++smartAttack;
     velocity = clampi (vel, 1, 127);
     cur.note = note;
     cur.channel = channel & 0x0F;
     cur.src = srcNoteFor;
     cur.held = false;
-    cur.born = hopCounter;
     lastMainChannel = cur.channel;
 
-    if (soloFreeze != Freeze::On)
-        stopFades (cur.channel, offset, out);         // R8c
-
-    // What the channel really has: a bend may have been held back while a note rang on there.
     sentBend14 = chanBend[cur.channel];
 
     if (cfg.mpe)
@@ -959,7 +943,7 @@ void OutputStage::startMain (int note, int vel, int srcNoteFor, int channel, int
     beginHarmony (offset, out);
 }
 
-void OutputStage::endVoice (Voice& v, int offset, MidiEventList& out, int tailHops, bool fade)
+void OutputStage::endVoice (Voice& v, int offset, MidiEventList& out)
 {
     if (&v == &cur)
         harmWaiting = false;                          // R9e: the note ended, nothing starts
@@ -967,22 +951,12 @@ void OutputStage::endVoice (Voice& v, int offset, MidiEventList& out, int tailHo
     if (v.note < 0)
         return;
 
-    if (shortNote (v.born))
-        tailHops = 0;                                 // R8g: a short note is not stretched
-
-    // R8: the note rings on instead of ending - unless it is not really sounding (frozen track, R7).
-    // No fade on a channel that holds frozen harmony notes (R4f): they would be faded too (R7).
-    if (tailHops > 0 && soloFreeze != Freeze::On && ! frozenHas (v.channel, v.note))
-        startTail (v.channel, &v.note, 1, tailHops,
-                   fade && ! (harmFreeze == Freeze::On && harmDroneCount > 0 && harmDroneChan == v.channel), offset, out);
-    else
-        emit (Track::Solo, offset, 0x80, v.channel, v.note, 0, out);
-
+    emit (Track::Solo, offset, 0x80, v.channel, v.note, 0, out);
     const bool wasCurrent = &v == &cur;
     v = Voice();
 
     if (wasCurrent)
-        endTriad (offset, out, tailHops, fade);
+        endTriad (offset, out);
 }
 
 void OutputStage::beginHold (int offset, MidiEventList& out)
@@ -1091,7 +1065,8 @@ int OutputStage::harmonyController (int value) const noexcept
     // scales the companions' CCs after channel assignment.
     const bool mayPlayRoot = cfg.rootInHarmony && (cfg.lowerZone() || smartActive (cfg)
         || chordsOn() || (harmonyMask (cfg) & scale::maskBit (0)) != 0);
-    return mayPlayRoot ? value : forHarmony (value);
+    const bool secondString = cfg.doubleString && cfg.doubleChannel == cfg.triadChannel;
+    return mayPlayRoot || secondString ? value : forHarmony (value);
 }
 
 int OutputStage::forHarmony (int value) const noexcept
@@ -1169,7 +1144,7 @@ void OutputStage::updateHarmony (int offset, MidiEventList& out)
 
     if (++harmCount >= settleHops || step)            // R4c
     {
-        endTriad (offset, out, overlapHops(), false);
+        endTriad (offset, out);
         harmRoot = nearest;
         harmCand = -1;
         harmCount = 0;
@@ -1189,10 +1164,6 @@ void OutputStage::startTriad (int offset, MidiEventList& out)
     const scale::Voices v = voicesFor (harmRoot, cfg, harmTargets, &priorSmart);
     triadChan = cfg.triadChannel - 1;
     harmActive = true;
-    harmBorn = hopCounter;
-
-    if (harmFreeze != Freeze::On)
-        stopFades (triadChan, offset, out);           // R8c
 
     if (ownChannel)
     {
@@ -1230,30 +1201,10 @@ void OutputStage::startTriad (int offset, MidiEventList& out)
         captureHarmony (offset, out);                 // R7a
 }
 
-void OutputStage::endTriad (int offset, MidiEventList& out, int tailHops, bool fade)
+void OutputStage::endTriad (int offset, MidiEventList& out)
 {
-    if (shortNote (harmBorn))
-        tailHops = 0;                                 // R8g
-
-    if (tailHops > 0 && harmFreeze != Freeze::On)
-    {
-        // R8: the voices ring on. A voice a frozen note stands for (R7e) is not sounding by itself.
-        int ringing[scale::kMaxVoices];
-        int count = 0;
-        for (int i = 0; i < triadCount_; ++i)
-            if (! frozenHas (triadChan, triadNotes[i]))
-                ringing[count++] = triadNotes[i];
-
-        // R7e: no fade on a channel that holds a frozen solo note - it would fade that note as well.
-        const bool canFade = fade && ! (soloFreeze == Freeze::On && soloDrone.channel == triadChan);
-        startTail (triadChan, ringing, count, tailHops, canFade, offset, out);
-    }
-    else
-    {
-        for (int i = 0; i < triadCount_; ++i)
-            emit (Track::Harmony, offset, 0x80, triadChan, triadNotes[i], 0, out);
-    }
-
+    for (int i = 0; i < triadCount_; ++i)
+        emit (Track::Harmony, offset, 0x80, triadChan, triadNotes[i], 0, out);
     triadCount_ = 0;
     harmActive = false;
 }
@@ -1294,7 +1245,6 @@ void OutputStage::captureSolo (int offset, MidiEventList& out)
     if (old.note >= 0)
         endVoice (old, offset, out);                  // its note-off would be swallowed otherwise
 
-    flushTailsOn (cur.channel, offset, out);
     soloDrone = cur;
     soloFreeze = Freeze::On;
 }
@@ -1338,10 +1288,8 @@ void OutputStage::releaseSolo (int offset, MidiEventList& out)
     }
 }
 
-void OutputStage::captureHarmony (int offset, MidiEventList& out)
+void OutputStage::captureHarmony (int, MidiEventList&)
 {
-    flushTailsOn (triadChan, offset, out);
-
     harmDroneCount = triadCount_;
     harmDroneChan = triadChan;
     harmDroneRoot = harmRoot;
@@ -1357,6 +1305,7 @@ void OutputStage::releaseHarmony (int offset, MidiEventList& out)
     const bool wasOn = harmFreeze == Freeze::On;
     harmFreeze = Freeze::Off;
     harmRefreeze = false;   // 2.3
+    graceRemaining = 0;
     if (! wasOn)
         return;
 
@@ -1393,244 +1342,9 @@ void OutputStage::releaseHarmony (int offset, MidiEventList& out)
 }
 
 //==============================================================================
-// Ringing on (R8)
-
-int OutputStage::overlapHops() const noexcept
-{
-    return (int) std::lround (clampf (cfg.overlapMs, 0.0f, 1500.0f) * 0.001 * hopRate);
-}
-
-int OutputStage::releaseHops() const noexcept
-{
-    return (int) std::lround (clampf (cfg.releaseMs, 0.0f, 3000.0f) * 0.001 * hopRate);
-}
-
 int OutputStage::harmonyVelocity (int note) const noexcept
 {
     return std::max (1, note == harmRoot ? velocity : forHarmony (velocity));
-}
-
-bool OutputStage::tailOn (int channel) const noexcept
-{
-    for (const Tail& t : tails)
-        if (t.active && t.channel == channel)
-            return true;
-    return false;
-}
-
-/** The expression value the channel should have when nothing is fading there. */
-int OutputStage::liveExpression (int channel) const noexcept
-{
-    constexpr int k = 2;   // index of controller 11 among the dynamics controllers
-
-    if (mirror() && channel == cfg.triadChannel - 1)
-        return triadDyn[k] >= 0 ? triadDyn[k] : kDynNeutral[k];
-
-    const bool solo = cur.note >= 0 ? cur.channel == channel : (! cfg.mpe && channel == cfg.midiChannel - 1);
-    return solo && sentDyn[k] >= 0 ? sentDyn[k] : kDynNeutral[k];
-}
-
-void OutputStage::startTail (int channel, const int* notes, int count, int hops, bool fade, int offset, MidiEventList& out)
-{
-    if (count <= 0)
-        return;
-
-    Tail* slot = nullptr;
-    for (Tail& t : tails)
-    {
-        if (! t.active)
-        {
-            slot = &t;
-            break;
-        }
-    }
-
-    if (slot == nullptr)
-    {
-        // All in use: the one that has least left gives way.
-        slot = &tails[0];
-        for (Tail& t : tails)
-            if (t.total - t.hops < slot->total - slot->hops)
-                slot = &t;
-        finishTail (*slot, offset, out);
-    }
-
-    // One fade per channel: the controller can only follow the newest. What rings there
-    // already is faded with it, so it ends with it too - it must not come back at full level
-    // when the controller is restored.
-    if (fade)
-        for (Tail& t : tails)
-            if (t.active && t.channel == channel)
-            {
-                t.fade = false;
-                t.total = std::min (t.total, t.hops + std::max (1, hops));
-            }
-
-    Tail& t = *slot;
-    t.active = true;
-    t.channel = channel;
-    t.count = std::min (count, scale::kMaxVoices);
-    for (int i = 0; i < t.count; ++i)
-        t.notes[i] = notes[i];
-    t.hops = 0;
-    t.total = std::max (1, hops);
-    t.fade = fade;
-    t.startValue = chanDyn[channel][2] >= 0 ? chanDyn[channel][2] : kDynNeutral[2];
-    t.lastValue = t.startValue;
-    // R8c: with mpe the loudness of a note may hang on its channel pressure, so that is faded too.
-    t.startPressure = fade && cfg.mpe ? chanPressure[channel] : -1;
-    t.lastPressure = t.startPressure;
-}
-
-void OutputStage::finishTail (Tail& t, int offset, MidiEventList& out)
-{
-    if (! t.active)
-        return;
-
-    for (int i = 0; i < t.count; ++i)
-        if (! frozenHas (t.channel, t.notes[i]))      // R7e
-            emitAlways (offset, 0x80, t.channel, t.notes[i], 0, out);
-
-    const bool faded = t.fade;
-    const int channel = t.channel;
-    t = Tail();
-
-    // The channel gets back what it would have had without the fade - once everything that
-    // was faded with it there has ended, so no note-off goes out at the restored level.
-    if (faded)
-    {
-        for (Tail& other : tails)
-            if (other.active && other.channel == channel)
-                finishTail (other, offset, out);
-
-        const int value = liveExpression (channel);
-        if (chanDyn[channel][2] != value)
-            emitAlways (offset, 0xB0, channel, kFadeController, value, out);
-    }
-
-    if (tailOn (channel))
-        return;
-
-    // ...and the bend and controller 11 that were held back (R8e), where no note of that track sounds now.
-    if (mirror() && channel == cfg.triadChannel - 1)
-    {
-        if (! harmActive && harmFreeze != Freeze::On && chanBend[channel] != triadBend14)
-            emitAlways (offset, 0xE0, channel, triadBend14 & 0x7F, (triadBend14 >> 7) & 0x7F, out);
-        if (! harmActive && harmFreeze != Freeze::On && triadDyn[2] >= 0 && chanDyn[channel][2] != triadDyn[2])
-            emitAlways (offset, 0xB0, channel, kFadeController, triadDyn[2], out);
-    }
-    else if (! cfg.mpe && channel == cfg.midiChannel - 1)
-    {
-        if (cur.note < 0 && soloFreeze != Freeze::On && chanBend[channel] != sentBend14)
-            emitAlways (offset, 0xE0, channel, sentBend14 & 0x7F, (sentBend14 >> 7) & 0x7F, out);
-        if (cur.note < 0 && soloFreeze != Freeze::On && sentDyn[2] >= 0 && chanDyn[channel][2] != sentDyn[2])
-            emitAlways (offset, 0xB0, channel, kFadeController, sentDyn[2], out);
-    }
-}
-
-void OutputStage::advanceTails (int offset, MidiEventList& out)
-{
-    for (Tail& t : tails)
-    {
-        if (! t.active)
-            continue;
-
-        ++t.hops;
-
-        if (t.fade)
-        {
-            const int value = t.startValue * std::max (0, t.total - t.hops) / t.total;
-            if (value != t.lastValue)
-            {
-                emitAlways (offset, 0xB0, t.channel, kFadeController, value, out);
-                t.lastValue = value;
-            }
-
-            if (t.startPressure > 0)
-            {
-                const int pressure = t.startPressure * std::max (0, t.total - t.hops) / t.total;
-                if (pressure != t.lastPressure)
-                {
-                    emitAlways (offset, 0xD0, t.channel, pressure, 0, out);
-                    t.lastPressure = pressure;
-                }
-            }
-        }
-
-        if (t.hops >= t.total)
-            finishTail (t, offset, out);
-    }
-}
-
-void OutputStage::stopFades (int channel, int offset, MidiEventList& out)
-{
-    // R8c: a new note on this channel. What rings on there stops fading - the
-    // controller is the new note's now - and has the overlap time left at most.
-    // Controller 11 may also have been held back behind a tail that did not fade (R8e).
-    const int limit = overlapHops();
-    bool upToDate = soloFreeze == Freeze::On && soloDrone.channel == channel;   // R7e: not onto a frozen solo note
-
-    for (Tail& t : tails)
-    {
-        if (! t.active || t.channel != channel)
-            continue;
-
-        if (t.fade || ! upToDate)
-        {
-            t.fade = false;
-            upToDate = true;
-            const int value = liveExpression (channel);
-            const int have = chanDyn[channel][2] >= 0 ? chanDyn[channel][2] : kDynNeutral[2];
-            if (have != value)
-                emitAlways (offset, 0xB0, channel, kFadeController, value, out);
-        }
-
-        t.total = std::min (t.total, t.hops + limit);
-        if (t.hops >= t.total)
-            finishTail (t, offset, out);
-    }
-}
-
-void OutputStage::takeFromTails (int channel, int note, int offset, MidiEventList& out)
-{
-    for (Tail& t : tails)
-    {
-        if (! t.active || t.channel != channel)
-            continue;
-
-        for (int i = 0; i < t.count; ++i)
-        {
-            if (t.notes[i] != note)
-                continue;
-
-            MidiEvent e;
-            e.sampleOffset = offset;
-            e.size = 3;
-            e.bytes[0] = (uint8_t) (0x80 | channel);
-            e.bytes[1] = (uint8_t) note;
-            e.bytes[2] = 0;
-            append (e, out);
-
-            t.notes[i] = t.notes[--t.count];
-            --i;
-        }
-
-        if (t.count == 0)
-            finishTail (t, offset, out);
-    }
-}
-
-void OutputStage::flushTails (int offset, MidiEventList& out)
-{
-    for (Tail& t : tails)
-        finishTail (t, offset, out);
-}
-
-void OutputStage::flushTailsOn (int channel, int offset, MidiEventList& out)
-{
-    for (Tail& t : tails)
-        if (t.active && t.channel == channel)
-            finishTail (t, offset, out);
 }
 
 //==============================================================================
@@ -1701,7 +1415,6 @@ void OutputStage::updateSecond (int offset, MidiEventList& out)
         emitAlways (offset, 0x90, channel, note, secondVel, out);
         second.note = note;
         second.channel = channel;
-        second.born = hopCounter;
     }
 
     for (int k = 0; k < count; ++k)
@@ -1765,8 +1478,7 @@ bool OutputStage::channelBusy (int channel) const noexcept
         || (old.note >= 0 && old.channel == channel)
         || (soloFreeze == Freeze::On && soloDrone.channel == channel)
         || (cfg.triad && channel == cfg.triadChannel - 1)
-        || (harmFreeze == Freeze::On && harmDroneCount > 0 && harmDroneChan == channel)
-        || tailOn (channel);
+        || (harmFreeze == Freeze::On && harmDroneCount > 0 && harmDroneChan == channel);
 }
 
 int OutputStage::allocChannel() noexcept

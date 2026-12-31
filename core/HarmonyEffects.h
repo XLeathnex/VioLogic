@@ -1,5 +1,5 @@
-// 2.6: the wet bus, before the stereo limiter. Dry audio never enters this
-// processor. The ordinary and double-string shifters use the same DSP.
+// Shared by the ordinary and double-string shifters before the stereo
+// limiter. The solo input is a send only, never a second direct monitor.
 #pragma once
 
 #include "Types.h"
@@ -17,8 +17,10 @@ public:
     void reset() noexcept;
 
     /** Once per block. False means bypass, including a completed fade-out. */
-    bool configure (const Settings&, bool playing, bool chordChange = false) noexcept;
-    void process (double& left, double& right) noexcept;
+    bool configure (const Settings&) noexcept;
+    /** Stereo harmony bus in/out. The live unison already present in the
+        harmony is subtracted from the send when the solo is selected too. */
+    void process (double& left, double& right, float solo = 0, float rootL = 0, float rootR = 0) noexcept;
 
 private:
     // A logical reset invalidates all history without clearing a large buffer
@@ -51,6 +53,17 @@ private:
         void render (float inputL, float inputR, float& l, float& r, float smooth) noexcept;
     } room;
 
+    // A widening, moving diffuser on the particles only. It feeds both
+    // the direct grain return and the same room as the ungranulated voices.
+    struct Veil
+    {
+        Line scatter[2][6], drift[2];
+        float low[2][2] {}, cutoff = 0;
+        double phase = 0, step = 0;
+        void reset() noexcept;
+        void render (float& left, float& right, float softness, float depth, float fs) noexcept;
+    } veil;
+
     struct Particle
     {
         double delay = 0, step = 0;
@@ -65,7 +78,7 @@ private:
         std::array<Particle, 24> particles {};
         int count = 0, countdown = 0, mode = 0, time = 0;
         int loopTakes = 0, loopAge = 0;
-        float activity = 0, repeat = 0, envelope = 0, follower = 0;
+        float activity = 0, repeat = 0, envelope = 0, follower = 0, softness = 0;
         double phase = 0, phaseStep = 0;
         bool octaves = false, active = false;
         uint32_t seed = 0;
@@ -77,9 +90,9 @@ private:
 
     float fs = 48000, ramp = 0, smooth = 0;
     float mix = 0, space = 0, grains = 0, mixTarget = 0, spaceTarget = 0, grainsTarget = 0;
-    float transition = 0, transitionStep = 0;
-    float returnLevel = 1;
-    bool first = true, wasPlaying = false, overlap = false, release = false;
+    float returnLevel = 0, bowLevel = 0, grainDuck = 0, duckTarget = 0;
+    float soloSend = 0, soloTarget = 0, harmonySend = 0, harmonyTarget = 0;
+    bool first = true;
 };
 
 } // namespace vm

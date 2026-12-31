@@ -2,6 +2,48 @@
 
 Der Abschnitt einer Version erscheint in der App unter Einstellungen, wenn man die Version auswählt.
 
+## 2.7.0
+
+- **Smart Voicing** spielt standardmäßig Dreiklänge. Die Schalter für 7, 7/9, add9,
+  sus2 und sus4 erlauben Erweiterungen, wenn sie zu Tonart und Melodieverlauf passen.
+  Mit **Klangfarbe** regelst du, wie häufig sie erklingen. **Powerchord** spielt nur
+  Grundton und Quinte. Neu sind auch die Melodierollen Automatisch, Terz und Quinte,
+  ein begrenzbares Register und der Schalter „Grundton im Bass“.
+- **Harmonie halten** wartet im Step-Modus bei Stille auf den Bogenansatz. Die
+  **Mute-Toleranz** unter Tracking-Filter reicht von 0 bis 300 ms, ab Werk 100 ms.
+  Ein erkannter Akkord wird sofort übernommen. Bleibt es still, endet die gehaltene
+  Harmonie. 0 ms löst wie bisher sofort. Das Sound-Preset speichert die Zeit.
+- **Leersaiten-Dämpfung** gibt einem neuen Bogenansatz schon bei der Tonerkennung
+  Vorrang. Dadurch profitieren auch die Tonanzeige und die Grafik.
+- **Hall / Crazy-Grains** hat vier gemeinsame Ziele pro Sound-Preset. Wähle Solo
+  und Harmonien für Audio und MIDI getrennt aus. Audio · Solo funktioniert auch bei
+  ausgeschaltetem Harmonizer und liefert dann nur den Effekt. Auf MIDI steuert der
+  Hall-Mix CC 91. Das Zielinstrument muss diesen Controller unterstützen. Getrennter
+  Hall braucht getrennte Kanäle. Crazy-Grains erzeugt bis zu acht zusätzliche kurze
+  MIDI-Noten gleichzeitig. Die gespielten Noten haben Vorrang.
+- **Space** erreicht bei 30 % das bisherige Maximum. Darüber gehen die Partikel in
+  eine breite, weichere Stereofläche über. Probiere „Polarlicht“ mit 90 % Space.
+  **Grain-Ducking** nimmt die Wolke während des Strichs zurück und lässt sie in
+  Pausen anschwellen. Bei MIDI senkt es die Anschlagstärke neuer Partikel.
+- **Harmonie-Offset** wirkt bei hohen Audiopegeln auch im Limiter. Im Test mit −50 %
+  halbierte sich der Pegel der Begleitstimmen, der Grundton blieb gleich laut.
+  Auf eigenen MIDI-Kanälen reagieren die Dynamik-Controller auch während einer Note.
+  Auf einem gemeinsamen Kanal greift die Absenkung beim nächsten Anschlag über die
+  Velocity. Die hörbare Wirkung hängt vom MIDI-Instrument ab.
+- **Ältere Presets** bleiben lesbar. VioLogic rechnet Space beim Laden um und übernimmt
+  die bisherige Smart-Erweiterung als Freigabe. **Ausklingen und Spielüberlappung
+  entfallen vollständig**. Sounds, die diese Zeiten genutzt haben, enden jetzt
+  früher. Aktiviere bei Bedarf Hall oder Crazy-Grains und speichere den Sound erneut.
+
+**Messungen mit synthetischen Signalen.** Bei 108 Saitenwechseln mit einer 4 bis 8 dB
+leiseren Folgenote sank die mittlere Zeit bis zum MIDI-Einsatz von 142,2 auf 31,5 ms.
+Alle Zielnoten kamen an, ohne zusätzliche Fehltöne. Mit Werkseinstellungen blieben
+die MIDI-Listen für je 24 Töne bei 44,1 und 48 kHz gegenüber 2.6.0 bytegleich.
+Die Stereoausgabe unterschied sich nur kurz nach den Tonenden, weil die bisherigen
+Ausklangschleifen entfallen. Die Originalaufnahmen der Geige lagen zum Vergleich
+nicht vor. Die Hörprüfung mit der Geige und der Bühnentest von Krächz-Filter,
+BlackHole 16ch und MainStage bei 44,1 kHz und 128 Samples stehen aus.
+
 ## 2.6.0
 
 - **Hall / Crazy-Grains** im Audio-Harmonizer mit vier Startklängen. Holzsaal liefert dichten

@@ -22,6 +22,7 @@ public:
         float jumpWindowMs = 80.0f;                           // 10 .. 200
         float jumpLockMs = 50.0f;                             // 20 .. 150
         float bridgeMs = 30.0f;                               // 0 .. 200
+        float freezeGraceMs = 100.0f;                         // Step tolerance, 0 .. 300
         bool  bleedOn = false;                                // 2.3: open-string bleed suppression
         float bleedStrength = 0.75f;                          // 2.4: 0 .. 1
         float bleedWindowMs = 900.0f;                         // 2.4: 100 .. 2500
@@ -60,7 +61,7 @@ private:
     bool jumpLocked = false;   // 2.2
     juce::StringArray unlockedTips;   // the jump guard's tooltips while it is not locked
     Switch attackSwitch, sustainSwitch, jumpSwitch, bleedSwitch;   // 2.3: bleedSwitch
-    juce::Slider attackSlider, sustainSlider, intervalSlider, windowSlider, lockSlider, bridgeSlider;
+    juce::Slider attackSlider, sustainSlider, intervalSlider, windowSlider, lockSlider, bridgeSlider, graceSlider;
     juce::Slider strengthSlider, decaySlider;                        // 2.4
     juce::TextButton retriggerButtons[3];                            // 2.4: Niedrig | Mittel | Hoch
     ButtonRow retriggerRow;

@@ -234,8 +234,6 @@ void applyLowestLatency (Settings& e) noexcept
     e.bendMode = BendMode::Continuous;
     e.vibratoSmoothing = 0.0f;
     e.dynamicsSmoothingMs = 0.0f;
-    e.overlapMs = 0.0f;
-    e.releaseMs = 0.0f;
 }
 
 //==============================================================================

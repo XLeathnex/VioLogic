@@ -27,7 +27,8 @@ namespace
     constexpr int kSep4Y = 412;                          // 2.3
     constexpr int kGroup5Y = 424;                        // 2.3: Leersaiten-Daempfung, row to 472
     constexpr int kBleedRow1Y = 482;                     // 2.4: its sub rows, 482, 510, 538 (to 562)
-    constexpr int kHeight = kBleedRow1Y + 2 * kSubRowPitch + kSubRowH + kHeadingY;   // 576
+    constexpr int kGraceY = kBleedRow1Y + 3 * kSubRowPitch + 8;
+    constexpr int kHeight = kGraceY + kRowOffset + kRowH + kHeadingY;
 
     // Sub rows: name left (110), slider, value right (76).
     constexpr int kSubNameW = 110, kSubValueW = 76, kSubGap = 6;
@@ -107,6 +108,10 @@ TrackingPanel::TrackingPanel (const Values& v)
                     "solange der Pegel \xc3\xbc" "ber der Out-Schwelle bleibt. Auf den tiefen Saiten wirkt sie erst ab etwa 45 ms, "
                     "weil dort ohnehin so lange gewartet wird."));
 
+    setupSlider (graceSlider, 0.0, 300.0, 1.0, 100.0,
+                 U ("Step wartet beim gleichzeitigen Treten und Anstreichen so lange auf einen erkannten Akkord. "
+                    "Bleibt es still, endet die Harmonie. 0 ms löst sofort. Im Sound-Preset gespeichert."));
+    graceSlider.setValue (current.freezeGraceMs, juce::dontSendNotification);
     attackSwitch.set (current.attackOn);
     sustainSwitch.set (current.sustainOn);
     jumpSwitch.set (current.jumpOn);
@@ -209,6 +214,7 @@ void TrackingPanel::changed()
     current.jumpInterval = juce::roundToInt (intervalSlider.getValue());
     current.jumpWindowMs = (float) windowSlider.getValue();
     current.jumpLockMs = (float) lockSlider.getValue();
+    current.freezeGraceMs = (float) graceSlider.getValue();
     current.bridgeMs = (float) bridgeSlider.getValue();
     current.bleedOn = bleedSwitch.isOn();   // 2.3
     current.bleedStrength = (float) (strengthSlider.getValue() / 100.0);   // 2.4
@@ -251,6 +257,7 @@ void TrackingPanel::resized()
         y += kSubRowPitch;
     }
 
+    graceSlider.setBounds (kMargin, kGraceY + kRowOffset, kContentW, kRowH);
     bridgeSlider.setBounds (kMargin, kGroup4Y + kRowOffset, kContentW, kRowH);
     bleedSwitch.row.setBounds (kMargin, kGroup5Y + kRowOffset, kSwitchW, kRowH);   // 2.3
     strengthSlider.setBounds (kSubSliderX, kBleedRow1Y, kSubSliderW, kSubRowH);     // 2.4
@@ -293,6 +300,8 @@ void TrackingPanel::paint (juce::Graphics& g)
               kGroup2Y, current.sustainOn);
     nameLine (U ("\xc3\x9c" "berbr\xc3\xbc" "ckung (Haltezeit)"), juce::String (juce::roundToInt (bridgeSlider.getValue())) + " ms",
               kGroup4Y, true);
+    nameLine (U ("Harmonie halten · Mute-Toleranz (Step)"),
+              juce::String (juce::roundToInt (graceSlider.getValue())) + " ms", kGraceY, true);
     // 2.3: open-string bleed suppression, a switch only
     nameLine (U ("Leersaiten-D\xc3\xa4mpfung"), current.bleedOn ? U ("an") : U ("aus"), kGroup5Y, current.bleedOn);
     g.setFont (font (11.5f));

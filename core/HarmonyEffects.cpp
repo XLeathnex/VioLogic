@@ -60,12 +60,17 @@ void HarmonyEffects::prepare (double rate)
     smooth = 1.0f - std::exp (-1.0f / (0.012f * fs));
     const auto samples = [this] (float ms) { return (int) std::lround (ms * 0.001f * fs); };
     constexpr float scatterMs[2][4] { { 1.73f, 3.13f, 4.93f, 7.79f }, { 1.43f, 3.77f, 5.29f, 8.41f } };
+    constexpr float smearMs[2][6] { { 3.73f, 6.71f, 9.41f, 13.91f, 19.19f, 28.39f },
+                                     { 4.33f, 5.57f, 10.37f, 12.49f, 22.67f, 26.11f } };
     constexpr float tankMs[8] { 13.27f, 17.93f, 20.89f, 23.41f, 27.71f, 31.37f, 37.51f, 43.03f };
     for (int c = 0; c < 2; ++c)
     {
         room.pre[c].init (samples (100) + 3);
         for (int j = 0; j < 4; ++j)
             room.scatter[c][j].init (samples (scatterMs[c][j]));
+        for (int j = 0; j < 6; ++j)
+            veil.scatter[c][j].init (samples (smearMs[c][j]));
+        veil.drift[c].init (samples (12) + 3);
         // A 500 ms microloop with four repeats, plus look-back for upward shifts.
         cloud.history[c].init (samples (3500) + 8);
         cloud.filtered[c].init (samples (3500) + 8);
@@ -75,6 +80,7 @@ void HarmonyEffects::prepare (double rate)
         room.tank[j].init (samples (tankMs[j]));
         room.phaseStep[j] = (0.13 + 0.0413 * j) / fs;
     }
+    veil.step = 0.213 / fs;
     cloud.phaseStep = 0.173 / fs;
     cloud.follower = 1 - std::exp (-1.0f / (0.02f * fs));
     for (size_t j = 0; j < cloud.hann.size(); ++j)
@@ -164,6 +170,50 @@ void HarmonyEffects::Room::render (float inputL, float inputR, float& l, float& 
     r = gain * (high[1] - high[2] + high[5] - high[6]);
 }
 
+void HarmonyEffects::Veil::reset() noexcept
+{
+    phase = 0;
+    for (int c = 0; c < 2; ++c)
+    {
+        for (Line& line : scatter[c])
+            line.reset();
+        drift[c].reset();
+        low[c][0] = low[c][1] = 0;
+    }
+}
+
+void HarmonyEffects::Veil::render (float& left, float& right, float softness, float depth, float rate) noexcept
+{
+    // Complementary slow sweeps make a sustained bow spread in stereo.
+    // The parabolic oscillator avoids a trigonometric call per sample.
+    phase += step;
+    if (phase >= 1)
+        phase -= 1;
+    const double motion = 8 * phase * (1 - phase) - 1;
+    float pair[] { left, right };
+    const float g = 0.59f + 0.145f * depth;
+    for (int c = 0; c < 2; ++c)
+    {
+        float x = pair[c];
+        for (auto& line : scatter[c])
+        {
+            const float y = line.oldest() - g * x;
+            line.write (x + g * y);
+            x = y;
+        }
+        drift[c].write (x);
+        x = drift[c].readLinear (1 + rate * (0.008 + (c == 0 ? 1 : -1) * motion * depth * 0.002));
+        for (auto& pole : low[c])
+        {
+            pole = clean (pole + cutoff * (x - pole));
+            x = pole;
+        }
+        pair[c] += softness * (x - pair[c]);
+    }
+    left = pair[0];
+    right = pair[1];
+}
+
 void HarmonyEffects::Cloud::reset() noexcept
 {
     for (int c = 0; c < 2; ++c)
@@ -239,12 +289,24 @@ void HarmonyEffects::Cloud::trigger() noexcept
             taps = 2;
             break;
     }
+    // Above 30% Space start more grains and stretch their Hann windows.
+    // Preserve the microloop's rhythmic grid and repeat count, stretching
+    // the window over its neighbours instead. Bound every read by history.
+    if (softness > 0)
+    {
+        if (mode != 0)
+            countdown = std::max (1, (int) std::lround ((float) countdown / (1.0f + 0.65f * softness)));
+        const float stretch = mode == 0 ? 0.85f : 0.36f;
+        length = (int) std::lround ((float) length * (1 + stretch * softness));
+        if (mode == 4)
+            length = std::min (length, time * 2);
+    }
     for (int j = 0; j < taps && count < (int) particles.size(); ++j)
     {
         Particle& g = particles[(size_t) count++];
         g.age = 0;
         g.length = length;
-        g.edge = mode == 0 ? length - countdown : 0;
+        g.edge = mode == 0 ? std::min (length / 2, length - countdown) : 0;
         const float pan = mode == 4 ? (j == 0 ? 1 : -1) * motion * a
                            : evolving ? (random() - 0.5f + 0.5f * motion) * a : (2 * random() - 1) * a;
         g.l = 1 - std::max (0.0f, pan);
@@ -341,22 +403,29 @@ void HarmonyEffects::reset() noexcept
 {
     room.reset();
     cloud.reset();
-    mix = grains = space = transition = 0;
-    returnLevel = 1;
+    veil.reset();
+    mix = grains = space = returnLevel = bowLevel = grainDuck = 0;
     first = true;
-    wasPlaying = false;
 }
 
-bool HarmonyEffects::configure (const Settings& s, bool playing, bool chordChange) noexcept
+bool HarmonyEffects::configure (const Settings& s) noexcept
 {
-    mixTarget = s.hallEnabled ? limit (s.hallMix) : 0;
-    grainsTarget = s.crazyGrains ? limit (s.grainMix) : 0;
+    soloTarget = s.fxAudioSolo ? 1 : 0;
+    harmonyTarget = s.fxAudioHarmony && s.audioHarmony ? 1 : 0;
+    const bool audio = soloTarget > 0 || harmonyTarget > 0;
+    mixTarget = audio && s.hallEnabled ? limit (s.hallMix) : 0;
+    grainsTarget = audio && s.crazyGrains ? limit (s.grainMix) : 0;
     spaceTarget = grainsTarget > 0 ? limit (s.grainSpace) : 0;
+    duckTarget = limit (s.grainDucking);
     if (first)
     {
         mix = mixTarget;
         grains = grainsTarget;
         space = spaceTarget;
+        grainDuck = duckTarget;
+        soloSend = soloTarget;
+        harmonySend = harmonyTarget;
+        returnLevel = mix > 0 || space > 0 ? 1 : 0;
         first = false;
     }
     if (grains > 0 || grainsTarget > 0)
@@ -374,63 +443,76 @@ bool HarmonyEffects::configure (const Settings& s, bool playing, bool chordChang
         cloud.repeat = limit (s.grainRepeat);
         cloud.activity = limit (s.grainActivity);
         cloud.octaves = s.grainOctaves;
+        const float depth = limit ((spaceTarget - 0.3f) / 0.7f);
+        veil.cutoff = 1 - std::exp (-tau * (5700 - 3600 * depth) / fs);
     }
     else if (cloud.active)
+    {
         cloud.reset();
+        veil.reset();
+    }
 
     if (mix > 0 || mixTarget > 0 || space > 0 || spaceTarget > 0 || (room.active && returnLevel > 0))
-    {
         room.configure (s, fs);
-        overlap = s.hallEnabled && s.overlapMs > 0;
-        release = s.hallEnabled && s.releaseMs > 0;
-        if (wasPlaying && (! playing || chordChange))
-        {
-            const float ms = playing ? limit (s.overlapMs, 0, 1500) : limit (s.releaseMs, 0, 3000);
-            transition = ms > 0 ? 1.0f : 0;
-            transitionStep = 1.0f / std::max (1.0f, ms * 0.001f * fs);
-        }
-    }
     else if (room.active)
-    {
         room.reset();
-        transition = 0;
-    }
-    wasPlaying = playing;
     return room.active || cloud.active;
 }
 
-void HarmonyEffects::process (double& left, double& right) noexcept
+void HarmonyEffects::process (double& left, double& right, float solo, float rootL, float rootR) noexcept
 {
-    const float inL = (float) left, inR = (float) right;
     mix = advance (mix, mixTarget, ramp);
     grains = advance (grains, grainsTarget, ramp);
     space = advance (space, spaceTarget, ramp);
+    soloSend = advance (soloSend, soloTarget, ramp);
+    harmonySend = advance (harmonySend, harmonyTarget, ramp);
+    grainDuck = advance (grainDuck, duckTarget, ramp);
+
+    // Keep an unselected harmony dry. Both destinations share a single
+    // processor. An explicit wet root already represents the same violin.
+    const float harmonyL = (float) left, harmonyR = (float) right;
+    const float violin = std::isfinite (solo) ? std::clamp (solo, -16.0f, 16.0f) : 0;
+    const float inL = harmonySend * (harmonyL - soloSend * rootL) + soloSend * violin;
+    const float inR = harmonySend * (harmonyR - soloSend * rootR) + soloSend * violin;
+
     float particleL = 0, particleR = 0;
+    const float depth = limit ((space - 0.3f) / 0.7f);
     if (cloud.active)
+    {
+        // At 50% the direct tap is fully diffused. Depth keeps adding
+        // motion and progressively shifts the balance into the room.
+        const float amount = limit ((space - 0.3f) * 5);
+        cloud.softness = amount * amount * (3 - 2 * amount);
         cloud.render (inL, inR, particleL, particleR);
-    // Equal-power balances avoid losing the direct sound twice in a
-    // scene that uses both cloud and room. The limiter follows this bus.
-    const float direct = std::sqrt ((1 - grains) * (1 - mix));
+        if (cloud.softness > 0)
+            veil.render (particleL, particleR, cloud.softness, depth, fs);
+        // Sidechain from the real bow even during a frozen harmony or
+        // a wet-only return. Never lower the feedback or erase history.
+        const float peak = std::abs (violin);
+        bowLevel = clean (bowLevel + (peak - bowLevel) * (peak > bowLevel ? smooth : smooth * 0.085f));
+        const float duck = 1 - 0.76f * grainDuck * bowLevel / (bowLevel + 0.035f);
+        particleL *= duck;
+        particleR *= duck;
+    }
+
+    // Equal-power balance on selected voices only. The direct solo is
+    // deliberately left to the host's monitor and dryKill switch.
+    const float direct = 1 + harmonySend * (std::sqrt ((1 - grains) * (1 - mix)) - 1);
     const float particles = std::sqrt (grains);
-    float l = inL * direct + particleL * particles;
-    float r = inR * direct + particleR * particles;
+    const float close = particles * (1 - 0.76f * depth);
+    float l = harmonyL * direct + particleL * close;
+    float r = harmonyR * direct + particleR * close;
     if (room.active)
     {
         const float directSend = std::sqrt (mix * (1 - grains));
-        const float grainSend = space * particles;
-        // The same space for changes, endings and the grain send. With a
-        // timed overlap, let the old chord through, then lower the return
-        // during the new one. A zero release leaves the natural RT60 tail.
-        const float target = wasPlaying ? (overlap ? 0.6f + 0.4f * transition : 1)
-                                        : (release ? transition : 1);
-        // Lower the return itself on bypass, not only the send. Otherwise
-        // a long tail would be cut abruptly at the next block boundary.
-        returnLevel = advance (returnLevel, mixTarget > 0 || spaceTarget > 0 ? target : 0, ramp);
+        // At 30% this is the previous maximum. Beyond it move from
+        // distinct particles towards the continuous stereo return.
+        const float grainSend = (limit (space / 0.3f) + 0.65f * depth) * particles;
+        returnLevel = advance (returnLevel, mixTarget > 0 || spaceTarget > 0 ? 1 : 0, ramp);
         float hallL = inL, hallR = inR;
         room.render (inL * directSend + grainSend * particleL, inR * directSend + grainSend * particleR, hallL, hallR, smooth);
         l += returnLevel * hallL;
         r += returnLevel * hallR;
-        transition = std::max (0.0f, transition - transitionStep);
     }
     left = l;
     right = r;

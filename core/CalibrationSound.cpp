@@ -163,8 +163,6 @@ namespace
         s.stereoSpread = 0.0f;
         s.harmonyGainDb = 0.0f;
         s.harmonyLevelCurve = curve::flat (0.0f);   // 2.2
-        s.overlapMs = 0.0f;
-        s.releaseMs = 0.0f;
         s.formantCurve = curve::flat (k);
         s.hiCutCurve = curve::flat (16000.0f);
         s.midiChannel = 1;

@@ -99,8 +99,10 @@ public:
 
 private:
     juce::ComboBox chord, role;
-    juce::TextButton leading, drop { "Drop-2" }, dynamics;
-    juce::Slider threshold;
+    juce::TextButton leading, drop { "Drop-2" }, dynamics, bass;
+    juce::TextButton sus2 { "sus2" }, sus4 { "sus4" }, seven { "7" }, ninth { "7/9" }, add9 { "add9" };
+    juce::Slider threshold, colourAmount, lowNote, highNote;
+    void updateAvailability();
     juce::TooltipWindow tips { this, 700 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SmartVoicingPanel)

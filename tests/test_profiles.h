@@ -117,7 +117,7 @@ void profilesValues()
     other.voicing = 3;
     other.harmonyGainDb = -7.0f;
     other.dryKill = true;
-    other.releaseMs = 300.0f;
+    other.grainDucking = 0.5f;
     other.highestNote = 100;
     const auto before = other;
     v.applyTo (other);
@@ -319,18 +319,18 @@ void profilesLowestLatency()
         vm::applyLowestLatency (s);
 
         check (s.response == vm::Response::Fast && s.bendMode == vm::BendMode::Continuous && near (s.vibratoSmoothing, 0.0)
-                   && near (s.dynamicsSmoothingMs, 0.0) && near (s.overlapMs, 0.0) && near (s.releaseMs, 0.0),
-               "run %d: Lowest Latenz sets Schnell, Stufenlos and the smoothings, overlap and release to 0", run);
+                   && near (s.dynamicsSmoothingMs, 0.0),
+               "run %d: Lowest Latenz sets Schnell, Stufenlos and the smoothings to 0", run);
         check (vm::sameProfileValues (vm::ProfileValues::of (s, 0.1f), vm::ProfileValues::of (before, 0.1f)),
                "run %d: Lowest Latenz leaves the 13 profile values as they were", run);
 
-        // Nothing but its six settings changes.
+        // Nothing but its four settings changes.
         bool onlyItsOwn = true;
         for (const auto& key : differingRows (s, before))
             onlyItsOwn = onlyItsOwn && (key == "response" || key == "bendMode" || key == "vibratoSmoothing"
-                                        || key == "dynamicsSmoothingMs" || key == "overlapMs" || key == "releaseMs");
+                                        || key == "dynamicsSmoothingMs");
         check (onlyItsOwn && s.keyRoot == before.keyRoot && s.dryKill == before.dryKill && s.highestNote == 100,
-               "run %d: Lowest Latenz changes only its own six settings", run);
+               "run %d: Lowest Latenz changes only its own four settings", run);
     }
 
     // In particular the guards that 2.0 set stay: a profile with the jump guard on keeps it.

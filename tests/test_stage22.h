@@ -1,7 +1,6 @@
 // ViolinMIDI - tests for the output stage of 2.2: the harmony channel is never
 // bent (R4e), the root switch and the double-string voicing filter (R4h), the
-// glissando lock (R4g with the GlissDetector), no ringing on for short notes
-// (R8g) and the second note of the double-string beta (R10). Rule numbers refer
+// glissando lock (R4g with the GlissDetector), immediate note-offs and the second note of the double-string beta (R10). Rule numbers refer
 // to core/OutputStage.h and core/GlissDetector.h.
 //
 // Included by test_main.cpp after test_stage3.h, inside the same anonymous
@@ -411,51 +410,36 @@ inline void stageGlissLock()
 }
 
 //==============================================================================
-// 5. R8g: notes shorter than 50 ms do not ring on.
+// 5. Note length does not delay a MIDI note-off.
 inline void stageShortNotes()
 {
-    for (const int lived : { 37, 38 })   // 50 ms are 37.5 hops: 37 is short, 38 is not
+    for (const int lived : { 1, 37, 38, 500 })
     {
         char name[64];
-        std::snprintf (name, sizeof (name), "R8g: release after %d hops", lived);
+        std::snprintf (name, sizeof (name), "release after %d hops", lived);
         StageRig rig = s22Rig (name);
-        rig.s.releaseMs = 240.0f;
-        rig.s.overlapMs = 110.0f;
         rig.hop ({ noteOn (15, 60, 90) });
         for (int i = 1; i < lived; ++i)
             rig.hop();
         rig.hop ({ noteOff (15, 60) });
-        if (lived < 38)
-        {
-            rig.noteSet ("short: ends at once with its harmony", "-15:60 -16:60 -16:64 -16:67");
-            check (rig.countAll() == 0, "%s: nothing rings, found %s", rig.where().c_str(), rig.soundingText().c_str());
-        }
-        else
-        {
-            rig.notes ("long enough: rings on", "");
-            check (rig.countOn (15) == 1 && rig.countOn (16) == 3, "%s: the note and its harmony ring, found %s", rig.where().c_str(),
-                   rig.soundingText().c_str());
-            for (int i = 0; i < 200; ++i)
-                rig.hop();
-            check (rig.countAll() == 0, "%s: rung out, found %s", rig.where().c_str(), rig.soundingText().c_str());
-        }
+        rig.noteSet ("ends at once with its harmony", "-15:60 -16:60 -16:64 -16:67");
+        check (rig.countAll() == 0, "%s: no extra notes, found %s", rig.where().c_str(), rig.soundingText().c_str());
     }
 
-    {   // a passing blip in a legato line: the long note before it overlaps, the blip itself does not
-        StageRig rig = s22Rig ("R8g: legato blip");
-        rig.s.overlapMs = 110.0f;
+    {
+        StageRig rig = s22Rig ("legato blip");
         rig.hop ({ noteOn (15, 60, 90) });
         for (int i = 0; i < 100; ++i)
             rig.hop();
         rig.hop ({ noteOn (15, 61, 60), noteOff (15, 60) });
-        check (rig.sounding[14][60] && rig.sounding[14][61], "%s: C rings on beside C#", rig.where().c_str());
+        check (! rig.sounding[14][60] && rig.sounding[14][61], "%s: C ends at C#", rig.where().c_str());
         for (int i = 0; i < 10; ++i)
             rig.hop();
         rig.hop ({ noteOn (15, 62, 60), noteOff (15, 61) });
         check (stFind (rig.last, "-15:61") >= 0, "%s: the 13 ms C# ends at once: %s", rig.where().c_str(), stList (rig.last).c_str());
         for (const int n : { 61, 65, 68 })   // C#'s harmony (C# is outside C major: chromatic sizes)
             check (! rig.sounding[15][n] || n == 65, "%s: C#'s harmony note %d does not ring on", rig.where().c_str(), n);
-        s22Expect (rig, "D's harmony", 16, "60 62 64 65 67 69");   // C major still rings (its overlap), D minor on
+        s22Expect (rig, "D's harmony", 16, "62 65 69");
         for (int i = 0; i < 100; ++i)
             rig.hop();
         s22Expect (rig, "afterwards", 16, "62 65 69");

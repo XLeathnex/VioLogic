@@ -142,9 +142,8 @@ werden (README, Abschnitt „Erweitern“).
   sind einzeln lesbar.
 - **Kapitel 6** geht vom Bedienelement aus: Was macht dieser Schalter, welches Feld in `vm::Settings`
   steuert er, und mit welchen anderen Funktionen wirkt er zusammen.
-- **Kapitel 7** ist die Versionsgeschichte von 1.0.0 bis 2.4.0, **Kapitel 8** beschreibt Version 2.4
-  nach dem Code: Leersaiten-Unterdrückung, Einmessen der 1./3. Lage mit Piezo-EQ, Auto-Scale und
-  Intonationsanzeige.
+- **Kapitel 7** beschreibt die Entwicklung von 1.0.0 bis 2.4.0. **Kapitel 8** erläutert die
+  Erweiterungen bis 2.7.0. Abschnitt 8.9 enthält einen kurzen Spieltest für die neuen Funktionen.
 - **Kapitel 9 und 10** sind die Werkstatt: Build, Tests, CI, Release und die Regeln für Erweiterungen.
 - **Anhang A** ist ein Glossar, **Anhang B** die vollständige Dateikarte.
 

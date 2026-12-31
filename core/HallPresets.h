@@ -14,14 +14,14 @@ inline void applyHallPreset (Settings& s, int index) noexcept
     {
         float decay, mix, pre, damping, diffusion, low, duck;
         int mode;
-        float time, repeat, grains, space, activity;
+        float time, repeat, grains, space, activity, grainDuck;
         bool octaves;
     };
     static constexpr Scene scenes[] = {
-        { 1.65f, .22f, 14, 4900, .94f, 140, .22f, -1, 120, .25f, .25f, .20f, .15f, true  },
-        { 2.85f, .32f, 24, 9400, .79f, 230, .38f,  1,  78, .54f, .56f, .47f, .88f, false },
-        { 7.30f, .56f, 42, 5700, .98f, 180, .67f,  2, 290, .72f, .64f, .89f, .82f, true  },
-        { 5.20f, .42f, 68, 7400, .93f, 205, .46f,  4, 420, .68f, .72f, .73f, .93f, false }
+        { 1.65f, .22f, 14, 4900, .94f, 140, .22f, -1, 120, .25f, .25f, .06f, .15f, .00f, true  },
+        { 2.85f, .32f, 24, 9400, .79f, 230, .38f,  1,  78, .54f, .56f, .22f, .88f, .26f, false },
+        { 7.30f, .56f, 42, 5700, .98f, 180, .67f,  2, 290, .72f, .64f, .92f, .82f, .58f, true  },
+        { 5.20f, .42f, 68, 7400, .93f, 205, .46f,  4, 420, .68f, .72f, .52f, .93f, .37f, false }
     };
     static_assert (std::size (scenes) == std::size (hallNames));
     if (index < 0 || index >= (int) std::size (scenes))
@@ -43,5 +43,6 @@ inline void applyHallPreset (Settings& s, int index) noexcept
     s.grainSpace = scene.space;
     s.grainActivity = scene.activity;
     s.grainOctaves = scene.octaves;
+    s.grainDucking = scene.grainDuck;
 }
 } // namespace vm

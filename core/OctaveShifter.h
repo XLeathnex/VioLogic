@@ -70,7 +70,7 @@ public:
 
     /** `left`/`right` receive the output (they must not overlap the input).
         Uses harmonyTrimDb, harmonyGainDb, harmonyLevelCurve, hiCutCurve,
-        stereoSpread, dryKill, releaseMs and wet effects. Optional dryInput
+        stereoSpread, dryKill, harmonyOffset and wet effects. Optional dryInput
         bypasses the artifact gate on the direct path. */
     void process (const float* input, float* left, float* right, int numSamples, const Settings& s,
                   const float* dryInput = nullptr) noexcept;
@@ -103,7 +103,7 @@ private:
     float  muteGain = 1.0f;            // 2.3: the shifted voices' level under setMuted
     float  keyNote = 0.0f, keyNote2 = 0.0f;
     float  gate = 0.0f, rootLevel = 0.0f, rootL = 0.0f, rootR = 0.0f, gain = 0.0f, dryLevel = 0.0f, trimGain = 0.0f;
-    bool   first = true, chordChanged = false;
+    bool   first = true;
     float  offset = 0;
     HarmonyEffects effects;
 

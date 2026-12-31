@@ -90,6 +90,7 @@ void BleedGuard::disarm() noexcept
 {
     armedString = -1;
     mask = false;
+    attackSamples = attackMatches = 0;
     quietHops = goneHops = deadHops = rebowHold = 0;
     hopsFilled = recentFilled = recentPos = 0;
     ringEnergy = 0.0;
@@ -363,11 +364,15 @@ void BleedGuard::update() noexcept
             && dRise >= kAttackRiseDb && dRise >= yRise + kAttackMarginDb)
         {
             mask = true;
+            attackSamples = hop;
+            attackMatches = 0;
             quietHops = goneHops = stableHops = 0;
         }
         return;
     }
 
+    if (attackSamples < (int) (0.080 * fs))
+        attackSamples += hop;
     quietHops = restAudible && restShare >= kRestShareToMask ? 0 : quietHops + 1;
     goneHops = share < kOpenShareGone ? goneHops + 1 : 0;
     if (quietHops >= kEndHops || goneHops >= kEndHops)
@@ -392,6 +397,51 @@ bool BleedGuard::rejectTail (float pitch, bool secondary) const noexcept
     double whole = 0, residual = 0;
     windowSums (whole, residual);
     return restShare < 0.02 || whole - 0.5 * residual <= ringEnergy * std::pow (10.0, kRebowMargin[retrigger] / 10.0);
+}
+
+PitchDetector::Result BleedGuard::analyse (PitchDetector& main, float hintPeriod, bool preferHint) noexcept
+{
+    // Do the transient search before the main detector can lock to a harmonic
+    // of the old note. A quiet attack can be much weaker than the ringing
+    // string, so demand a cleaner and more stable residual instead of volume.
+    const bool fresh = attackSamples < (int) (0.080 * fs);
+    if (mask && (fresh || attackMatches >= 2) && strength > 0.0f
+        && restShare >= std::max (0.10, 0.4 * restToReplace) && quietHops == 0)
+    {
+        const auto candidate = detector.analyse (0, false, attackSamples);
+        bool usable = candidate.valid && candidate.clarity >= 0.88f && ! candidate.octaveDoubt
+                   && ! atOpen (candidate.period);
+        if (usable && restShare < kRestShareOpenNote)
+        {
+            // A sympathetic open string should not win on the attack either.
+            const float note = (float) (69.0 + 12.0 * std::log2 (fs / candidate.period / a4Hz));
+            for (int i = 0; i < strings; ++i)
+                if (std::abs (note - (float) openNotes[i]) < kOpenTolerance)
+                    usable = false;
+        }
+        const bool same = attackMatches > 0 && candidate.period <= attackPeriod * 1.018f
+                                         && attackPeriod <= candidate.period * 1.018f;
+        attackMatches = usable ? (same ? 2 : 1) : 0;
+        attackPeriod = candidate.period;
+        if (attackMatches >= 2)
+        {
+            searched = targetOk = false;
+            sumCountdown = sumAgree = 0;
+            stablePeriod = candidate.period;
+            stableHops = kStableHops;
+            ++priorityHops;
+            ++maskHopsTotal;
+            ++replacements;
+            if (decayActive())
+                ++decayHopsTotal;
+            return candidate;
+        }
+    }
+    else
+        attackMatches = 0;
+    auto result = main.analyse (hintPeriod, preferHint);
+    decide (result, hintPeriod, preferHint);
+    return result;
 }
 
 bool BleedGuard::decide (PitchDetector::Result& main, float hintPeriod, bool preferHint) noexcept

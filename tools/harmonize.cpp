@@ -2,7 +2,7 @@
 //
 //   violinmidi_harmonize in.wav|in.aiff out.wav [--settings file.txt] [--voicing N] [--key ROOT] [--scale N]
 //        [--body 0..1] [--ensemble 0..1] [--spread 0..1] [--hicut Hz] [--nodrop] [--gain dB]
-//        [--drykill] [--release ms] [--overlap ms] [--coupling 0..1] [--chromatic] [--harmony dB]
+//        [--drykill] [--coupling 0..1] [--chromatic] [--harmony dB]
 //        [--start s] [--length s] [--report]
 //        [--engine] [--block N] [--cpu] [--frames out.csv] [--smoothing 0..1] [--response 0..3]
 //
@@ -480,7 +480,7 @@ void report (const std::vector<float>& in, const std::vector<HopRow>& hops, doub
         size_t j = i;
         while (j + 1 < hops.size() && hops[j + 1].frame.sounding && hops[j + 1].note == hops[i].note) ++j;
         const double t0 = hops[i].time, t1 = hops[j].time;
-        const size_t endSample = std::min (in.size(), (size_t) ((t1 + (double) s.releaseMs * 0.001 + 0.05) * fs));
+        const size_t endSample = std::min (in.size(), (size_t) ((t1 + 0.05) * fs));
         if (t1 - t0 > 0.45)
         {
             const double a = t0 + 0.2, b = std::min (t1 - 0.1, a + 0.6);
@@ -516,22 +516,20 @@ void report (const std::vector<float>& in, const std::vector<HopRow>& hops, doub
                 worstSteadyJump = std::max (worstSteadyJump, jumpRatio (sum, sa, sb, fs, 0.0));
             }
         }
-        // End of the note: the release or the overlap into the next chord.
+        // Transition at the end of the note.
         const size_t ea = (size_t) (t1 * fs) > (size_t) (0.02 * fs) ? (size_t) ((t1 - 0.02) * fs) : 0;
         const double ref = rmsOf (sum, ea > (size_t) (0.2 * fs) ? ea - (size_t) (0.2 * fs) : 0, ea);
         worstEndJump = std::max (worstEndJump, jumpRatio (sum, ea, endSample, fs, ref * 0.03));
         if (t1 - t0 > 0.8)
         {
-            // Where the release starts: voice level 0.6 s before the end, just before it, and over the release.
+            // Compare the sustain with the transition to silence or the next note.
             const size_t e = (size_t) (t1 * fs), w = (size_t) (0.05 * fs);
             const double sustain = rmsOf (sum, e - (size_t) (0.6 * fs), e - (size_t) (0.6 * fs) + 2 * w);
-            const double rel = (double) s.releaseMs * 0.001;
             std::printf ("# note end %.2f s: voices %.1f dB at -0.6 s, %.1f dB at -0.1 s, %.1f dB at the end, "
-                         "%.1f dB at +%.2f s (half the release)\n", t1,
+                         "%.1f dB in the following 50 ms\n", t1,
                          20.0 * std::log10 (sustain + 1e-9), 20.0 * std::log10 (rmsOf (sum, e - 2 * w, e - w) + 1e-9),
                          20.0 * std::log10 (rmsOf (sum, e - w / 2, e + w / 2) + 1e-9),
-                         20.0 * std::log10 (rmsOf (sum, e + (size_t) (rel * 0.5 * fs) - w / 2, e + (size_t) (rel * 0.5 * fs) + w / 2) + 1e-9),
-                         rel * 0.5);
+                         20.0 * std::log10 (rmsOf (sum, e, e + w) + 1e-9));
         }
         i = j + 1;
     }
@@ -539,7 +537,7 @@ void report (const std::vector<float>& in, const std::vector<HopRow>& hops, doub
     for (double c : allCents) { meanAbs += std::abs (c); worst = std::max (worst, std::abs (c)); }
     if (! allCents.empty()) meanAbs /= (double) allCents.size();
     std::printf ("# voice pitch: %zu measurements, mean |error| %.1f cents, worst %.1f cents\n", allCents.size(), meanAbs, worst);
-    std::printf ("# click measure (largest step / local RMS): steady parts up to %.2f, note ends (release/overlap) up to %.2f\n",
+    std::printf ("# click measure (largest step / local RMS): steady parts up to %.2f, note ends up to %.2f\n",
                  worstSteadyJump, worstEndJump);
 }
 
@@ -552,7 +550,7 @@ int main (int argc, char** argv)
     {
         std::printf ("usage: violinmidi_harmonize in.wav|in.aiff out.wav [--settings file.txt] [--voicing N] [--key ROOT] [--scale N]\n"
                      "       [--body 0..1] [--ensemble 0..1] [--spread 0..1] [--hicut Hz] [--nodrop] [--gain dB] [--drykill]\n"
-                     "       [--release ms] [--overlap ms] [--coupling 0..1] [--chromatic] [--harmony dB]\n"
+                     "       [--coupling 0..1] [--chromatic] [--harmony dB]\n"
                      "       [--start s] [--length s] [--report]\n"
                      "  --gain is the engine's input gain (analysis only, as in violinmidi_wav);\n"
                      "  --harmony is the level of the voices (Settings::harmonyGainDb).\n");
@@ -601,8 +599,6 @@ int main (int argc, char** argv)
         else if (a == "--nodrop")    s.dropVoicing = false;
         else if (a == "--gain")      s.inputGainDb = (float) num();
         else if (a == "--harmony")   s.harmonyGainDb = (float) num();
-        else if (a == "--release")   s.releaseMs = (float) num();
-        else if (a == "--overlap")   s.overlapMs = (float) num();
         else if (a == "--coupling")  s.vibratoCoupling = (float) num();
         else if (a == "--start")     start = num();
         else if (a == "--length")    length = num();

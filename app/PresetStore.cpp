@@ -184,6 +184,12 @@ bool PresetStore::write (int slot, const juce::String& name, const juce::var& se
     doc->setProperty ("format", 1);
     doc->setProperty ("slot", slot);
     doc->setProperty ("name", cleaned);
+    // Retired controls must not be copied back as unknown future keys.
+    if (auto* values = settings.getDynamicObject())
+    {
+        values->removeProperty ("overlapMs");
+        values->removeProperty ("releaseMs");
+    }
     doc->setProperty ("settings", settings);
 
     const auto target = dir.getChildFile (fileNameFor (slot, cleaned));

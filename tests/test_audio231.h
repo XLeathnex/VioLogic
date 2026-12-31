@@ -205,8 +205,6 @@ inline void audio231OpenFifth()
             s.articulation = vm::Articulation::Strong;
             s.jumpGuard = true;
             s.jumpWindowMs = 60.0f;
-            s.overlapMs = 190.0f;
-            s.releaseMs = 340.0f;
             vm::Engine e;
             e.prepare (fs);
             vm::MidiEventList ev;

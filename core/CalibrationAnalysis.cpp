@@ -151,6 +151,7 @@ Settings probeBase (const Settings& before, int lowestNote) noexcept
     s.highestNote = Settings().highestNote;
     s.triad = false;
     s.audioHarmony = false;
+    s.hallEnabled = s.crazyGrains = false;   // measure the performance without effects or MIDI particles
     return s;
 }
 
@@ -166,9 +167,6 @@ DetectionRun runDetection (const Take& take, const Settings& settings, const std
     Settings s = neutralised (settings);
     s.triad = false;
     s.audioHarmony = false;
-    // 2.2: the musical release and overlap would move every note end to the next note-on
-    s.releaseMs = 0.0f;
-    s.overlapMs = 0.0f;
     const int channel = std::min (std::max (s.midiChannel, 1), 16) - 1;
     const double pre = prerollSec (take);
 

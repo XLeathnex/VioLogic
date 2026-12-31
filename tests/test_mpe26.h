@@ -8,8 +8,6 @@ inline void mpe26Engine()
            "R12: legacy MPE presets keep their fixed harmony channel");
     s.mpeLower = s.mpeTimbre = s.triad = true;
     s.dynamics = vm::DynamicsMode::Fixed; // pressure must not depend on CC11
-    s.overlapMs = 120.0f;
-    s.releaseMs = 210.0f;
     vm::Settings back;
     check (vm::settingsfile::fromText (vm::settingsfile::toText (s), back) && back.lowerZone() && back.mpeTimbre,
            "R12: Lower Zone and CC74 persist in a sound preset");
@@ -151,7 +149,8 @@ inline void mpe26Allocator()
     router.reset();
     stage.process (in, 2, -18.0f, s, 0, logical);
     router.hop (logical, s, stage, block, 64, -18.0f, 0, out);
-    int cc11[16] = {}, roots = 0, companions = 0;
+    int cc11[16] = {}, roots = 0, companions = 0, pressureCount = 0;
+    bool rootMember[16] = {};
     for (const auto& e : out)
     {
         const int ch = e.bytes[0] & 15;
@@ -160,12 +159,28 @@ inline void mpe26Allocator()
         if ((e.bytes[0] & 240) == 0x90)
         {
             const bool root = e.bytes[1] == 60;
+            rootMember[ch] = root;
             check (e.bytes[2] == (root ? 84 : 42) && cc11[ch] == (root ? 100 : 50),
                    "R12: note %d velocity %d, CC11 %d, root stays unattenuated", e.bytes[1], e.bytes[2], cc11[ch]);
             if (root) ++roots; else ++companions;
         }
+        if ((e.bytes[0] & 240) == 0xd0)
+        {
+            ++pressureCount;
+            check (e.bytes[1] == (rootMember[ch] ? 109 : 55),
+                   "R12: channel pressure on member %d preserves melody and unison", ch + 1);
+        }
     }
-    check (roots == 2 && companions == 2, "R12: separate members for melody, root and both companions");
+    check (roots == 2 && companions == 2 && pressureCount == 4, "R12: separate members for melody, root and both companions");
+    s.harmonyOffset = -0.25f;
+    logical.clear();
+    out.clear();
+    stage.process (nullptr, 0, -18.0f, s, 0, logical);
+    router.hop (logical, s, stage, block, 64, -18.0f, 0, out);
+    check (out.size() == 2, "R12: a live offset change only adjusts companion controllers");
+    for (const auto& e : out)
+        check ((e.bytes[0] & 240) == 0xb0 && e.bytes[1] == 11 && e.bytes[2] == 75
+                && ! rootMember[e.bytes[0] & 15], "R12: live companion CC11, no retrigger");
 
     // At the same pitch and level, moving the centroid from 375 to 3000 Hz
     // must move CC74. Both frequencies lie exactly on FFT bins at 48 kHz.

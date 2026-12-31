@@ -588,9 +588,15 @@ float PitchDetector::refine (float tau, float value) const noexcept
     return (float) estimate;
 }
 
-PitchDetector::Result PitchDetector::analyse (float hintPeriod, bool preferHint) noexcept
+PitchDetector::Result PitchDetector::analyse (float hintPeriod, bool preferHint, int onsetSamples) noexcept
 {
     Result result;
+    if (onsetSamples > 0)
+    {
+        if (onsetSamples < minWindow + tauLo + 1)
+            return result;
+        hintPeriod = 0.0f;
+    }
     const int n = need;
     const float* y = buffer.data() + (writePos - n);
     const double* prefix = this->prefix.data() + (writePos - n);   // 2.2: sums of squares up to y[i]
@@ -605,6 +611,13 @@ PitchDetector::Result PitchDetector::analyse (float hintPeriod, bool preferHint)
     for (int tau = 1; tau <= tauHi + 1; ++tau)
     {
         const int w = windows[(size_t) tau];
+        // Both sides of the comparison have to fit after the transient.
+        // Mark older lags ineligible here, including for octave checks and refinement.
+        if (onsetSamples > 0 && w + tau > onsetSamples)
+        {
+            nsdf[(size_t) tau] = 0.0f;
+            continue;
+        }
         const double r = (double) corr[(size_t) tau];
         const double m = (prefix[(size_t) n] - prefix[(size_t) (n - w)])
                        + (prefix[(size_t) (n - tau)] - prefix[(size_t) (n - tau - w)]);
@@ -638,7 +651,8 @@ PitchDetector::Result PitchDetector::analyse (float hintPeriod, bool preferHint)
             }
 
             const float v0 = nsdf[(size_t) peak - 1], v1 = nsdf[(size_t) peak], v2 = nsdf[(size_t) peak + 1];
-            const bool insideRange = peak >= tauLo && peak <= tauHi;
+            const bool insideRange = peak >= tauLo && peak <= tauHi
+                                  && (onsetSamples <= 0 || peak + 1 + windows[(size_t) peak + 1] <= onsetSamples);
             const bool isMaximum = v1 >= v0 && v1 >= v2; // false when the lobe is cut off by the range limit
             if (insideRange && isMaximum && v1 > kMinPeakValue)
             {
@@ -716,7 +730,7 @@ PitchDetector::Result PitchDetector::analyse (float hintPeriod, bool preferHint)
     // signal repeat at that string's period, or at the common period of two
     // neighbouring strings. Is the chosen one such a period with almost no
     // fundamental of its own? Then a half or a third of it is the played note.
-    if (openCount > 0)
+    if (openCount > 0 && (onsetSamples <= 0 || onsetSamples >= n))
         chosen = openStringCheck (chosen, y, n, hintPeriod);
 
     // Does a period two or three times as long fit clearly better? Then the
@@ -752,7 +766,9 @@ PitchDetector::Result PitchDetector::analyse (float hintPeriod, bool preferHint)
     result.valid = true;
     // 2.3.1: the note under a common period is exact already: sharpening it against its own
     // multiples would let the other string pull it aside
-    result.period = chosen == &commonPart ? chosen->tau : refine (chosen->tau, chosen->value);
+    // A multiple cut off at the onset boundary is not a refinement peak.
+    const bool partialAttack = onsetSamples > 0 && onsetSamples < n;
+    result.period = chosen == &commonPart || partialAttack ? chosen->tau : refine (chosen->tau, chosen->value);
     result.clarity = std::min (1.0f, std::max (0.0f, chosen->value));
     return result;
 }

@@ -119,7 +119,7 @@ Bild wird nur berechnet, wenn das Kamera-Fenster zu sehen ist oder die Kamera et
 
 ## Statusrückmeldung und MIDI-Fernsteuerung {#fernsteuerung}
 
-**Fernsteuerung (1.3, `app/MidiRemote.*`):** Jedes der 98 Bedienelemente (`app/Params.cpp`, Stand 2.6)
+**Fernsteuerung (1.3, `app/MidiRemote.*`):** Jedes der 113 Bedienelemente (`app/Params.cpp`, Stand 2.7)
 kann per „Lernen“ einem Controller oder einer Note eines MIDI-Eingangs zugewiesen werden
 (Rechtsklick → MIDI lernen, dann den Regler am Controller bewegen). Schalter reagieren auf
 Note-on/off oder Controller ≥ 64 / < 64, Auswahlfelder schalten weiter oder wählen direkt, Regler
@@ -155,7 +155,7 @@ VioLogic speichert auf drei Ebenen, mit klar getrennten Zuständigkeiten:
   <text x="22" y="94" font-size="9">Tonart, Skala, Filter, Ton halten</text>
   <text x="22" y="110" font-size="9">Harmonie, Voicing, Kanäle, MPE</text>
   <text x="22" y="126" font-size="9">Harmonizer: Kurven, Pegel, Ensemble, EQ</text>
-  <text x="22" y="142" font-size="9">Überlappung, Ausklingen, Ansprache</text>
+  <text x="22" y="142" font-size="9">Effektziele, Step-Toleranz, Ansprache</text>
   <text x="22" y="158" font-size="9">MIDI-Schalter, Double-String</text>
   <rect x="235" y="20" width="210" height="150" rx="8" fill="#fff" stroke="#22b07c" stroke-width="1.4"/>
   <text x="340" y="40" text-anchor="middle" font-weight="700">Geigen-Preset (Profil)</text>

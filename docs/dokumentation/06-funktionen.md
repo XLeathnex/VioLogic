@@ -62,7 +62,7 @@ blendet sie aus.
 | Pegel | `Meter::levelDb`, Eingangsspitze | Anzeige mit In-/Out-Marken |
 | Verstärkung | `inputGainDb` | nur Analyse; nicht der Harmonizer (`harmonyTrimDb`) |
 | In-Schwelle | `gateDb` (−45 dBFS) | über ihr darf eine Note beginnen; Leerlauf-Abschaltung 18 dB darunter |
-| Out-Schwelle | `gateOffDb` (−51 dBFS) | unter ihr endet eine Note; nie über In. Mit „Ton halten“ und Ausklingen die Grenze des Haltens. |
+| Out-Schwelle | `gateOffDb` (−51 dBFS) | unter ihr endet eine Note; nie über In. Mit „Ton halten“ die Grenze des Haltens. |
 
 ### Spalte „Erkennung“
 
@@ -82,7 +82,7 @@ blendet sie aus.
 | Pitch-Bend-Bereich | `bendRangeSemis` (±2) | muss zum Instrument passen; mit MPE fest 48 |
 | Vibrato-Glättung | `vibratoSmoothing` (0,5) | nur „Geglättet“: Fensterlänge bis 360 ms |
 | Krächz-Filter | `artifactGate`, `artifactStrength`, `artifactThreshold`, `artifactRumble` | Öffnet die Dämpfung vor der Stimmenbildung mit Aktivitätsanzeige und optionaler Rumpelsperre. |
-| Hall / Crazy-Grains | `overlapMs` (0–1500), `releaseMs` (0–3000) und Effekte | Hier liegen Spielüberlappung und Ausklingen für MIDI (R8a, R8b) und Audio. Bei eingeschaltetem Hall steuern beide Zeiten den gemeinsamen Hallrückweg. |
+| Hall / Crazy-Grains | `hallEnabled`, `crazyGrains` | Gemeinsame Zielwahl für Solo und Harmonien je Ausgabeweg. Audio rendert die Effekte, MIDI sendet CC 91 und Partikelnoten. |
 
 ### Spalte „Tonart“
 
@@ -102,7 +102,7 @@ blendet sie aus.
 | Grundton in Harmonien | `rootInHarmony` | R4h; im Harmonizer `Frame::root` |
 | Voicing | `voicing`, `voicingVoices`, `freeVoicing`, `voicingEdited` | Matrix unter dem Voicing-Menü („…“), „FV“ |
 | Smart Voicing | `smartVoicing`, `SmartVoicingPanel` | R11, für MIDI und Audio mit fester Tonart oder Auto-Scale |
-| Harmonie halten · Hold / Step | `freezeStepMode` | R7, speichert den gewählten Modus im Sound-Preset |
+| Harmonie halten · Hold / Step | `freezeStepMode` | R7, speichert Modus und Mute-Toleranz im Sound-Preset |
 | Harmonie-Modus | `harmonyMode` bzw. `chordMode` | diatonisch/chromatisch; bei externen Chords Pentatonik/Diatonisch/Hybrid A/B |
 | Glissando-Sperre | `glissLock` | R4g, MIDI und Audio |
 | Double | `doubleString` | Beta; schränkt andere Funktionen ein (`DoubleString::restrict`) |
@@ -126,8 +126,8 @@ blendet sie aus.
 | Harmonizer → Krächz-Filter | `app/AudioPanel.*`, `core/ArtifactGate.h` | Schalter, Rumpelsperre, Stärke, Schwelle und aktuelle Dämpfung |
 | Harmonizer → Hall / Crazy-Grains | `app/AudioPanel.*`, `core/HarmonyEffects.*`, `core/HallPresets.h` | Gemeinsamer Hall, fünf Partikel-Modi, vier Klangvorlagen. Die Einstellungen gehören zum Sound-Preset. |
 | Voicing-Matrix („…“ am Voicing-Menü) | `app/VoicingPanel.*` | Stimmen der Harmonieart von −24 bis +24 Halbtönen, bis zu 10 Stimmen; verändert: „FV“ |
-| Smart Voicing („…“ am Voicing-Menü) | `app/VoicingPanel.*` | Akkord, Rolle der Melodie, Stimmführung, Drop-2, Dynamik für 7 und 9, RMS-Schwelle |
-| Tracking-Filter („…“) | `app/TrackingPanel.*` | Anstreich-Schutz, Oktavsprung-Sperre, Sprungschutz, Überbrückung, Leersaiten-Dämpfung; 2.4 deren Stärke, Abklingfenster und Re-Trigger |
+| Smart Voicing („…“ am Voicing-Menü) | `app/VoicingPanel.*` | Dreiklang oder Powerchord, Freigaben, Klangfarbe, Melodierolle, Stimmführung, Drop-2, Bass, Register und RMS-Schwelle |
+| Tracking-Filter („…“) | `app/TrackingPanel.*` | Anstreich-Schutz, Oktavsprung-Sperre, Sprungschutz, Überbrückung, Leersaiten-Dämpfung mit Stärke, Abklingfenster und Re-Trigger, Mute-Toleranz für Step |
 | Externe Chords („…“) | `app/ChordPanel.*` | MIDI-Eingang, Trenn-Note, ganzes Keyboard, Latch, Hybrid-B-Zeit, Akkord zurücksetzen |
 | Auto-Scale („…“, 2.4) | `app/AutoScalePanel.*` | Confidence-Schwelle, Analysefenster, Lock Scale, „Erkannt: …“ |
 | Intonationsanzeige (Klick, 2.4) | `app/IntonationView.*` | Bezug Temperiert / Rein (Tonart), ein- und ausblenden |
@@ -139,7 +139,7 @@ blendet sie aus.
 ## MIDI-steuerbare Parameter
 
 Die folgende Liste ist `app/Params.cpp` entnommen, in der Reihenfolge der Zuordnungs-Übersicht
-(98 Einträge in 2.6, verwandte Paare stehen in einer Zeile). Art: S = Schalter,
+(113 Einträge in 2.7, verwandte Paare stehen in einer Zeile). Art: S = Schalter,
 A = Auswahl, R = Regler, T = Aktion (Taster). Neu in 2.4 sind die mit † markierten.
 
 | Kennung | Name | Art | Feld |
@@ -156,8 +156,19 @@ A = Auswahl, R = Regler, T = Aktion (Taster). Neu in 2.4 sind die mit † markie
 | `triad` | Harmonie | S | `triad` |
 | `voicing` | Voicing | A | `voicing` (setzt `voicingVoices` zurück) |
 | `smartVoicing` | Smart Voicing | S | `smartVoicing` |
-| `smartChord` | Smart Voicing – Akkord | A | `smartChord` |
-| `smartMelodyTop` | Smart Voicing – Oberstimme | S | `smartMelodyTop` |
+| `smartChord` | Smart Voicing – Einzelfreigabe (2.6) | A | bisherige CC-Bereiche für Dreiklang oder eine der fünf Erweiterungen |
+| `smartPower` | Smart Voicing – Powerchord | S | `smartChord` (Dreiklang oder Powerchord) |
+| `smartMelodyTop` | Smart Voicing – Oberstimme (2.6) | S | `smartRole` (Grundton oder Oberstimme) |
+| `smartRole` | Smart Voicing – Melodierolle | A | `smartRole` (Grundton, Oberstimme, Automatisch, Terz, Quinte). Der bisherige Preset-Schlüssel `smartMelodyTop` behält 0 und 1 für Grundton und Oberstimme. |
+| `smartSus2` | Smart Voicing – sus2 | S | `smartSus2` |
+| `smartSus4` | Smart Voicing – sus4 | S | `smartSus4` |
+| `smartSeventh` | Smart Voicing – 7 | S | `smartSeventh` |
+| `smartNinth` | Smart Voicing – 7/9 | S | `smartNinth` |
+| `smartAdd9` | Smart Voicing – add9 | S | `smartAdd9` |
+| `smartColour` | Smart Voicing – Klangfarbe | A | `smartColour` (0 bis 100 %) |
+| `smartBass` | Smart Voicing – Grundton im Bass | S | `smartBass` |
+| `smartLow` | Smart Voicing – Tiefster Ton | A | `smartLow` (MIDI 0 bis 127) |
+| `smartHigh` | Smart Voicing – Höchster Ton | A | `smartHigh` (MIDI 0 bis 127) |
 | `smartLeading` | Smart Voicing – Stimmführung | S | `smartLeading` |
 | `smartDrop2` | Smart Voicing – Drop-2 | S | `smartDrop2` |
 | `smartDynamics` | Smart Voicing – Dynamik | S | `smartDynamics` |
@@ -200,8 +211,6 @@ A = Auswahl, R = Regler, T = Aktion (Taster). Neu in 2.4 sind die mit † markie
 | `bleedWindowMs` † | Leersaiten-Dämpfung: Abklingfenster | R | `bleedWindowMs` (100…2500 ms) |
 | `bleedRetrigger` † | Leersaiten-Dämpfung: Re-Trigger | A | `bleedRetrigger` (Niedrig/Mittel/Hoch) |
 | `bridge` | Überbrückung | R | `bridgeMs` |
-| `overlap` | Spiel-Überlappung | R | `overlapMs` |
-| `release` | Ausklingen | R | `releaseMs` |
 | `gate`, `gateOff` | In-/Out-Schwelle | R | `gateDb`, `gateOffDb` |
 | `gain` | Verstärkung | R | `inputGainDb` |
 | `dynamics`, `dynamicsTarget` | Dynamik, Dynamik-Ziel | A | `dynamics`, `dynamicsTarget` |
@@ -224,6 +233,10 @@ A = Auswahl, R = Regler, T = Aktion (Taster). Neu in 2.4 sind die mit † markie
 | `responseCertain` | Ansprache: Ganz sicher an/aus | S | `response`: an = Ganz sicher, aus = zurück zu Sicher |
 | `intonationShow` † | Intonationsanzeige | S | `AppSettings::intonationShow` |
 | `intonationReference` † | Intonation: Bezug (Temperiert / Rein) | A | `AppSettings::intonationReference` |
+| `freezeGraceMs` | Step · Mute-Toleranz | R | `freezeGraceMs` (0–300 ms) |
+| `fxAudioSolo`, `fxAudioHarmony` | Effekte für Audio | S | Solo, Harmonien |
+| `fxMidiSolo`, `fxMidiHarmony` | Effekte für MIDI | S | Solo, Harmonien |
+| `grainDucking` | Crazy-Grains · Ducking | R | `grainDucking` (0–1) |
 | `hallEnabled` | Diffuser Hall | S | `hallEnabled` |
 | `hallMix`, `hallDecaySec` | Hall-Mix, Dauer | R | `hallMix`, `hallDecaySec` |
 | `crazyGrains` | Crazy-Grains | S | `crazyGrains` |
@@ -252,8 +265,8 @@ Zusammenspiel. Die wichtigsten Wechselwirkungen:
 | externe Chords aktiv sind | Filter-Maske = Akkord-Skala, Stimmen nach Chord-Modus, neue Akkorde stimmen um (MIDI und Audio gleiten) | R9, `Frame::revoice` |
 | Glissando-Sperre an ist | MIDI-Harmonie und Audio-Stimmen bleiben bei Rutschern auf dem letzten Anschlag | R4g, `GlissDetector`, `Engine::updateHarmonizerFrame` |
 | Hold in einer Pause ausgelöst wird | die nächste Harmonie wird eingefroren, im Audio erst nach 0,25 s Ton | R7a, `kFreezeLeadInSec` |
-| Step in einer Pause ausgelöst wird | die gehaltene Harmonie endet und der nächste Ton bleibt frei | R7g, `freezeHarmonyStep` |
-| Ton halten an ist | gehaltene Noten werden nicht gebogen, klingen nicht nach (R8f) und enden unter Out | R1c, R2, R8f |
+| Step in einer Pause ausgelöst wird | Step wartet bis zu 300 ms auf den neuen Akkord. Bleibt es still, endet die Harmonie | R7g, `freezeHarmonyStep` |
+| Ton halten an ist | gehaltene Noten werden nicht gebogen und enden unter Out | R1c, R2 |
 | die Kamera eine Bogenumkehr ankündigt | genügt ein flacherer Einbruch für einen neuen Strich; ohne Kamera exakt 2.0-Verhalten | B1–B7 |
 | ein Sound-Preset geladen wird | bleiben Geigen-Preset-Werte (seit 2.4 auch die Optionen der Leersaiten-Dämpfung und die Saitendaten) und Verkabelung; Freezes und Auto-Scale-Lock werden nicht gespeichert; die Freezes bleiben, wie sie sind, der Lock nur, wenn beide Presets Auto-Scale mit derselben Start-Tonart nutzen, sonst wird er gelöst; der Piezo-EQ kommt aus dem Preset | `keepOnPresetLoad`, `SettingsText`, `PresetStore::load` |
 | die Leersaiten-Dämpfung aus ist | läuft nichts davon, Verhalten exakt wie 2.2 | `BleedGuard` |

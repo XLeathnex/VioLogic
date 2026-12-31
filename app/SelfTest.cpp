@@ -73,11 +73,17 @@ namespace
         const bool wetOnly = render (128) < 1.0e-7f;
         settings.triad = true;
         const bool voices = render (64) > 1.0e-4f;
+        settings.audioHarmony = settings.triad = false;
+        settings.hallEnabled = settings.fxAudioSolo = true;
+        const bool soloReturn = render (128) > 1.0e-4f;
+        settings.fxAudioSolo = false;
+        settings.fxMidiSolo = true;
+        const bool midiOnly = render (128) < 1.0e-7f;
         host->setBlackHoleSelected (false);
         const bool released = ! host->wetRequired() && ! host->vmpPort.dry.load();
         host->audioDeviceStopped();
-        const bool ok = direct && locked && silent && wetOnly && voices && released;
-        say (ok ? "BlackHole: both dry paths blocked, voices audible" : "BlackHole: FAILED");
+        const bool ok = direct && locked && silent && wetOnly && voices && soloReturn && midiOnly && released;
+        say (ok ? "BlackHole: both dry paths blocked, voices and solo FX audible, MIDI-only silent" : "BlackHole: FAILED");
         return ok;
     }
 
@@ -133,6 +139,17 @@ juce::StringArray MainComponent::freezeSelfTest (const juce::File& folder)
         if (! ok)
             failures.add (juce::String ("freeze: ") + message);
     };
+    view.offsetSlider.setValue (-50, juce::sendNotificationSync);
+    expect (view.offsetSlider.isEnabled() && juce::approximatelyEqual (e.harmonyOffset, -0.5f) && juce::approximatelyEqual (view.hostSettings().harmonyOffset, -0.5f),
+            "the offset slider reaches the audio and MIDI engine");
+    const int offset = params::indexOf ("harmonyOffset");
+    view.remote.onParam (offset, false, 127);
+    expect (juce::approximatelyEqual (view.offsetSlider.getValue(), 0.0) && juce::approximatelyEqual (view.hostSettings().harmonyOffset, 0.0f), "offset CC reaches unity");
+    view.remote.onParam (offset, false, 0);
+    expect (juce::approximatelyEqual (view.offsetSlider.getValue(), -50.0) && juce::approximatelyEqual (view.hostSettings().harmonyOffset, -0.5f), "offset CC reaches half amplitude");
+    view.remote.onParam (params::indexOf ("freezeGraceMs"), false, 127);
+    expect (juce::approximatelyEqual (view.hostSettings().freezeGraceMs, 300.0f), "Step window can be set by MIDI");
+
     const int pedal = params::indexOf ("freezeHarmony");
     const int button = params::indexOf ("freezeHarmonyButton");
     const int mode = params::indexOf ("freezeStep");
@@ -211,9 +228,18 @@ namespace
         wanted.grainMode = 4;
         wanted.grainActivity = 0.82f;
         wanted.grainSpace = 0.47f;
+        wanted.grainDucking = 0.65f;
+        wanted.freezeGraceMs = 153;
+        wanted.fxAudioSolo = wanted.fxMidiSolo = wanted.fxMidiHarmony = true;
+        wanted.fxAudioHarmony = false;
+        wanted.harmonyOffset = -0.33f;
         wanted.artifactGate = wanted.artifactRumble = true;
-        wanted.smartVoicing = wanted.smartMelodyTop = wanted.smartDynamics = wanted.smartDrop2 = true;
-        wanted.smartChord = vm::SmartChord::Ninth;
+        wanted.smartVoicing = wanted.smartDynamics = wanted.smartDrop2 = true;
+        wanted.smartRole = vm::SmartRole::Automatic;
+        wanted.smartSus4 = wanted.smartAdd9 = wanted.smartSeventh = wanted.smartBass = true;
+        wanted.smartLow = 43;
+        wanted.smartHigh = 86;
+        wanted.smartColour = 75;
         wanted.smartLeading = false;
         wanted.smartThresholdDb = -17.0f;
         wanted.freezeStepMode = true;
@@ -232,16 +258,63 @@ namespace
         };
 
         {
+            AudioPanel::Values v;
+            v.effects.fxMidiSolo = true;
+            AudioPanel effects (v, {});
+            effects.showPage (AudioPanel::Page::hall);
+            const auto checkSliders = [&] (int disabled)
+            {
+                int count = 0, dimmed = 0;
+                for (auto* child : effects.getChildren())
+                    if (auto* slider = dynamic_cast<juce::Slider*> (child); slider != nullptr && slider->isVisible())
+                    {
+                        ++count;
+                        if (! slider->isEnabled())
+                        {
+                            ++dimmed;
+                            expect (slider->getTooltip().contains ("nur auf Audio"), "inactive FX controls explain the audio route");
+                        }
+                    }
+                expect (count == 13 && dimmed == disabled, "audio-only controls follow the selected targets");
+            };
+            checkSliders (7);
+            v.effects.fxAudioSolo = true;
+            effects.setValues (v);
+            checkSliders (0);
+        }
+        {
             SmartVoicingPanel panel (wanted);
             vm::Settings shown;
             panel.writeTo (shown);
-            expect (shown.smartMelodyTop && shown.smartDynamics && shown.smartDrop2 && ! shown.smartLeading
+            expect (shown.smartRole == wanted.smartRole && shown.smartDynamics && shown.smartDrop2 && ! shown.smartLeading
+                    && shown.smartSus4 && shown.smartAdd9 && shown.smartSeventh && ! shown.smartSus2 && ! shown.smartNinth
+                    && shown.smartBass && shown.smartLow == 43 && shown.smartHigh == 86 && shown.smartColour == 75
                     && shown.smartChord == wanted.smartChord && std::abs (shown.smartThresholdDb + 17.0f) < 0.01f,
                     "the Smart Voicing panel shows the saved choices");
+            auto power = wanted;
+            power.smartChord = vm::SmartChord::Power;
+            panel.setValues (power);
+            panel.writeTo (shown);
+            expect (shown.smartChord == vm::SmartChord::Power && shown.smartSeventh && shown.smartSus4,
+                    "the power chord preserves the triad's permissions");
             panel.setValues (vm::Settings());
             panel.writeTo (shown);
-            expect (! shown.smartMelodyTop && ! shown.smartDynamics && ! shown.smartDrop2 && shown.smartLeading
+            expect (shown.smartRole == vm::SmartRole::Root && ! shown.smartDynamics && ! shown.smartDrop2 && shown.smartLeading
+                    && ! shown.smartSus4 && ! shown.smartAdd9 && ! shown.smartSeventh && ! shown.smartBass
+                    && shown.smartLow == 0 && shown.smartHigh == 127 && shown.smartColour == 66
                     && shown.smartChord == vm::SmartChord::Triad, "the Smart Voicing panel follows a preset change");
+
+            AppSettings remoteSound;
+            const auto smartCC = [&] (const char* id, int value) {
+                const int index = params::indexOf (id);
+                return index >= 0 && params::applyMidi (params::all()[(size_t) index], remoteSound, false, value);
+            };
+            expect (smartCC ("smartSus2", 127) && smartCC ("smartSeventh", 127) && smartCC ("smartChord", 25)
+                    && remoteSound.engine.smartSus2 && ! remoteSound.engine.smartSeventh,
+                    "the 2.6 MIDI selector allows just one extension");
+            expect (smartCC ("smartPower", 127) && smartCC ("smartRole", 64) && smartCC ("smartColour", 127)
+                    && remoteSound.engine.smartRole == vm::SmartRole::Automatic && remoteSound.engine.smartColour == 100
+                    && remoteSound.engine.smartChord == vm::SmartChord::Power, "the Smart Voicing MIDI controls reach the engine");
 
             PresetStore store (folder.getChildFile ("Presets"));
             expect (store.entries().empty() && store.firstFreeSlot() == 1, "an empty folder has no presets");
@@ -262,12 +335,25 @@ namespace
             {
                 auto doc = juce::JSON::parse (old->file);
                 if (auto* stored = doc["settings"].getDynamicObject())
-                    for (const char* key : { "hallEnabled", "crazyGrains", "artifactGate" })
+                {
+                    for (const char* key : { "hallEnabled", "crazyGrains", "artifactGate", "fxAudioSolo", "fxAudioHarmony",
+                                             "fxMidiSolo", "fxMidiHarmony", "grainDucking", "freezeGraceMs" })
                         stored->removeProperty (key);
+                    stored->setProperty ("grainSpace", 1.0);
+                    stored->setProperty ("overlapMs", 150);
+                    stored->setProperty ("releaseMs", 750);
+                }
                 old->file.replaceWithText (juce::JSON::toString (doc));
                 vm::Settings legacy = loaded;
                 expect (store.load (7, legacy) && ! legacy.hallEnabled && ! legacy.crazyGrains && ! legacy.artifactGate,
                         "older Sound-Presets leave the diffuse hall, grain effect and artifact filter off");
+                expect (legacy.fxAudioHarmony && ! legacy.fxAudioSolo && ! legacy.fxMidiSolo && ! legacy.fxMidiHarmony
+                        && juce::approximatelyEqual (legacy.grainDucking, 0.0f) && juce::approximatelyEqual (legacy.freezeGraceMs, 100.0f) && std::abs (legacy.grainSpace - 0.30f) < 1e-6f,
+                        "old sounds cannot inherit MIDI particles and the old Space maximum maps to 30 percent");
+                const auto file = old->file;
+                expect (store.save (7, "Zwei", legacy, true) && ! file.loadFileAsString().contains ("releaseMs")
+                        && ! file.loadFileAsString().contains ("overlapMs"), "saving drops retired controls");
+                expect (store.load (7, legacy) && std::abs (legacy.grainSpace - 0.30f) < 1e-6f, "Space migrates only once");
             }
 
             expect (store.rename (3, "Neuer Name"), "rename");

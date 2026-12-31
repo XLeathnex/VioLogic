@@ -406,7 +406,6 @@ inline void ensembleAndHiCut()
     {
         vm::Settings s = hzSettings();
         s.ensemble = 1.0f;
-        s.releaseMs = 0.0f;
         const long long stop = (long long) (0.7 * fs);
         const HzOut out = hzRun (in, fs, s, [&] (long long pos) { return hzFrame (pos >= t0 && pos < stop, period, { 7.0f, 12.0f }); });
         const std::vector<float> y = out.mono();

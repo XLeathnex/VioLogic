@@ -441,118 +441,22 @@ void harmonizerReleaseOverlap()
     const double note = 69.0, period = fs / noteToHz (note);
     const long long t0 = (long long) (1.0 * fs);
 
-    // --- release: the tone stops at 1 s, the frame says so at the same moment.
-    for (float releaseMs : { 500.0f, 0.0f, 1500.0f })
+    // A fixed click guard ends the voices. There is no captured tail.
     {
         Segment seg = tone (note, 1.0, -20.0, 0.03);
         seg.vibratoDepth = 0.15;
         Synth synth (fs, 7);
         const Signal sig = synth.render ({ seg, rest (2.0) }, Timbre());
         vm::Settings s = hzSettings();
-        s.releaseMs = releaseMs;
         const HzOut out = hzRun (sig.samples, fs, s, [&] (long long pos) { return hzFrame (pos < t0, period, { 4.0f }); });
         const std::vector<float> y = out.mono();
         const double ref = hzRms (y, t0 - (long long) (0.2 * fs), t0 - (long long) (0.02 * fs));
-        const long long rel = (long long) (releaseMs * 0.001 * fs);
-
-        if (releaseMs == 0.0f)
-        {
-            const double after = hzRms (y, t0 + (long long) (0.010 * fs), t0 + (long long) (0.5 * fs));
-            check (hzDb (after / ref) < -60.0, "release 0: %.1f dB left after 10 ms", hzDb (after / ref));
-            const double steady = hzJumpRatio (y, (long long) (0.3 * fs), t0 - (long long) (0.05 * fs), fs, 0.0);
-            const double end = hzJumpRatio (y, t0 - (long long) (0.02 * fs), t0 + (long long) (0.02 * fs), fs, ref * 0.01);
-            check (end < 1.5 * steady, "release 0: click measure %.2f vs %.2f steady", end, steady);
-            info ("release 0 ms: %.1f dB after 10 ms, click measure %.2f (steady %.2f)", hzDb (after / ref), end, steady);
-            continue;
-        }
-
-        // Envelope in 10 ms steps: falls monotonically (1 dB grace for the loop's own movement).
-        const long long w = (long long) (0.01 * fs);
-        double prev = 1.0e9, worstRise = -100.0;
-        for (long long a = t0; a + w < t0 + rel; a += w)
-        {
-            const double v = hzRms (y, a, a + w);
-            if (v > ref * 1.0e-3)
-                worstRise = std::max (worstRise, hzDb (v / prev));
-            prev = std::min (prev, v);
-        }
-        const double mid = hzRms (y, t0 + rel / 2 - w, t0 + rel / 2 + w);
-        const double after = hzRms (y, t0 + rel + (long long) (0.005 * fs), t0 + rel + (long long) (0.3 * fs));
-        check (worstRise < 1.0, "release %g: envelope rises by %.1f dB", (double) releaseMs, worstRise);
-        check (std::abs (hzDb (mid / ref) - hzDb (0.5)) < 3.0, "release %g: %.1f dB half way (expected -6)", (double) releaseMs, hzDb (mid / ref));
-        check (after == 0.0, "release %g: not silent after the release time (%.1f dB)", (double) releaseMs, hzDb (after / ref));
-
-        // The loop: right pitch, no clicks, its spectrum moves no faster than the live tone's.
-        const double expected = noteToHz (note + 4.0);
-        const long long la = t0 + (long long) (0.02 * fs), lb = t0 + std::min (rel / 2, (long long) (0.4 * fs));
-        const double hz = hzMeasureF0 (y, la, lb, fs, expected);
-        const double steadyHz = hzMeasureF0 (y, (long long) (0.5 * fs), t0, fs, expected);
-        const double cents = hzCents (hz, expected);
-        check (std::abs (cents) < 6.0, "release %g: loop at %.1f cents", (double) releaseMs, cents);
-
+        const double after = hzRms (y, t0 + (long long) (0.010 * fs), t0 + (long long) (0.5 * fs));
+        check (hzDb (after / ref) < -60.0, "note off: %.1f dB left after 10 ms", hzDb (after / ref));
         const double steady = hzJumpRatio (y, (long long) (0.3 * fs), t0 - (long long) (0.05 * fs), fs, 0.0);
-        const double loop = hzJumpRatio (y, t0 - (long long) (0.05 * fs), t0 + rel, fs, ref * 0.03);
-        check (loop < 1.5 * steady, "release %g: click measure %.2f in the release vs %.2f steady", (double) releaseMs, loop, steady);
-
-        auto profileFlux = [&] (long long a, long long b) {
-            // Largest change of the harmonic profile (first 8 harmonics, dB, level removed) between 30 ms frames.
-            const long long fw = (long long) (0.03 * fs);
-            std::vector<double> last;
-            double worst = 0.0;
-            for (long long p = a; p + fw <= b; p += fw)
-            {
-                std::vector<double> prof;
-                double mean = 0.0;
-                for (int k = 1; k <= 8; ++k)
-                {
-                    prof.push_back (hzDb (hzAmplitude (y, p, p + fw, fs, k * expected)));
-                    mean += prof.back() / 8.0;
-                }
-                for (double& v : prof) v -= mean;
-                if (! last.empty())
-                {
-                    double d = 0.0;
-                    for (int k = 0; k < 8; ++k) d += std::abs (prof[(size_t) k] - last[(size_t) k]) / 8.0;
-                    worst = std::max (worst, d);
-                }
-                last = prof;
-            }
-            return worst;
-        };
-        const double fluxSteady = profileFlux ((long long) (0.4 * fs), t0);
-        const double fluxLoop = profileFlux (t0, t0 + std::min (rel * 3 / 4, (long long) (0.8 * fs)));
-        check (fluxLoop < 2.0 * fluxSteady + 1.0, "release %g: spectrum changes by %.1f dB per frame in the loop vs %.1f steady",
-               (double) releaseMs, fluxLoop, fluxSteady);
-        info ("release %g ms: half way %.1f dB, rise max %.1f dB, loop %.1f cents (live %.1f), click %.2f (steady %.2f), "
-              "spectral flux %.1f dB (steady %.1f)", (double) releaseMs, hzDb (mid / ref), worstRise, cents,
-              hzCents (steadyHz, expected), loop, steady, fluxLoop, fluxSteady);
-    }
-
-    // --- bow lifted at 1 s, but the frame says "sounding" for another 0.4 s (the
-    // engine waits for the string to ring down below the gate).
-    {
-        Segment seg = tone (note, 1.0, -20.0, 0.03);
-        Segment ring = tone (note, 0.4, -20.0, 0.0);
-        ring.decayDbPerSec = 60.0;      // the string rings down quickly
-        Synth synth (fs, 17);
-        const Signal sig = synth.render ({ seg, ring, rest (1.5) }, Timbre());
-        vm::Settings s = hzSettings();
-        s.releaseMs = 1000.0f;
-        const long long off = t0 + (long long) (0.4 * fs);
-        const HzOut out = hzRun (sig.samples, fs, s, [&] (long long pos) { return hzFrame (pos < off, period, { 4.0f }); });
-        const std::vector<float> y = out.mono();
-        const double ref = hzRms (y, t0 - (long long) (0.2 * fs), t0 - (long long) (0.02 * fs));
-        const double at300 = hzDb (hzRms (y, t0 + (long long) (0.28 * fs), t0 + (long long) (0.32 * fs)) / ref);
-        const double input300 = hzDb (hzRms (sig.samples, t0 + (long long) (0.28 * fs), t0 + (long long) (0.32 * fs))
-                                      / hzRms (sig.samples, t0 - (long long) (0.2 * fs), t0 - (long long) (0.02 * fs)));
-        const double after = hzRms (y, t0 + (long long) (1.3 * fs), t0 + (long long) (1.6 * fs));
-        const double click = hzJumpRatio (y, t0 - (long long) (0.02 * fs), t0 + (long long) (1.0 * fs), fs, ref * 0.03);
-        const double clickSteady = hzJumpRatio (y, (long long) (0.3 * fs), t0 - (long long) (0.05 * fs), fs, 0.0);
-        check (at300 > input300 + 4.0, "bow lifted: voices %.1f dB after 300 ms, the string itself %.1f dB", at300, input300);
-        check (after == 0.0, "bow lifted: not silent after the release");
-        check (click < 1.5 * clickSteady, "bow lifted: click measure %.2f vs %.2f steady", click, clickSteady);
-        info ("bow lifted (frame ends 0.4 s later), release 1000 ms: voices %.1f dB after 300 ms while the string is at %.1f dB, "
-              "click %.2f (steady %.2f)", at300, input300, click, clickSteady);
+        const double end = hzJumpRatio (y, t0 - (long long) (0.02 * fs), t0 + (long long) (0.02 * fs), fs, ref * 0.01);
+        check (end < 1.5 * steady, "note off: click measure %.2f vs %.2f steady", end, steady);
+        info ("note off: %.1f dB after 10 ms, click measure %.2f (steady %.2f)", hzDb (after / ref), end, steady);
     }
 
     // --- a sudden piano (-12 dB) is not a lifted bow: the voices stay with the violin.
@@ -560,7 +464,6 @@ void harmonizerReleaseOverlap()
         Synth synth (fs, 18);
         const Signal sig = synth.render ({ tone (note, 1.0, -14.0, 0.03), tone (note, 1.0, -26.0, 0.0) }, Timbre());
         vm::Settings s = hzSettings();
-        s.releaseMs = 1000.0f;
         const HzOut out = hzRun (sig.samples, fs, s, [&] (long long) { return hzFrame (true, period, { 4.0f }); });
         const std::vector<float> y = out.mono();
         const double loud = hzRms (y, t0 - (long long) (0.3 * fs), t0 - (long long) (0.05 * fs));
@@ -569,13 +472,11 @@ void harmonizerReleaseOverlap()
         info ("sudden piano -12 dB: voices %.1f dB 0.6 .. 0.95 s later", soft);
     }
 
-    // --- overlap: (+4, +7) -> (-5, +12) at 1 s while the violin keeps playing.
-    for (float overlapMs : { 400.0f, 0.0f })
+    // Immediate chord change while bowing, with a short crossfade only.
     {
         Synth synth (fs, 8);
         const Signal sig = synth.render ({ tone (note, 2.0, -20.0, 0.03) }, Timbre());
         vm::Settings s = hzSettings();
-        s.overlapMs = overlapMs;
         const HzOut out = hzRun (sig.samples, fs, s, [&] (long long pos) {
             return pos < t0 ? hzFrame (true, period, { 4.0f, 7.0f }) : hzFrame (true, period, { -5.0f, 12.0f });
         });
@@ -589,25 +490,10 @@ void harmonizerReleaseOverlap()
         const double oldRef = amp (oldHz, -0.2), newRef = amp (newHz, 0.6);
         const double clickSteady = hzJumpRatio (y, (long long) (0.3 * fs), t0 - (long long) (0.05 * fs), fs, 0.0);
         const double clickChange = hzJumpRatio (y, t0 - (long long) (0.02 * fs), t0 + (long long) (0.5 * fs), fs, 0.0);
-        check (clickChange < 1.5 * clickSteady, "overlap %g: click measure %.2f vs %.2f steady", (double) overlapMs, clickChange, clickSteady);
-        if (overlapMs > 0.0f)
-        {
-            const double at40 = hzDb (amp (oldHz, 0.04 + 0.04) / oldRef);    // windows are 80 ms: centre +40 ms
-            const double at50pct = hzDb (amp (oldHz, 0.2) / oldRef);
-            const double past = hzDb (amp (oldHz, 0.4 + 0.05) / oldRef);
-            const double newIn = hzDb (amp (newHz, 0.05) / newRef);
-            check (at40 > -3.0 && at50pct > -10.0, "overlap 400: old chord %.1f dB at 40 ms, %.1f dB at 200 ms", at40, at50pct);
-            check (past < -40.0, "overlap 400: old chord still %.1f dB after 410 ms", past);
-            check (newIn > -6.0, "overlap 400: new chord only %.1f dB after 10..90 ms", newIn);
-            info ("overlap 400 ms: old chord %.1f dB at 40 ms, %.1f dB at 200 ms, %.1f dB after 410 ms; new chord %.1f dB at 10..90 ms; "
-                  "click %.2f (steady %.2f)", at40, at50pct, past, newIn, clickChange, clickSteady);
-        }
-        else
-        {
-            const double past = hzDb (amp (oldHz, 0.06) / oldRef);   // 20 .. 100 ms after the change
-            check (past < -40.0, "overlap 0: old chord still %.1f dB 20 ms after the change", past);
-            info ("overlap 0 ms: old chord %.1f dB 20..100 ms after the change, click %.2f (steady %.2f)", past, clickChange, clickSteady);
-        }
+        const double oldLevel = hzDb (amp (oldHz, 0.06) / oldRef);
+        const double newLevel = hzDb (amp (newHz, 0.05) / newRef);
+        check (clickChange < 1.5 * clickSteady, "crossfade: click measure %.2f vs %.2f steady", clickChange, clickSteady);
+        check (oldLevel < -40.0 && newLevel > -6.0, "crossfade: old chord %.1f dB, new %.1f dB after 20 ms", oldLevel, newLevel);
     }
 
     // --- freeze: captured at 0.8 s, the violin then plays another note and stops; 3 s of frozen voice.
@@ -618,7 +504,6 @@ void harmonizerReleaseOverlap()
         const Signal sig = synth.render ({ a, tone (72.0, 1.0, -14.0, 0.02), rest (3.0) }, Timbre());
         const long long fOn = (long long) (0.8 * fs), fOff = (long long) (4.0 * fs);
         vm::Settings s = hzSettings();
-        s.releaseMs = 200.0f;
         const HzOut out = hzRun (sig.samples, fs, s, [&] (long long pos) {
             const bool snd = pos < (long long) (2.0 * fs);
             const double p = pos < t0 ? period : fs / noteToHz (72.0);
@@ -704,8 +589,6 @@ void harmonizerRobustness()
             s.hiCutCurve = uni (rng) < 0.3 ? vm::curve::defaultHiCut() : vm::curve::flat (16000.0f);
             s.harmonyGainDb = uni (rng) < 0.5 ? 6.0f : (float) pick (-80.0, 6.0);
             s.dryKill = uni (rng) < 0.3;
-            s.overlapMs = uni (rng) < 0.5 ? 1500.0f : 0.0f;
-            s.releaseMs = uni (rng) < 0.5 ? 3000.0f : 0.0f;
 
             const int block = uni (rng) < 0.3 ? 1 : (int) pick (1.0, 4096.0);
             const int n = (int) std::min<size_t> ((size_t) block, in.size() - pos);
@@ -888,40 +771,28 @@ void harmonizerGlideAttack()
         return d;
     };
 
-    // --- same number of voices: the voices glide in place, the old chord is gone at once,
-    //     whatever the overlap time; without revoice the old chord rings on (2.0).
+    // Re-voicing glides in place. Both paths retire the old intervals promptly.
     {
-        for (float overlapMs : { 0.0f, 1500.0f })
-        {
-            vm::Settings s = hzSettings();
-            s.overlapMs = overlapMs;
-            HzChange c;
-            c.a = { 4.0f, 7.0f };
-            c.b = { 2.0f, 9.0f };
-            c.t0 = t0;
-            c.revoice = true;
-            const std::vector<float> glide = hzChangeRun (sig.samples, fs, period, s, c).mono();
-            c.revoice = false;
-            const std::vector<float> fade = hzChangeRun (sig.samples, fs, period, s, c).mono();
+        vm::Settings s = hzSettings();
+        HzChange c;
+        c.a = { 4.0f, 7.0f };
+        c.b = { 2.0f, 9.0f };
+        c.t0 = t0;
+        c.revoice = true;
+        const std::vector<float> glide = hzChangeRun (sig.samples, fs, period, s, c).mono();
+        c.revoice = false;
+        const std::vector<float> fade = hzChangeRun (sig.samples, fs, period, s, c).mono();
 
-            const double oldRef = amp (glide, 4.0, -0.3), newRef = amp (glide, 2.0, 0.5);
-            const double oldAfter = hzDb (amp (glide, 4.0, 0.04) / oldRef);
-            const double oldAfter7 = hzDb (amp (glide, 7.0, 0.04) / amp (glide, 7.0, -0.3));
-            const double newEarly = hzDb (amp (glide, 2.0, 0.01) / newRef);
-            const double steady = hzJumpRatio (glide, t0 - (long long) (0.4 * fs), t0 - (long long) (0.05 * fs), fs, 0.0);
-            const double atChange = hzJumpRatio (glide, t0 - (long long) (0.02 * fs), t0 + (long long) (0.1 * fs), fs, 0.0);
-            check (oldAfter < -40.0 && oldAfter7 < -40.0, "glide, overlap %g: the old chord %.1f / %.1f dB 40..120 ms after the change",
-                   (double) overlapMs, oldAfter, oldAfter7);
-            check (newEarly > -3.0, "glide, overlap %g: the new chord %.1f dB 10..90 ms after the change", (double) overlapMs, newEarly);
-            check (atChange < 1.5 * steady, "glide, overlap %g: click measure %.2f vs %.2f steady", (double) overlapMs, atChange, steady);
-            const double oldFade = hzDb (amp (fade, 4.0, 0.16) / amp (fade, 4.0, -0.3));
-            if (overlapMs > 0.0f)
-                check (oldFade > -10.0, "without revoice, overlap 1500: the old chord still %.1f dB at 160..240 ms (rings on)", oldFade);
-            else
-                check (hzDb (amp (fade, 4.0, 0.04) / oldRef) < -40.0, "without revoice, overlap 0: the old chord gone after 10 ms");
-            info ("glide, overlap %4g ms: old chord %.1f dB at 40 ms, new %.1f dB at 10 ms, click %.2f (steady %.2f); "
-                  "without revoice the old one %.1f dB at 160 ms", (double) overlapMs, oldAfter, newEarly, atChange, steady, oldFade);
-        }
+        const double oldRef = amp (glide, 4.0, -0.3), newRef = amp (glide, 2.0, 0.5);
+        const double oldAfter = hzDb (amp (glide, 4.0, 0.04) / oldRef);
+        const double oldAfter7 = hzDb (amp (glide, 7.0, 0.04) / amp (glide, 7.0, -0.3));
+        const double newEarly = hzDb (amp (glide, 2.0, 0.01) / newRef);
+        const double steady = hzJumpRatio (glide, t0 - (long long) (0.4 * fs), t0 - (long long) (0.05 * fs), fs, 0.0);
+        const double atChange = hzJumpRatio (glide, t0 - (long long) (0.02 * fs), t0 + (long long) (0.1 * fs), fs, 0.0);
+        check (oldAfter < -40.0 && oldAfter7 < -40.0, "glide: the old chord %.1f / %.1f dB after 40 ms", oldAfter, oldAfter7);
+        check (newEarly > -3.0, "glide: the new chord %.1f dB after 10 ms", newEarly);
+        check (atChange < 1.5 * steady, "glide: click measure %.2f vs %.2f steady", atChange, steady);
+        check (hzDb (amp (fade, 4.0, 0.04) / oldRef) < -40.0, "without revoice: the old chord is gone too");
     }
 
     // --- no new layer: a voice that stays is untouched, sample for sample (ensemble on, so a
@@ -948,10 +819,9 @@ void harmonizerGlideAttack()
         info ("a voice in both chords: %.1f dB different after a glide, %.1f dB after a crossfade", kept, renewed);
     }
 
-    // --- another number of voices: a short crossfade (10 ms), never the overlap time.
+    // --- another number of voices: a short crossfade (10 ms).
     {
         vm::Settings s = hzSettings();
-        s.overlapMs = 1500.0f;
         HzChange c;
         c.a = { 4.0f, 7.0f };
         c.b = { 2.0f, 9.0f, 12.0f };
@@ -964,33 +834,8 @@ void harmonizerGlideAttack()
         const double oldSlow = hzDb (amp (z, 4.0, 0.16) / amp (z, 4.0, -0.3));
         const double added = hzDb (amp (y, 12.0, 0.03) / amp (y, 12.0, 0.5));
         check (old < -40.0, "revoice 2 -> 3 voices: the old chord %.1f dB after 40 ms (10 ms crossfade)", old);
-        check (oldSlow > -10.0, "the same without revoice: %.1f dB after 160 ms (overlap 1500)", oldSlow);
+        check (oldSlow < -40.0, "the same without revoice: %.1f dB after 160 ms", oldSlow);
         check (added > -3.0, "revoice 2 -> 3 voices: the new voice %.1f dB after 30 ms", added);
-    }
-
-    // --- chords still ringing on from earlier changes end within 30 ms of a re-voicing.
-    {
-        vm::Settings s = hzSettings();
-        s.overlapMs = 1500.0f;
-        HzChange c;
-        c.a = { -5.0f, 7.0f };          // rings on for 1.5 s after t0
-        c.b = { 4.0f, 7.0f };
-        c.t0 = t0;
-        c.t1 = t0 + (long long) (0.4 * fs);
-        c.c = { 2.0f, 9.0f };
-        c.revoiceAtT1 = true;
-        const std::vector<float> y = hzChangeRun (sig.samples, fs, period, s, c).mono();
-        c.c = c.b;                      // no change at t1
-        c.revoiceAtT1 = false;
-        const std::vector<float> z = hzChangeRun (sig.samples, fs, period, s, c).mono();
-        const double dt = 0.4;
-        const double before = amp (y, -5.0, dt - 0.08);
-        const double cut = hzDb (amp (y, -5.0, dt + 0.04) / before);
-        const double ringing = hzDb (amp (z, -5.0, dt + 0.04) / amp (z, -5.0, dt - 0.08));
-        check (hzDb (before / amp (y, -5.0, -0.3)) > -6.0, "the earlier chord is still ringing before the re-voicing");
-        check (cut < -40.0, "a re-voicing ends the ringing chord: %.1f dB 40..120 ms later", cut);
-        check (ringing > -6.0, "without it the chord rings on: %.1f dB", ringing);
-        info ("a chord ringing on (overlap 1500 ms): %.1f dB 40 ms after a re-voicing, %.1f dB without one", cut, ringing);
     }
 
     // --- a new attack on the same voices: a new layer (crossfade), smooth; only while sounding.
@@ -1046,11 +891,10 @@ void harmonizerGlideAttack()
         check (hzSameOutput (sa, sb), "an attack with the note's first frame changes nothing");
     }
 
-    // --- both flags in one frame: the attack wins - a crossfade over the overlap time, no glide.
+    // --- both flags in one frame: the attack wins - a crossfade on a new layer, no glide.
     {
         vm::Settings s = hzSettings();
         s.ensemble = 1.0f;
-        s.overlapMs = 300.0f;
         HzChange glide, both, none;
         glide.a = both.a = none.a = { 4.0f, 7.0f };
         glide.b = both.b = { 4.0f, 9.0f };
@@ -1066,7 +910,7 @@ void harmonizerGlideAttack()
         const double oldInBoth = hzDb (amp (bm, 7.0, 0.04) / ref7);
         const double oldInGlide = hzDb (amp (gm, 7.0, 0.04) / ref7);
         const double renewed = hzDb (amp (diff (b, n), 4.0, 0.02) / ref4);
-        check (oldInBoth > -10.0, "revoice + attack: the old chord rings on with the overlap (%.1f dB at 40 ms)", oldInBoth);
+        check (oldInBoth < -40.0, "revoice + attack: the old chord is gone (%.1f dB at 40 ms)", oldInBoth);
         check (oldInGlide < -40.0, "revoice alone: the old chord is gone (%.1f dB at 40 ms)", oldInGlide);
         check (renewed > -20.0, "revoice + attack: the voice in both chords is a new one (%.1f dB)", renewed);
     }
@@ -1074,7 +918,6 @@ void harmonizerGlideAttack()
     // --- revoice where there is nothing to glide: frozen, not sounding -> no effect at all.
     {
         vm::Settings s = hzSettings();
-        s.overlapMs = 300.0f;
         HzChange a, b;
         a.a = b.a = { 4.0f, 7.0f };
         a.b = b.b = { 2.0f, 9.0f };
@@ -1095,7 +938,6 @@ void harmonizerGlideAttack()
         h.prepare (fs);
         vm::Settings s = hzSettings();
         s.ensemble = 1.0f;
-        s.overlapMs = 500.0f;
         std::vector<float> left (64), right (64);
         const float chords[4][3] = { { 4, 7, 12 }, { 3, 8, 12 }, { 5, 9, 12 }, { 2, 7, 10 } };
         gHzCountAllocs = true;

@@ -1,7 +1,7 @@
 ## Audio-Harmonizer: `Harmonizer` {#harmonizer}
 
 Seit 1.5 können die Harmoniestimmen, die als MIDI hinausgehen, auch **mit dem eigenen Klang der
-Geige** erklingen: `core/Harmonizer.h/.cpp` (rund 1600 Zeilen) verschiebt die Tonhöhe des
+Geige** erklingen: `core/Harmonizer.h/.cpp` (rund 1500 Zeilen) verschiebt die Tonhöhe des
 eingehenden Signals, eine Kopie pro Stimme, und mischt die Kopien (und, wenn nicht anders gewünscht,
 die Geige selbst) zu einem Stereo-Ausgang. 2.0 hat ihn neu geschrieben (Formant- und
 High-Cut-Kurven, Drop Voicing, Ensemble), 2.2 und 2.3 haben vor allem Knackser beseitigt.
@@ -117,22 +117,18 @@ stören bei tiefen Stimmen mehr als bei hohen. Ein einzelner Wert ist für den g
 ### Akkordwechsel, Schleifen und Freeze
 
 - **Melodie bewegt sich:** Die neuen Stimmen beginnen in einer neuen **Schicht** (bis zu 6,
-  `kLayers`), die alten klingen für die Überlappungszeit nach.
+  `kLayers`), die alten blenden in 10 ms aus.
 - **Nur der Akkord bewegt sich** (externe Chords, `Frame::revoice`): Dieselbe Zahl Stimmen gleitet
   an ihren Platz – jede nimmt ihr neues Intervall mit ihrem nächsten Grain, ein gefensterter Schritt
   ohne Klick. Eine andere Stimmenzahl blendet in 10 ms über; nachklingende Akkorde enden in 30 ms.
 - **Neuer Anschlag auf demselben Ton** (`Frame::attack`): Stimmen neu, in einer neuen Schicht.
-- **Schleifen bei ausgeschaltetem Hall:** Ausklingen, Überlappung und Freeze brauchen einen Ton, der nicht mehr hereinkommt.
-  Das beste Stück der jüngsten Marken (stabile Periode, laut, 4–6 Perioden oder 120–230 ms) wird
-  kopiert, und die Grains wandern darin in Echtzeit vor und zurück, mit Wendepunkten an zufälligen
-  Stellen: keine Schnittstelle, keine feste Schleifenlänge, das natürliche Vibrato und die
-  Bogenbewegung gehen weiter.
-- **Pegel (2.2):** Der Pegelabgleich einer Schleife wird nach 40 ms über 25 ms eingeblendet, nie
-  geschaltet – das Schalten war das Knacksen bei kurzen Lücken der Erkennung (Knackser in neun
-  Einmess-Aufnahmen 48 → 29). Beim Absetzen des Bogens kommt die Schleife nie lauter zurück, als die
-  Stimmen gerade waren (Anschwellen über 6 dB in 45 Aufnahmen: 96 → 11 von 582 Absetzern).
-- **Freeze** setzt mit 60 ms Überblendung ein und aus; Step-Freeze (2.3) nimmt den gerade gespielten
-  Ton in eine neue Schleife (`Frame::refreeze`, `trackPeriod`).
+- **Tonende** beendet die Stimmen und den mitgeführten Grundton in 5 ms. Die kurze Rampe
+  dient als Knackschutz. Eine gespielte Note wird dafür weder aufgezeichnet noch wiederholt.
+  Nur die expliziten Effekte können nach dem Strich weiterklingen.
+- **Harmonie halten** übernimmt einen stabilen Abschnitt der jüngsten Perioden. Die
+  Leseköpfe wechseln an zufälligen Punkten die Richtung, sodass das Vibrato natürlich
+  weiterläuft. Eine Überblendung von 60 ms begleitet Beginn, Ende und einen neuen
+  Step-Akkord (`Frame::refreeze`, `trackPeriod`).
 
 ### Die Knackser von 2.2 und ihre Ursache (2.3)
 
@@ -189,19 +185,21 @@ zuschaltbare Rumpelsperre setzt bei 92 % der tiefsten Saitenfrequenz an. Der Reg
 **Stärke** begrenzt die Dämpfung. Die Anzeige im Fenster zeigt ihre aktuelle Aktivität
 in Prozent. MIDI und die trockene Geige umgehen diese Stufe.
 
-### Diffuser Hall und Crazy-Grains (2.6)
+### Diffuser Hall und Crazy-Grains (2.7)
 
-`Harmonizer` und `OctaveShifter` verarbeiten ihre Stereosumme mit `HarmonyEffects` vor dem
-Limiter. Die trockene Geige kommt erst danach hinzu. Die Schalter `hallEnabled` und
-`crazyGrains` sind im Ausgangszustand aus. Bei ausgeschaltetem Hall gelten für Überlappung
-und Ausklingen weiter die oben beschriebenen Regeln der jeweiligen Stimmenbildung.
+`Harmonizer` und `OctaveShifter` teilen sich denselben Aufbau. Die Audioziele
+`fxAudioSolo` und `fxAudioHarmony` speisen gemeinsam `HarmonyEffects` vor dem Limiter.
+Bei beiden Zielen zusammen zählt der Live-Grundton nur einmal. Das Solo kommt aus dem
+Eingang des Direktwegs vor dem Krächz-Filter. Bei ausgeschaltetem Audio-Harmonizer ist
+nur der Solo-Effekt zu hören. Der Direktton kommt ausschließlich über das Monitoring.
+Die MIDI-Ziele `fxMidiSolo` und `fxMidiHarmony` steuern Zusatznoten und den Hallanteil
+(CC 91) im getrennten MIDI-Pfad. Alle vier Ziele gehören zum Sound-Preset.
 
-Bei eingeschaltetem Hall bleiben kurze Überblendungen beim Tonwechsel und die Schleife für
-**Harmonie halten** erhalten. Die längeren Wiederholungen bei Tonwechsel und Ausklang
-entfallen. Beide Zeiten steuern jetzt die Hüllkurve desselben Hallrückwegs. Beim Tonwechsel
-wird der Hall für die Überlappungszeit angehoben, nach dem letzten Ton wird er über die
-Ausklingzeit ausgeblendet. 0 ms lässt die natürliche Hallfahne stehen. Für MIDI gelten
-unabhängig davon die Note-Off-Regeln R8a und R8b.
+Der **Harmonie-Offset** wirkt zwischen 0 und −50 % auf die Amplitude der Begleitung.
+Beide Stimmenprozessoren unterscheiden auch bei Freeze zwischen dem Grundton und den
+verschobenen Stimmen. Zur Pegelmessung des Limiters dienen der volle Akkord vor dem
+Offset und das tatsächliche Signal nach den Effekten. Auf diese Weise gleicht der
+Limiter die Absenkung bei lauten Akkorden nicht wieder aus.
 
 - Im **Raum** speisen Tiefensperre und Vorverzögerung vier Allpässe pro Seite. Sie verteilen
   kurze Impulse vor dem Rückkopplungsnetz. Dessen acht unterschiedlich lange Leitungen
@@ -220,6 +218,14 @@ unabhängig davon die Note-Off-Regeln R8a und R8b.
   Die Rückkopplung der Partikel bleibt unter Eins. Der Pegelausgleich für dichte Wolken
   erfolgt erst danach. Space speist denselben Raum wie die Harmoniestimmen und kann ihn
   unabhängig vom Hall-Schalter ansteuern.
+- Bis **30 % Space** entspricht der Send dem früheren Bereich von 0 bis 100 %.
+  Darüber verlängert `Cloud` die Fenster. Die Leseköpfe überlappen stärker. Ab 50 %
+  durchläuft das gesamte Partikelsignal sechs zusätzliche Allpässe pro Seite, zwei
+  gegenläufig modulierte Verzögerungen und einen zweistufigen Tiefpass. Die
+  Grenzfrequenz sinkt mit wachsendem Raum von 5,7 auf 2,1 kHz.
+- **Ducking der Partikel** folgt dem tatsächlichen Geigensignal mit rund 12 ms beim
+  Einsetzen und 140 ms in der Pause. Es senkt die Partikel und ihren Hall-Send ab.
+  Rückkopplung und Speicher bleiben erhalten, auch bei gehaltenem Akkord.
 
 Die Puffer entstehen in `prepare`. Ein Zurücksetzen verwirft den gespeicherten Inhalt
 über die gültige Länge. Sobald beide Effekte ausgeblendet sind, entfällt ihre Verarbeitung.
@@ -259,9 +265,20 @@ den neuen Ton verspätet.
    Saite verklungen ist (0,3 %) und eine andere Note gespielt wird, und wechselt zu einer anderen
    leeren Saite, wenn diese gespielt wird.
 
-Kosten: etwa 20 Operationen pro Sample, solange er scharf ist, und während der Maske eine weitere
-Detector-Analyse pro Hop; ausgeschaltet läuft nichts davon
-(VioLogic verhält sich dann genau wie 2.2). Laut CHANGELOG kommt der neue Ton nach etwa 25 ms richtig.
+### Vorrang für den neuen Bogenansatz ab 2.7
+
+Bei aktiver Leersaiten-Dämpfung prüft `BleedGuard::analyse` die ersten 80 ms nach dem
+Anstieg zunächst am gefilterten Signal. In `PitchDetector::analyse` zählen nur Perioden,
+deren beide Vergleichsfenster vollständig nach dem Anstieg liegen. Die bisherige Tonhöhe
+gibt in dieser Suche keinen Kandidaten vor. Zwei aufeinanderfolgende Messungen müssen
+innerhalb von 1,8 % übereinstimmen, mindestens 0,88 Klarheit erreichen und frei von
+Oktavzweifeln sein. Eine andere leere Saite braucht mindestens die Hälfte der Energie.
+
+Erfüllt der neue Ton diese Bedingungen, übernimmt der Tracker ihn direkt. Solange die
+gefilterte Messung stabil bleibt, darf sie ihn auch nach den ersten 80 ms weiterführen.
+Bei Zweifeln übernehmen die reguläre Suche und die bisherige Gegenprobe. Die Anzeige,
+MIDI und der Audio-Harmonizer nutzen das Ergebnis derselben Analyse. Bei ausgeschalteter
+Dämpfung läuft nur der bisherige Hauptdetektor.
 
 ::: warum
 **Warum ein Kammfilter und nicht einfach „leere Saiten ignorieren“?** Weil die leere Saite oft

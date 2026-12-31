@@ -83,8 +83,7 @@ inline void settingsTable21()
         { "octaveAttackMs", 0, 60 }, { "octaveSustainGuard", 0, 1 }, { "octaveSustainMs", 0, 100 }, { "articulation", 0, 2 },
         { "dynamicsTarget", 0, 3 }, { "dynamicsSmoothingMs", 0, 150 }, { "voicing", 0, vm::scale::kVoicingCount - 1 },
         { "harmonyMode", 0, 1 }, { "mpe", 0, 1 }, { "jumpGuard", 0, 1 }, { "jumpIntervalSemis", 5, 24 },
-        { "jumpWindowMs", 10, 200 }, { "jumpLockMs", 20, 150 }, { "bridgeMs", 0, 200 }, { "overlapMs", 0, 1500 },
-        { "releaseMs", 0, 3000 }, { "harmonyOffset", -0.5, 0 }, { "audioHarmony", 0, 1 }, { "vibratoCoupling", 0, 1 },
+        { "jumpWindowMs", 10, 200 }, { "jumpLockMs", 20, 150 }, { "bridgeMs", 0, 200 }, { "harmonyOffset", -0.5, 0 }, { "audioHarmony", 0, 1 }, { "vibratoCoupling", 0, 1 },
         { "stereoSpread", 0, 1 }, { "harmonyGainDb", -60, 6 }, { "dryKill", 0, 1 }, { "dropVoicing", 0, 1 },
         { "ensemble", 0, 1 }, { "voicingEdited", 0, 1 }
     };
@@ -92,7 +91,8 @@ inline void settingsTable21()
     const size_t n = std::size (old);
     const size_t added24 = 3 + 2 + 2;   // 2.4: bleedStrength, bleedWindowMs, bleedRetrigger (O); autoScaleConfidence, autoScaleNotes (S); piezoTame, lowPresenceDb (E)
     const size_t added26 = 1 + 4 + 16 + 2 + 7;   // Step, gate, effects, MPE, voicing
-    const size_t expectedRows = n + 4 + 6 + 3 + added24 + added26;
+    const size_t added27 = 6 + 9;   // FX routing, ducking, Step window, Smart Voicing
+    const size_t expectedRows = n + 4 + 6 + 3 + added24 + added26 + added27;
     check (table.size() == expectedRows, "table: %d rows, expected %d", (int) table.size(), (int) expectedRows);
     for (size_t i = 0; i < n && i < table.size(); ++i)
     {
@@ -279,7 +279,8 @@ inline void settingsText20()
 
     vm::Settings e;
     std::vector<std::string> unknown;
-    check (sf::fromText (text, e, &unknown) && unknown.empty(), "the 2.0 text reads without problems");
+    check (sf::fromText (text, e, &unknown) && unknown == std::vector<std::string> { "overlapMs", "releaseMs" },
+           "the 2.0 text reads and ignores the two obsolete controls");
 
     struct Want { const char* key; double value; };
     const Want want[] = {
@@ -289,7 +290,7 @@ inline void settingsText20()
         { "triadChannel", 4 }, { "gateOffDb", -56 }, { "octaveAttackGuard", 0 }, { "octaveAttackMs", 30 }, { "octaveSustainGuard", 1 },
         { "octaveSustainMs", 20 }, { "articulation", 2 }, { "dynamicsTarget", 3 }, { "dynamicsSmoothingMs", 40 }, { "voicing", 1 },
         { "harmonyMode", 1 }, { "mpe", 0 }, { "jumpGuard", 1 }, { "jumpIntervalSemis", 9 }, { "jumpWindowMs", 120 },
-        { "jumpLockMs", 60 }, { "bridgeMs", 45 }, { "overlapMs", 200 }, { "releaseMs", 400 }, { "harmonyOffset", -0.2 },
+        { "jumpLockMs", 60 }, { "bridgeMs", 45 }, { "harmonyOffset", -0.2 },
         { "audioHarmony", 1 }, { "vibratoCoupling", 0.5 }, { "stereoSpread", 0.35 }, { "harmonyGainDb", -6 }, { "dryKill", 1 },
         { "dropVoicing", 0 }, { "ensemble", 0.75 }, { "voicingEdited", 1 }
     };

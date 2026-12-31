@@ -12,7 +12,7 @@ Beziehungen der Module untereinander.
 
 ```
 VioLogic/
-├── CMakeLists.txt        Projekt ViolinMIDI, VERSION 2.6.0, Optionen, Ziele core/tests/tools
+├── CMakeLists.txt        Projekt ViolinMIDI, VERSION 2.7.0, Optionen, Ziele core/tests/tools
 ├── core/                 Bibliothek violinmidi_core: Signalverarbeitung und Logik, ohne Abhängigkeiten
 ├── app/                  JUCE-App ViolinMIDI.app: Audio, MIDI, Fenster, Kamera, Updater
 ├── tests/                violinmidi_tests: eigener Test-Harness, synthetische Geigensignale
@@ -40,7 +40,7 @@ nur einen C++17-Compiler. So lassen sich Kern, Tests und Werkzeuge auch auf Linu
 ```
 cmake -S . -B build -DVIOLINMIDI_BUILD_APP=OFF -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j2
-./build/violinmidi_tests          # „252 test group(s) run, 0 failed“ (Stand 29.12.2026)
+./build/violinmidi_tests          # „259 test group(s) run, 0 failed“ (Stand 31.12.2026)
 ```
 
 ::: warum
@@ -192,6 +192,7 @@ der nächsten Hop-Grenze.
 | `ArtifactGate.h` | `vm::ArtifactGate` | Periodizität, Tonhöhenstabilität, Flachheit und Eingangsfilter der Effektstimmen | 2.6 |
 | `HarmonyEffects.h/.cpp`, `HallPresets.h` | `vm::HarmonyEffects` | Stereo-Hall, Granulareffekte und vier Voreinstellungen | 2.6 |
 | `SmartVoicing.h` | `vm::smart` | Akkordwahl und Stimmführung | 2.6 |
+| `MidiEffects.h` | `vm::MidiEffects` | CC 91 und bis zu acht Partikelnoten nach der Auswahl der MIDI-Ausgänge | 2.7 |
 | `MpeOutput.h/.cpp` | `vm::MpeOutput` | Kanalverteilung der MPE Lower Zone | 2.6 |
 | `Fft.h` | `vm::Fft` | kleine Radix-2-FFT ohne Allokation für die Summenfrequenz | 2.4 |
 | `AutoScale.h/.cpp` | `vm::AutoScale` | Tonart und Skala der zuletzt gespielten Noten (Auto-Scale) | 2.4 |

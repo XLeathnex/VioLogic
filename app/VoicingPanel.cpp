@@ -3,6 +3,7 @@
 #include "Brand.h"
 #include "Scale.h"
 #include "Theme.h"
+#include "Widgets.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -227,71 +228,148 @@ namespace
 //==============================================================================
 SmartVoicingPanel::SmartVoicingPanel (const vm::Settings& s)
 {
-    const auto changed = [this] { if (onChange) onChange(); };
+    const auto changed = [this]
+    {
+        updateAvailability();
+        repaint();
+        if (onChange)
+            onChange();
+    };
     for (auto* box : { &chord, &role })
     {
         addAndMakeVisible (*box);
         box->onChange = changed;
     }
-    chord.addItemList ({ "Dreiklang (1, 3, 5)", "Sus2 (1, 2, 5)", "Sus4 (1, 4, 5)",
-                         "Septakkord (maj7, m7, 7)", "Nonakkord (7/9)", "Dreiklang mit None (add9)" }, 1);
-    role.addItemList ({ "Grundton", "Oberstimme" }, 1);
-    role.setTooltip (U ("Die Geige bestimmt den Grundton oder spielt den höchsten Ton des Akkords."));
+    chord.addItemList ({ "Dreiklang (1, 3, 5)", "Powerchord (1, 5)" }, 1);
+    chord.setTooltip (U ("Beim Dreiklang können passende Erweiterungen hinzukommen. Der Powerchord spielt nur Grundton und reine Quinte."));
+    role.addItemList ({ "Grundton", "Oberstimme", "Automatisch", "Terz", "Quinte" }, 1);
+    role.setTooltip (U ("Automatisch wählt die Rolle nach Melodieverlauf und Tonart. Die Oberstimme bleibt immer über der Begleitung."));
     leading.setButtonText (U ("Stimmführung"));
     leading.setTooltip (U ("Wählt die Umkehrung mit dem kürzesten Weg vom vorherigen Akkord."));
-    drop.setTooltip (U ("Setzt die zweithöchste Stimme eine Oktave tiefer. Die Geige bleibt an ihrem Platz."));
+    drop.setTooltip (U ("Setzt die zweithöchste Stimme eine Oktave tiefer, soweit Register und Bass es erlauben."));
+    bass.setButtonText (U ("Grundton im Bass"));
+    bass.setTooltip (U ("Der Akkordgrundton bleibt unten. Aus erlaubt Umkehrungen."));
     dynamics.setButtonText (U ("Dynamik für 7 und 9"));
-    dynamics.setTooltip (U ("Septime und None kommen ab der RMS-Schwelle hinzu und fallen 3 dB darunter wieder weg."));
-    for (auto* button : { &leading, &drop, &dynamics })
+    dynamics.setTooltip (U ("Passende Septimen und Nonen erklingen ab der RMS-Schwelle und fallen 3 dB darunter wieder weg."));
+    sus2.setTooltip (U ("Sekunde als vorbereiteten Vorhalt zulassen. Der nächste Anschlag löst ihn auf."));
+    sus4.setTooltip (U ("Quarte als vorbereiteten Vorhalt zulassen. Der nächste Anschlag löst ihn auf."));
+    seven.setTooltip (U ("Septime zulassen, besonders auf der Dominante oder passenden Mollstufen."));
+    ninth.setTooltip (U ("Septime und None zusammen zulassen. Die None bleibt bei Halbtonreibung zur Terz aus."));
+    add9.setTooltip (U ("None ohne Septime zulassen, besonders über Tonika und Subdominante."));
+    for (auto* button : { &leading, &drop, &bass, &dynamics, &sus2, &sus4, &seven, &ninth, &add9 })
     {
         button->setClickingTogglesState (true);
         setSwitchStyle (*button, SwitchStyle::latch);
         addAndMakeVisible (*button);
         button->onClick = changed;
     }
+    for (auto* slider : { &threshold, &colourAmount, &lowNote, &highNote })
+    {
+        slider->setSliderStyle (juce::Slider::LinearHorizontal);
+        slider->setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+        slider->onValueChange = changed;
+        addAndMakeVisible (*slider);
+    }
+    colourAmount.setRange (0, 100, 1);
+    colourAmount.setDoubleClickReturnValue (true, 66);
+    colourAmount.setTooltip (U ("0 % Geradeaus, 33 % Dezent, 66 % Ausgewogen, 100 % Jazzig. Nur freigegebene Erweiterungen erklingen."));
     threshold.setRange (-60.0, 0.0, 1.0);
     threshold.setDoubleClickReturnValue (true, -24.0);
-    threshold.setSliderStyle (juce::Slider::LinearHorizontal);
-    threshold.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
     threshold.setTooltip (U ("RMS-Pegel nach der Eingangsverstärkung. Doppelklick stellt −24 dBFS ein."));
-    threshold.onValueChange = changed;
-    addAndMakeVisible (threshold);
+    lowNote.setRange (0, 127, 1);
+    highNote.setRange (0, 127, 1);
+    lowNote.setDoubleClickReturnValue (true, 0);
+    highNote.setDoubleClickReturnValue (true, 127);
+    lowNote.setTooltip (U ("Tiefster Harmonieton. Zu tiefe Stimmen rücken oktavweise nach oben. Der Soloton bleibt unverändert."));
+    highNote.setTooltip (U ("Höchster Harmonieton. Zu hohe Stimmen rücken oktavweise nach unten. Stimmen ohne Platz entfallen."));
+    lowNote.onValueChange = [this, changed]
+    {
+        if (lowNote.getValue() > highNote.getValue())
+            highNote.setValue (lowNote.getValue(), juce::dontSendNotification);
+        changed();
+    };
+    highNote.onValueChange = [this, changed]
+    {
+        if (highNote.getValue() < lowNote.getValue())
+            lowNote.setValue (highNote.getValue(), juce::dontSendNotification);
+        changed();
+    };
     setValues (s);
-    setSize (422, 246);
+    setSize (458, 407);
+}
+
+void SmartVoicingPanel::updateAvailability()
+{
+    const bool triad = chord.getSelectedId() == 1;
+    role.setItemEnabled ((int) vm::SmartRole::Third + 1, triad);
+    if (! triad && role.getSelectedId() == (int) vm::SmartRole::Third + 1)
+        role.setSelectedId (1, juce::dontSendNotification);
+    for (auto* button : { &sus2, &sus4, &seven, &ninth, &add9, &drop })
+        button->setEnabled (triad);
+    colourAmount.setEnabled (triad);
+    dynamics.setEnabled (triad && (seven.getToggleState() || ninth.getToggleState() || add9.getToggleState()));
+    threshold.setEnabled (dynamics.isEnabled() && dynamics.getToggleState());
 }
 
 void SmartVoicingPanel::setValues (const vm::Settings& s)
 {
-    constexpr auto quiet = juce::dontSendNotification;
-    chord.setSelectedId ((int) s.smartChord + 1, quiet);
-    role.setSelectedId (s.smartMelodyTop ? 2 : 1, quiet);
+    const auto quiet = juce::dontSendNotification;
+    chord.setSelectedId (s.smartChord == vm::SmartChord::Power ? 2 : 1, quiet);
+    role.setSelectedId ((int) s.smartRole + 1, quiet);
     leading.setToggleState (s.smartLeading, quiet);
     drop.setToggleState (s.smartDrop2, quiet);
+    bass.setToggleState (s.smartBass, quiet);
     dynamics.setToggleState (s.smartDynamics, quiet);
-    dynamics.setEnabled (s.smartChord >= vm::SmartChord::Seventh);
-    threshold.setEnabled (dynamics.isEnabled() && s.smartDynamics);
+    sus2.setToggleState (s.smartSus2, quiet);
+    sus4.setToggleState (s.smartSus4, quiet);
+    seven.setToggleState (s.smartSeventh, quiet);
+    ninth.setToggleState (s.smartNinth, quiet);
+    add9.setToggleState (s.smartAdd9, quiet);
     threshold.setValue (s.smartThresholdDb, quiet);
+    colourAmount.setValue (s.smartColour, quiet);
+    lowNote.setValue (s.smartLow, quiet);
+    highNote.setValue (s.smartHigh, quiet);
+    updateAvailability();
     repaint();
 }
 
 void SmartVoicingPanel::writeTo (vm::Settings& s) const
 {
-    s.smartChord = static_cast<vm::SmartChord> (chord.getSelectedId() - 1);
-    s.smartMelodyTop = role.getSelectedId() == 2;
+    s.smartChord = chord.getSelectedId() == 2 ? vm::SmartChord::Power : vm::SmartChord::Triad;
+    s.smartRole = static_cast<vm::SmartRole> (role.getSelectedId() - 1);
     s.smartLeading = leading.getToggleState();
     s.smartDrop2 = drop.getToggleState();
+    s.smartBass = bass.getToggleState();
     s.smartDynamics = dynamics.getToggleState();
+    s.smartSus2 = sus2.getToggleState();
+    s.smartSus4 = sus4.getToggleState();
+    s.smartSeventh = seven.getToggleState();
+    s.smartNinth = ninth.getToggleState();
+    s.smartAdd9 = add9.getToggleState();
     s.smartThresholdDb = (float) threshold.getValue();
+    s.smartColour = juce::roundToInt (colourAmount.getValue());
+    s.smartLow = juce::roundToInt (lowNote.getValue());
+    s.smartHigh = juce::roundToInt (highNote.getValue());
 }
 
 void SmartVoicingPanel::resized()
 {
-    chord.setBounds (158, 46, 248, 26);
-    role.setBounds (158, 80, 248, 26);
-    leading.setBounds (16, 120, 115, 26);
-    drop.setBounds (139, 120, 85, 26);
-    dynamics.setBounds (232, 120, 174, 26);
-    threshold.setBounds (158, 156, 169, 24);
+    chord.setBounds (165, 42, 277, 26);
+    role.setBounds (165, 76, 277, 26);
+    int x = 165;
+    for (auto* button : { &sus2, &sus4, &seven, &ninth, &add9 })
+    {
+        button->setBounds (x, 118, 51, 26);
+        x += 56;
+    }
+    colourAmount.setBounds (125, 152, 187, 24);
+    dynamics.setBounds (16, 185, 155, 26);
+    threshold.setBounds (179, 186, 182, 24);
+    leading.setBounds (16, 241, 130, 26);
+    drop.setBounds (154, 241, 92, 26);
+    bass.setBounds (254, 241, 188, 26);
+    lowNote.setBounds (165, 278, 187, 24);
+    highNote.setBounds (165, 309, 187, 24);
 }
 
 void SmartVoicingPanel::paint (juce::Graphics& g)
@@ -299,20 +377,37 @@ void SmartVoicingPanel::paint (juce::Graphics& g)
     using namespace brand;
     g.setFont (font (15.0f, true));
     g.setColour (colour::text);
-    g.drawText ("Smart Voicing", 16, 12, 390, 24, juce::Justification::centredLeft);
+    g.drawText ("Smart Voicing", 16, 10, 426, 24, juce::Justification::centredLeft);
+    g.setColour (colour::hairline);
+    for (const int y : { 110, 226, 346 })
+        g.fillRect (16, y, 426, 1);
     g.setColour (colour::secondary);
     g.setFont (font (12.5f));
-    g.drawText ("Akkord", 16, 46, 135, 26, juce::Justification::centredLeft);
-    g.drawText ("Rolle der Melodie", 16, 80, 135, 26, juce::Justification::centredLeft);
+    g.drawText ("Akkord", 16, 42, 142, 26, juce::Justification::centredLeft);
+    g.drawText ("Rolle der Melodie", 16, 76, 142, 26, juce::Justification::centredLeft);
+    const auto registerRow = [&] (const juce::Slider& slider, const juce::String& label)
+    {
+        const int n = juce::roundToInt (slider.getValue());
+        g.drawText (label, 16, slider.getY(), 149, 24, juce::Justification::centredLeft);
+        g.drawText (noteName (n) + "  (" + juce::String (n) + ")", 352, slider.getY(), 90, 24, juce::Justification::centredRight);
+    };
+    registerRow (lowNote, "Tiefster Harmonieton");
+    registerRow (highNote, U ("Höchster Harmonieton"));
+    const bool triad = colourAmount.isEnabled();
+    if (! triad)
+        g.setColour (colour::tertiary);
+    g.drawText ("Erweiterungen", 16, 118, 142, 26, juce::Justification::centredLeft);
+    g.drawText ("Klangfarbe", 16, 152, 108, 24, juce::Justification::centredLeft);
+    const int amount = juce::roundToInt (colourAmount.getValue());
+    const auto name = amount == 0 ? "Geradeaus" : amount < 50 ? "Dezent" : amount < 84 ? "Ausgewogen" : "Jazzig";
+    g.drawText (juce::String (amount) + " %  " + name, 310, 152, 132, 24, juce::Justification::centredRight);
     if (! threshold.isEnabled())
         g.setColour (colour::tertiary);
-    g.drawText ("RMS-Schwelle", 16, 156, 135, 24, juce::Justification::centredLeft);
-    g.drawText (juce::String (juce::roundToInt (threshold.getValue())) + " dBFS", 330, 156, 76, 24, juce::Justification::centredRight);
-    g.setColour (colour::hairline);
-    g.fillRect (16, 191, 390, 1);
+    g.drawText (juce::String (juce::roundToInt (threshold.getValue())) + " dBFS", 361, 186, 81, 24, juce::Justification::centredRight);
     g.setColour (colour::secondary);
-    g.drawFittedText (U ("Audio und MIDI folgen der Tonart oder Auto-Scale. Für feste Intervalle ein anderes Voicing wählen."),
-                      16, 198, 390, 38, juce::Justification::centredLeft, 2);
+    g.drawFittedText (U (triad ? "Die Schalter erlauben Erweiterungen. Passt keine zur Melodie und Tonart, bleibt es beim Dreiklang."
+                             : "Der Powerchord besteht aus Grundton und reiner Quinte. Deine Freigaben bleiben für den Dreiklang gespeichert."),
+                      16, 353, 426, 42, juce::Justification::centredLeft, 2);
 }
 
 VoicingPanel::VoicingPanel (const juce::String& typeName, bool isFree, uint64_t voices, uint64_t presetVoices, bool diatonic)

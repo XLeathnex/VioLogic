@@ -162,8 +162,6 @@ const std::vector<Field>& table()
         inProfile (number ("jumpWindowMs",  &E::jumpWindowMs, 10.0, 200.0)),
         inProfile (number ("jumpLockMs",    &E::jumpLockMs, 20.0, 150.0)),
         inProfile (number ("bridgeMs",      &E::bridgeMs, 0.0, 200.0)),
-        number ("overlapMs",     &E::overlapMs, 0.0, 1500.0),
-        number ("releaseMs",     &E::releaseMs, 0.0, 3000.0),
         number ("harmonyOffset", &E::harmonyOffset, -0.5, 0.0),
         flag   ("audioHarmony",  &E::audioHarmony),
         number ("vibratoCoupling", &E::vibratoCoupling, 0.0, 1.0),
@@ -226,14 +224,31 @@ const std::vector<Field>& table()
         flag   ("grainOctaves",   &E::grainOctaves),
         flag   ("mpeLower",      &E::mpeLower),                   // 2.6: per-note allocation for melody and harmony
         flag   ("mpeTimbre",     &E::mpeTimbre),                  // 2.6: optional Y axis of the Lower Zone
+        // 2.7: routing, grain ducking and the Step window belong to the sound
+        flag   ("fxAudioSolo",      &E::fxAudioSolo),
+        flag   ("fxAudioHarmony",   &E::fxAudioHarmony),
+        flag   ("fxMidiSolo",       &E::fxMidiSolo),
+        flag   ("fxMidiHarmony",    &E::fxMidiHarmony),
+        number ("grainDucking",     &E::grainDucking, 0.0, 1.0),
+        number ("freezeGraceMs",    &E::freezeGraceMs, 0.0, 300.0),
         // 2.6: Smart Voicing
         flag   ("smartVoicing",     &E::smartVoicing),
         choice ("smartChord",       &E::smartChord, static_cast<int> (SmartChord::Count)),
-        flag   ("smartMelodyTop",   &E::smartMelodyTop),
+        // 0 and 1 still mean root and top, matching the original boolean.
+        choice ("smartMelodyTop",   &E::smartRole, static_cast<int> (SmartRole::Count)),
         flag   ("smartLeading",     &E::smartLeading),
         flag   ("smartDrop2",       &E::smartDrop2),
         flag   ("smartDynamics",    &E::smartDynamics),
         number ("smartThresholdDb", &E::smartThresholdDb, -60.0, 0.0),
+        flag   ("smartSus2",        &E::smartSus2),
+        flag   ("smartSus4",        &E::smartSus4),
+        flag   ("smartSeventh",     &E::smartSeventh),
+        flag   ("smartNinth",       &E::smartNinth),
+        flag   ("smartAdd9",        &E::smartAdd9),
+        whole  ("smartColour",      &E::smartColour, 0, 100),
+        whole  ("smartLow",         &E::smartLow, 0, 127),
+        whole  ("smartHigh",        &E::smartHigh, 0, 127),
+        flag   ("smartBass",        &E::smartBass),
     };
     return list;
 }
@@ -332,6 +347,16 @@ Curve curveFromText (const std::string& text, const CurveField& f)
 //==============================================================================
 void tidy (Settings& e)
 {
+    if (e.smartLow > e.smartHigh)
+        std::swap (e.smartLow, e.smartHigh);
+    // A 2.6 sound selected a single extension. It is now one permission.
+    e.smartSus2    |= e.smartChord == SmartChord::Sus2;
+    e.smartSus4    |= e.smartChord == SmartChord::Sus4;
+    e.smartSeventh |= e.smartChord == SmartChord::Seventh;
+    e.smartNinth   |= e.smartChord == SmartChord::Ninth;
+    e.smartAdd9    |= e.smartChord == SmartChord::Add9;
+    if (e.smartChord != SmartChord::Power)
+        e.smartChord = SmartChord::Triad;
     e.voicing = scale::clampVoicing (e.voicing);
     e.freeVoicing = scale::cleanFreeMask (e.freeVoicing);
     // Edited voices without the flag (or data from before 2.0): the preset's own.
@@ -482,6 +507,7 @@ bool stringToneFromText (const std::string& value, Settings& into)
 bool fromText (const std::string& text, Settings& into, std::vector<std::string>* unknown)
 {
     bool ok = true, hasVoices = false, hasGateOff = false, hasSource = false;
+    bool hasSpace = false, hasRouting = false;
     int voicesOf = -1;   // missing: the voices belong to no voicing (1.5 knows neither key)
 
     std::istringstream lines (text);
@@ -515,6 +541,8 @@ bool fromText (const std::string& text, Settings& into, std::vector<std::string>
 
             // A flag as the settings file reads it: a whole number other than 0 is on.
             f->set (into, f->type == Field::Type::Flag ? (std::abs (v) >= 1.0 ? 1.0 : 0.0) : std::clamp (v, f->low, f->high));
+            hasSpace |= key == "grainSpace";
+            hasRouting |= key == "fxAudioSolo";
             hasGateOff = hasGateOff || key == "gateOffDb";
             hasSource = hasSource || key == "harmonySource";
         }
@@ -553,6 +581,8 @@ bool fromText (const std::string& text, Settings& into, std::vector<std::string>
     }
 
     // The rules of the settings file for data of older versions (app/SettingsFields.cpp, load()).
+    if (hasSpace && ! hasRouting)
+        into.grainSpace *= 0.30f;   // 2.6 full send is now the lower 30% of Space
     if (! hasVoices)
         into.voicingEdited = false;
     if (into.voicingEdited && voicesOf != into.voicing)

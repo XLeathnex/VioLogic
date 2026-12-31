@@ -1,4 +1,4 @@
-// The effect bus has no dependence on MIDI, the dry signal or the host block size.
+// Audio effects routing, DSP and Sound-Preset compatibility.
 #pragma once
 
 inline void hall26Presets()
@@ -6,13 +6,17 @@ inline void hall26Presets()
     vm::Settings old;
     check (vm::settingsfile::fromText ("audioHarmony=1\noverlapMs=390\nreleaseMs=820\n", old)
            && old.audioHarmony && ! old.hallEnabled && ! old.crazyGrains
-           && old.releaseMs == 820 && old.overlapMs == 390, "old sustains keep their loop sound");
+           && vm::settingsfile::toText (old).find ("releaseMs=") == std::string::npos
+           && vm::settingsfile::toText (old).find ("overlapMs=") == std::string::npos,
+           "obsolete note lengths are ignored and never saved again");
     vm::HarmonyEffects bus;
     bus.prepare (48000);
-    check (! bus.configure (old, true), "old Sound-Preset skips the wet effects");
+    check (! bus.configure (old), "old Sound-Preset skips the wet effects");
     for (int i = 0; i < (int) std::size (vm::hallNames); ++i)
     {
         vm::Settings x = old, y;
+        x.fxAudioSolo = x.fxMidiSolo = x.fxMidiHarmony = true;
+        x.fxAudioHarmony = false;
         vm::applyHallPreset (x, i);
         const auto text = vm::settingsfile::toText (x);
         check (vm::settingsfile::fromText (text, y) && vm::settingsfile::toText (y) == text, "round trip: %s", vm::hallNames[i]);
@@ -22,8 +26,9 @@ inline void hall26Presets()
                && y.grainMix == x.grainMix && y.grainActivity == x.grainActivity && y.grainOctaves == x.grainOctaves
                && y.hallMix == x.hallMix && y.hallDecaySec == x.hallDecaySec && y.hallDiffusion == x.hallDiffusion
                && y.hallDucking == x.hallDucking && y.hallHighCutHz == x.hallHighCutHz && y.hallLowCutHz == x.hallLowCutHz
-               && y.hallPreDelayMs == x.hallPreDelayMs && y.overlapMs == old.overlapMs && y.releaseMs == old.releaseMs,
-               "Sound-Preset restores every effect field and leaves the timing: %s", vm::hallNames[i]);
+               && y.hallPreDelayMs == x.hallPreDelayMs && y.grainDucking == x.grainDucking
+               && y.fxAudioSolo && y.fxMidiSolo && y.fxMidiHarmony && ! y.fxAudioHarmony,
+               "Sound-Preset restores every effect field and preserves routing: %s", vm::hallNames[i]);
     }
     // Same detector and MIDI path, even when both effects and the audio
     // shifter are active. A short stroke must actually feed the new tail.
@@ -32,8 +37,6 @@ inline void hall26Presets()
         const int rate = block == 64 ? 44100 : 48000;
         vm::Settings before = hzSettings(), after;
         before.triad = true;
-        before.overlapMs = 100;
-        before.releaseMs = 210;
         after = before;
         vm::applyHallPreset (after, 2);
         vm::Engine a, b;
@@ -68,7 +71,7 @@ inline void hall26Presets()
     }
 }
 
-inline HzOut fx26Run (const vm::Settings& s, int fs, int block, bool impulse, bool change = false)
+inline HzOut fx26Run (const vm::Settings& s, int fs, int block, bool impulse)
 {
     vm::HarmonyEffects fx;
     fx.prepare (fs);
@@ -80,10 +83,10 @@ inline HzOut fx26Run (const vm::Settings& s, int fs, int block, bool impulse, bo
     for (int i = 0; i < 2 * fs; ++i)
     {
         if (i % block == 0 || i == fs / 2)
-            fx.configure (s, i < fs / 2 || change, change && i == fs / 2);
+            fx.configure (s);
         double l = impulse ? (i == 0 ? 1 : 0) : (i < fs / 2 ? 0.1 * std::sin (i * 6.28318530718 * 257 / fs) : 0);
         double r = l;
-        fx.process (l, r);
+        fx.process (l, r, (float) l);
         y.left[(size_t) i] = (float) l;
         y.right[(size_t) i] = (float) r;
     }
@@ -121,14 +124,10 @@ inline void hall26Room()
         const auto shortRoom = fx26Run (s, fs, 128, true);
         check (hzRms (shortRoom.left, fs / 2, fs) < 0.1 * hzRms (y.left, fs / 2, fs), "RT60 shortens the tail");
         s.hallDecaySec = 3;
-        s.releaseMs = 240;
-        const auto timed = fx26Run (s, fs, 128, false);
-        check (hzRms (timed.left, fs / 2, 6 * fs / 10) > 0.0001 && hzRms (timed.left, 8 * fs / 10, fs) == 0,
-               "release fades the diffuse return to silence");
-        s.overlapMs = 360;
-        const auto overlap = fx26Run (s, fs, 64, false, true);
-        check (hzRms (overlap.left, fs / 2, 6 * fs / 10) > hzRms (overlap.left, fs, fs + fs / 10),
-               "the same room decays across a chord change");
+        const auto natural = fx26Run (s, fs, 128, false);
+        check (hzRms (natural.left, fs / 2, 6 * fs / 10) > hzRms (natural.left, fs, fs + fs / 10)
+               && hzRms (natural.left, fs, fs + fs / 10) > 1e-6,
+               "the room alone shapes the tail after a note");
     }
 }
 
@@ -185,10 +184,15 @@ inline void hall26Offset()
     }
     for (bool octave : { false, true })
     {
-        const auto render = [&] (float offset, bool root, bool freeze)
+        const auto render = [&] (float offset, bool root, bool freeze, bool loud)
         {
             auto s = hzSettings();
-            s.harmonyOffset = offset;
+            if (loud)
+            {
+                s.harmonyTrimDb = 12;
+                s.harmonyGainDb = 6;
+                s.harmonyLevelCurve = vm::curve::flat (12);
+            }
             vm::Harmonizer h;
             vm::OctaveShifter o;
             if (octave) o.prepare (fs); else h.prepare (fs);
@@ -196,6 +200,8 @@ inline void hall26Offset()
             float right[64];
             for (int i = 0; i < frames; i += 64)
             {
+                // Move the knob while the chord is already sounding or held.
+                s.harmonyOffset = i >= 28032 ? offset : 0;
                 const bool held = freeze && i >= fs / 2;
                 if (octave)
                 {
@@ -217,12 +223,127 @@ inline void hall26Offset()
             }
             return hzRms (y, 34000, frames);
         };
-        for (bool root : { false, true })
-            for (bool freeze : { false, true })
-            {
-                const double base = render (0, root, freeze), half = render (-0.5f, root, freeze);
-                check (base > 0.001 && std::abs (half / base - (root ? 1 : 0.5)) < 0.001,
-                       "offset gain %.4f, octave %d root %d freeze %d", half / base, octave, root, freeze);
-            }
+        for (bool loud : { false, true })
+            for (bool root : { false, true })
+                for (bool freeze : { false, true })
+                {
+                    const double base = render (0, root, freeze, loud), half = render (-0.5f, root, freeze, loud);
+                    check (base > (loud ? 0.1 : 0.001) && std::abs (half / base - (root ? 1 : 0.5)) < 0.001,
+                           "live offset gain %.4f, octave %d root %d freeze %d loud %d", half / base, octave, root, freeze, loud);
+                    if (loud && ! freeze)
+                        info ("offset in limiter, octave %d root %d: %.5f -> %.5f RMS", octave, root, base, half);
+                }
     }
+}
+
+inline void hall27Routing()
+{
+    auto s = hzSettings();
+    s.hallEnabled = true;
+    s.hallMix = 1;
+    s.hallPreDelayMs = 50;
+    s.fxAudioHarmony = false;
+    s.fxMidiSolo = s.fxMidiHarmony = true;
+    vm::HarmonyEffects bus;
+    bus.prepare (48000);
+    check (! bus.configure (s), "MIDI-only Hall must bypass audio");
+    s.fxMidiSolo = s.fxMidiHarmony = false;
+    s.fxAudioSolo = true;
+    for (bool octave : { false, true })
+        for (bool harmonizer : { false, true })
+        {
+            // No pitch or chord, muted harmony input. Only the solo send
+            // hears the original burst even on a wet-only device.
+            s.audioHarmony = harmonizer;
+            s.harmonyGainDb = -60;
+            vm::Harmonizer h;
+            vm::OctaveShifter o;
+            if (octave) o.prepare (48000); else h.prepare (48000);
+            float silent[64] {}, dry[64] {}, l[64], r[64];
+            double leak = 0, tail = 0;
+            for (int i = 0; i < 48000; i += 64)
+            {
+                for (int j = 0; j < 64; ++j)
+                    dry[j] = i < 1920 ? (float) (0.1 * std::sin (0.045 * (i + j))) : 0;
+                if (octave) o.process (silent, l, r, 64, s, dry);
+                else h.process (silent, l, r, 64, s, dry);
+                for (int j = 0; j < 64; ++j)
+                    (i < 2400 ? leak : tail) += l[j] * l[j] + r[j] * r[j];
+            }
+            check (leak == 0 && tail > 0.001, "solo send, octave %d harmonizer %d: direct %.5f tail %.5f", octave, harmonizer, leak, tail);
+        }
+
+    // Selecting both destinations must not feed a live root twice.
+    s.audioHarmony = true;
+    s.fxAudioHarmony = true;
+    vm::HarmonyEffects one, both;
+    one.prepare (48000);
+    both.prepare (48000);
+    both.configure (s);
+    s.fxAudioSolo = false;
+    one.configure (s);
+    double error = 0, energy = 0;
+    for (int i = 0; i < 48000; ++i)
+    {
+        const float violin = (float) (0.1 * std::sin (0.03 * i));
+        double a = violin, b = a, c = a, d = a;
+        one.process (a, b, violin, violin, violin);
+        both.process (c, d, violin, violin, violin);
+        error += std::abs (a - c) + std::abs (b - d);
+        energy += a * a;
+    }
+    check (energy > 0.01 && error == 0, "combined audio targets feed one copy of the root");
+}
+
+inline void hall27Ambient()
+{
+    auto s = hzSettings();
+    s.crazyGrains = true;
+    s.grainMix = 1;
+    s.grainMode = 3;
+    s.grainTimeMs = 45;
+    s.grainRepeat = 0.8f;
+    s.grainActivity = 0;
+    const auto crest = [] (const HzOut& y)
+    {
+        double peak = 0;
+        for (float v : y.left)
+            peak = std::max (peak, (double) std::abs (v));
+        return peak / hzRms (y.left, 0, 48000);
+    };
+    s.grainSpace = 0.30f;
+    const auto small = fx26Run (s, 48000, 64, true);
+    for (float space : { 0.5f, 1.0f })
+    {
+        s.grainSpace = space;
+        const auto pad = fx26Run (s, 48000, 128, true);
+        info ("Space %.0f %%: impulse crest %.2f (30 %%: %.2f)", 100 * space, crest (pad), crest (small));
+        check (crest (pad) < 0.5 * crest (small) && pad.left != pad.right && hzRms (pad.left, 12000, 24000) > 1e-6,
+               "Space diffuses transients into a sustained stereo cloud");
+    }
+    // A held harmony does not stop when the player lifts the bow.
+    // The sidechain must recover independently of the continuing sound.
+    vm::HarmonyEffects normal, ducked;
+    normal.prepare (48000);
+    ducked.prepare (48000);
+    normal.configure (s);
+    s.grainDucking = 1;
+    ducked.configure (s);
+    double ref[2] {}, reduced[2] {};
+    for (int i = 0; i < 144000; ++i)
+    {
+        double a = 0.1 * std::sin (0.04 * i), b = a, c = a, d = a;
+        const float bow = i < 72000 ? (float) a : 0;
+        normal.process (a, b, bow);
+        ducked.process (c, d, bow);
+        if (i % 72000 >= 48000)
+        {
+            ref[i / 72000] += a * a + b * b;
+            reduced[i / 72000] += c * c + d * d;
+        }
+    }
+    info ("grain duck at full Space: %.2f dB playing, %.2f dB in pause",
+          hzDb (std::sqrt (reduced[0] / ref[0])), hzDb (std::sqrt (reduced[1] / ref[1])));
+    check (reduced[0] > 0 && reduced[0] < 0.5 * ref[0] && reduced[1] > 0.95 * ref[1],
+           "the pad yields to a real bow, then swells over a held harmony");
 }

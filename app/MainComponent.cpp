@@ -65,6 +65,7 @@ namespace
         values.jumpWindowMs = e.jumpWindowMs;
         values.jumpLockMs = e.jumpLockMs;
         values.bridgeMs = e.bridgeMs;
+        values.freezeGraceMs = e.freezeGraceMs;
         values.bleedOn = e.bleedSuppression;   // 2.3
         values.bleedStrength = e.bleedStrength;   // 2.4
         values.bleedWindowMs = e.bleedWindowMs;
@@ -79,6 +80,7 @@ namespace
             && a.jumpOn == b.jumpOn && a.jumpInterval == b.jumpInterval
             && juce::approximatelyEqual (a.jumpWindowMs, b.jumpWindowMs) && juce::approximatelyEqual (a.jumpLockMs, b.jumpLockMs)
             && juce::approximatelyEqual (a.bridgeMs, b.bridgeMs)
+            && juce::approximatelyEqual (a.freezeGraceMs, b.freezeGraceMs)
             && a.bleedOn == b.bleedOn   // 2.3
             && juce::approximatelyEqual (a.bleedStrength, b.bleedStrength)   // 2.4
             && juce::approximatelyEqual (a.bleedWindowMs, b.bleedWindowMs) && a.bleedRetrigger == b.bleedRetrigger;
@@ -389,9 +391,9 @@ MainComponent::MainComponent (const Options& o) : options (o)
     freezeHarmonyButton.onClick = nullptr;
     freezeHarmonyButton.setTitle ("Harmonie halten");
     freezeHarmonyButton.setTooltip (U ("Harmonie halten · Hold friert ein und gibt beim nächsten Druck frei. "
-                                       "Step übernimmt bei jedem Druck den aktuellen Akkord und beendet ihn in einer Spielpause."));
+                                       "Step übernimmt bei jedem Druck den aktuellen Akkord. Bleibt es nach der Mute-Toleranz still, endet er."));
     setupLatch (freezeModeButton, "Hold", U ("Hold oder Step wählen. Der Modus gehört zum Sound-Preset. "
-                                            "Für ChordsMidi „Freeze Harmonie“ auf Kanal 1, CC 25 legen. Nur 127 löst aus."));
+                                            "Für ChordsMidi „Freeze Harmonie“ auf Kanal 1, CC 25 legen. Nur 127 löst aus. Mute-Toleranz unter Tracking-Filter einstellen."));
     freezeModeButton.setClickingTogglesState (false);
     freezeModeButton.onClick = [this] { chordFreezeStepMode (! settings.engine.freezeStepMode); };
     freezePressListener = std::make_unique<PressListener> (*this);
@@ -552,9 +554,9 @@ MainComponent::MainComponent (const Options& o) : options (o)
     addAndMakeVisible (artifactButton);
     addItem (artifactName, artifactButton);
 
-    setupName (hallName, U ("Überlappung und Ausklingen"));
+    setupName (hallName, U ("Effekte für Audio und MIDI"));
     hallButton.setButtonText (U ("Hall / Crazy-Grains …"));
-    hallButton.setTooltip (U ("Zeiten für Audio und MIDI, diffuser Hall und Granulareffekte für die Harmoniestimmen."));
+    hallButton.setTooltip (U ("Hall und Crazy-Grains für Solo und Begleitstimmen. Ziele für Audio und MIDI im Sound-Preset wählen."));
     hallButton.setWantsKeyboardFocus (false);
     hallButton.onClick = [this] { showAudioPanel (AudioPanel::Page::hall); };
     addAndMakeVisible (hallButton);
@@ -1356,9 +1358,9 @@ void MainComponent::pushSettings()
     if (host.wetRequired())
         settings.dryThrough = false;
     host.vmpPort.enable (e.enabled && settings.vmp, settings.vmpContext, settings.dryThrough);
-    if ((e.audioHarmony || settings.dryThrough) && ! harmonizerWasOn)
+    if ((e.rendersAudio() || settings.dryThrough) && ! harmonizerWasOn)
         reconcileAudio();
-    harmonizerWasOn = e.audioHarmony || settings.dryThrough;
+    harmonizerWasOn = e.rendersAudio() || settings.dryThrough;
     host.setSettings (hostSettings());
 
     // controls that do nothing right now are dimmed, not hidden
@@ -1466,8 +1468,10 @@ void MainComponent::updateValueLabels()
     smoothingValue.setText (juce::String (juce::roundToInt (e.vibratoSmoothing * 100.0f)) + " %", quiet);
     dynSmoothingValue.setText (e.dynamics == vm::DynamicsMode::Fixed ? juce::String (e.fixedVelocity)   // 2.3: shared slot
                                                                      : milliseconds (e.dynamicsSmoothingMs), quiet);
-    setStatusDot (artifactButton, e.artifactGate && e.audioHarmony);
-    setStatusDot (hallButton, (e.hallEnabled || e.crazyGrains) && e.audioHarmony);
+    setStatusDot (artifactButton, e.artifactGate && e.rendersAudio());
+    const bool fxTarget = e.fxAudioSolo || (e.fxAudioHarmony && e.audioHarmony && e.triad)
+                       || (e.fxMidiSolo && e.midiMain) || (e.fxMidiHarmony && e.midiHarmony && e.triad);
+    setStatusDot (hallButton, (e.hallEnabled || e.crazyGrains) && fxTarget);
     const int percent = juce::roundToInt (e.harmonyOffset * 100.0f);
     offsetValue.setText ((percent < 0 ? U ("\xe2\x88\x92") : juce::String()) + juce::String (std::abs (percent)) + " %", quiet);
 }
@@ -1837,6 +1841,7 @@ void MainComponent::showTrackingPanel()
         engine.jumpWindowMs = v.jumpWindowMs;
         engine.jumpLockMs = v.jumpLockMs;
         engine.bridgeMs = v.bridgeMs;
+        engine.freezeGraceMs = v.freezeGraceMs;
         engine.bleedSuppression = v.bleedOn;   // 2.3: Leersaiten-Daempfung (Geigen-Preset)
         engine.bleedStrength = v.bleedStrength;   // 2.4
         engine.bleedWindowMs = v.bleedWindowMs;
@@ -2079,7 +2084,7 @@ juce::String MainComponent::audioOutputInfo (bool& isProblem) const
     if (auto* device = deviceManager.getCurrentAudioDevice(); device != nullptr && device->getActiveOutputChannels().countNumberOfSetBits() > 0)
         return U ("Ausgang: ") + deviceManager.getAudioDeviceSetup().outputDeviceName;
 
-    isProblem = settings.engine.audioHarmony;
+    isProblem = settings.engine.rendersAudio();
     return U ("Kein Audio-Ausgang. Oben ein Ausgabeger\xc3\xa4t w\xc3\xa4hlen.");
 }
 
@@ -2369,7 +2374,7 @@ void MainComponent::reconcileAudio()
     wish.input = wantedInput.toStdString();
     wish.output = settings.harmonizerOutputDevice.toStdString();
     wish.pair = settings.harmonizerOutputPair;
-    wish.harmonizerOn = settings.engine.audioHarmony || settings.dryThrough;
+    wish.harmonizerOn = settings.engine.rendersAudio() || settings.dryThrough;
 
     routing::InUse inUse;
     if (device != nullptr)
@@ -2866,7 +2871,7 @@ void MainComponent::setCalibrating (bool on)
     // 2.2: an output opened only for the sound examples closes again once, now that no take runs:
     // a MIDI-only rig keeps running on its input alone and never restarts for an output on stage.
     // Not if the harmonizer was switched on or an output chosen meanwhile.
-    const bool close = calibrationOpenedOutput && options.openAudio && ! settings.engine.audioHarmony && ! settings.dryThrough
+    const bool close = calibrationOpenedOutput && options.openAudio && ! settings.engine.rendersAudio() && ! settings.dryThrough
                        && settings.harmonizerOutputDevice.isEmpty() && deviceManager.getCurrentAudioDevice() != nullptr;
     calibrationOpenedOutput = false;
     if (! close)
@@ -3882,7 +3887,7 @@ AudioHost::Meters MainComponent::demoMeters()
     {
         m.levelDb = m.levelMinDb = m.levelMaxDb = -80.0f;
         // 2.3: the rest's first moment still rings above In without a pitch: the timeline's red band
-        if (e.enabled && t < 0.3 && (e.midiMain || e.audioHarmony || (e.midiHarmony && e.triad)))
+        if (e.enabled && t < 0.3 && (e.midiMain || e.rendersAudio() || (e.midiHarmony && e.triad)))
         {
             m.levelDb = m.levelMaxDb = juce::jmax (e.gateDb + 8.0f, -40.0f);
             m.levelMinDb = m.levelDb - 2.0f;
@@ -3988,8 +3993,18 @@ AudioHost::Meters MainComponent::demoMeters()
 
     if (e.triad)
     {
-        const auto chord = vm::scale::voices (step.note, e.keyRoot, e.scaleMode, harmonyMask, e.harmonyMode == vm::HarmonyMode::Diatonic,
-                                              sharedChannel);
+        vm::scale::Voices chord;
+        if (vm::smartActive (e))
+        {
+            vm::smart::History history;
+            for (int i = 0; i <= index; ++i)
+                chord = vm::smart::voices (steps[i].note, e, m.levelDb >= e.smartThresholdDb, history, (unsigned) i, &history);
+            if (sharedChannel || ! e.rootInHarmony)
+                chord.count = (int) (std::remove (chord.notes, chord.notes + chord.count, step.note) - chord.notes);
+        }
+        else
+            chord = vm::scale::voices (step.note, e.keyRoot, e.scaleMode, harmonyMask, e.harmonyMode == vm::HarmonyMode::Diatonic,
+                                       sharedChannel);
         m.triadCount = chord.count;
         for (int i = 0; i < chord.count; ++i)
             m.triad[i] = chord.notes[i];
@@ -4145,7 +4160,7 @@ void MainComponent::updateStatus (const AudioHost::Meters& m)
 
     // 2.1: the harmonizer plays, but nowhere
     juce::String outputProblem;
-    if (options.openAudio && audioReady && e.audioHarmony)
+    if (options.openAudio && audioReady && e.rendersAudio())
     {
         auto* type = deviceManager.getCurrentDeviceTypeObject();
         auto* device = deviceManager.getCurrentAudioDevice();
@@ -4829,7 +4844,7 @@ void MainComponent::rebuildVoicingMenu()
 {
     voicingBox.clear (juce::dontSendNotification);
     addDescribedItem (voicingBox, kSmartVoicingItem, "Smart Voicing",
-                      U ("Akkorde mit Stimmführung, Drop-2 und Dynamik. Mit fester Tonart oder Auto-Scale im einstimmigen Betrieb."));
+                      U ("Dreiklang oder Powerchord mit wählbarer Klangfarbe, Erweiterungen und Register. Für feste Tonart oder Auto-Scale."));
     for (const auto& entry : kVoicingMenu)
         addDescribedItem (voicingBox, entry.index + 1, U (entry.name), U (entry.description));
 

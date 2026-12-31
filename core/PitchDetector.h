@@ -65,8 +65,10 @@ public:
     /** Analyses the most recent samples.
         @param hintPeriod  period of the note currently sounding, or 0
         @param preferHint  keep the estimate at the hinted period while it is
-                           still plausible, so it cannot flip between octaves */
-    Result analyse (float hintPeriod, bool preferHint) noexcept;
+                           still plausible, so it cannot flip between octaves
+        @param onsetSamples  if positive, only accept periods supported entirely by the
+                             new attack. Do not bias the choice towards the previous bow. */
+    Result analyse (float hintPeriod, bool preferHint, int onsetSamples = 0) noexcept;
 
     /** Mean square of the most recent `count` samples. */
     double meanSquare (int count) const noexcept;

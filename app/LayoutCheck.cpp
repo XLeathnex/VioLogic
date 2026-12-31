@@ -15,6 +15,8 @@
 #include "SettingsStore.h"
 #include "SplashOverlay.h"
 #include "Theme.h"
+#include "TrackingPanel.h"
+#include "VoicingPanel.h"
 #include "Widgets.h"
 #include "WindowLayout.h"
 #include "WindowRoot.h"
@@ -829,6 +831,24 @@ namespace
             }
     }
 
+    void checkPerformanceControls (juce::Array<Problem>& problems)
+    {
+        TrackingPanel::Values values;
+        values.bleedOn = values.jumpOn = true;
+        values.freezeGraceMs = 300;
+        TrackingPanel tracking (values);
+        TreeRules ("tracking filters with Step tolerance", problems, nullptr).checkTree (tracking, 1);
+
+        vm::Settings settings;
+        settings.smartVoicing = settings.smartDynamics = true;
+        settings.smartRole = vm::SmartRole::Automatic;
+        SmartVoicingPanel voicing (settings);
+        TreeRules ("smart voicing", problems, nullptr).checkTree (voicing, 1);
+        settings.smartChord = vm::SmartChord::Power;
+        voicing.setValues (settings);
+        TreeRules ("power chord", problems, nullptr).checkTree (voicing, 1);
+    }
+
     /** 2.4: the callout of Auto-Scale, with the longest key name, locked and not. */
     void checkAutoScalePanel (juce::Array<Problem>& problems)
     {
@@ -909,6 +929,7 @@ juce::Array<Problem> run()
     }
 
     checkHarmonizerWindow (problems);
+    checkPerformanceControls (problems);
     checkCalibrationWizard (problems);
     checkAutoScalePanel (problems);   // 2.4
     return problems;

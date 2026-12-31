@@ -126,6 +126,8 @@ void fromVar (const juce::var& object, vm::Settings& into)
             f.set (into, juce::jlimit (f.low, f.high, (double) value));
     }
 
+    if (object.hasProperty ("grainSpace") && ! object.hasProperty ("fxAudioSolo"))
+        into.grainSpace *= 0.30f;
     const auto readVoices = [&object] (const char* key, uint64_t& mask)
     {
         const auto* voices = object.getProperty (key, juce::var()).getArray();
@@ -170,6 +172,8 @@ void load (juce::PropertiesFile& props, vm::Settings& into)
             f.set (into, juce::jlimit (f.low, f.high, props.getDoubleValue (f.key)));
     }
 
+    if (props.containsKey ("grainSpace") && ! props.containsKey ("fxAudioSolo"))
+        into.grainSpace *= 0.30f;
     const auto readVoices = [&props] (const char* key, uint64_t& mask)
     {
         if (! props.containsKey (key))
@@ -206,6 +210,8 @@ void load (juce::PropertiesFile& props, vm::Settings& into)
 
 void save (juce::PropertiesFile& props, const vm::Settings& e)
 {
+    props.removeValue ("overlapMs");
+    props.removeValue ("releaseMs");
     for (const Field& f : vm::settingsfile::table())
     {
         const double v = f.get (e);

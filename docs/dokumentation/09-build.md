@@ -29,7 +29,7 @@ warnungsfrei übersetzt. Mindestziel ist macOS 11.0, die App ist ein Universal B
 
 `violinmidi_tests` ist ein eigener, kleiner Harness ohne Test-Framework
 (`tests/test_main.cpp`, `tests/Harness.h`): eine Tabelle `kTests` mit Name und Funktion, `check()`
-zählt Fehler pro Gruppe, am Ende „N test group(s) run, M failed“. In Version 2.6 laufen **252 Testgruppen**
+zählt Fehler pro Gruppe, am Ende „N test group(s) run, M failed“. In Version 2.7 laufen **259 Testgruppen**
 im Kern. CTest prüft zusätzlich Protokoll und Publisher.
 
 **Prinzip:** Jeder Test erzeugt ein geigenähnliches Signal mit bekannter Tonhöhe
@@ -72,7 +72,7 @@ Messzahlen des CHANGELOG. Die Aufnahmen selbst liegen nicht im Repository.
 | Werkzeug | Aufruf | Zweck |
 |---|---|---|
 | `violinmidi_wav` | `violinmidi_wav aufnahme.wav [--settings datei.txt] [--mode continuous\|smoothed\|quantized] [--range N] [--lowest N] [--gate dB] [--gain dB] [--response fast\|normal\|safe\|certain] [--trace datei.csv]` | Aufnahme durch die Erkennung, Notenliste, Trace pro Hop |
-| `violinmidi_harmonize` | `violinmidi_harmonize in.wav out.wav [--settings …] [--voicing N] [--key ROOT] [--scale N] [--body 0..1] [--ensemble] [--spread] [--hicut Hz] [--nodrop] [--gain dB] [--drykill] [--release ms] [--overlap ms] [--coupling] [--chromatic] [--harmony dB] [--start s] [--length s] [--report]` | Aufnahme durch den Audio-Harmonizer, WAV und Bericht (Knackser, Pegel) |
+| `violinmidi_harmonize` | `violinmidi_harmonize in.wav out.wav [--settings …] [--voicing N] [--key ROOT] [--scale N] [--body 0..1] [--ensemble] [--spread] [--hicut Hz] [--nodrop] [--gain dB] [--drykill] [--coupling] [--chromatic] [--harmony dB] [--start s] [--length s] [--report]` | Aufnahme durch den Audio-Harmonizer, WAV und Bericht (Knackser, Pegel) |
 | `violinmidi_calibrate` | `violinmidi_calibrate <Profimodus-Ordner>` | Einmessen erneut auswerten (nach einer Programmänderung) |
 | `tools/build-docs.sh` | `tools/build-docs.sh [ausgabe.pdf]` | diese Dokumentation als PDF |
 
@@ -137,7 +137,7 @@ Linux-Job wäre billig und würde Compiler-Unterschiede früh zeigen.
   und tauscht dann in einem Schritt als `VioLogic.app` im Programme-Ordner; entfernt eine alte
   `ViolinMIDI.app` (bis 1.1) oder `Archet.app` (1.2–1.5); setzt die Versionsauswahl zurück (`--select-version none`).
   `VIOLINMIDI_NO_OPEN` unterdrückt das Öffnen danach (für die CI).
-- **Versionsnummer** steht an genau einer Stelle: `project(ViolinMIDI VERSION 2.6.0)` in
+- **Versionsnummer** steht an genau einer Stelle: `project(ViolinMIDI VERSION 2.7.0)` in
   `CMakeLists.txt`; App, Info.plist und diese Dokumentation lesen sie von dort.
 - **Ablauf einer Release:** Version erhöhen, CHANGELOG-Abschnitt schreiben (er wird zu den
   Release-Notizen und erscheint in der App), README anpassen, auf `main` bringen, Tag `vX.Y.Z` oder

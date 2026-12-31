@@ -58,7 +58,8 @@ enum class HarmonyMode : int
 };
 
 /** 2.6: chord palette, stored by index independently of the original voicing matrix. */
-enum class SmartChord : int { Triad, Sus2, Sus4, Seventh, Ninth, Add9, Count };
+enum class SmartChord : int { Triad, Sus2, Sus4, Seventh, Ninth, Add9, Power, Count };
+enum class SmartRole : int { Root, Top, Automatic, Third, Fifth, Count };
 
 /** Which controller carries the bow loudness (DynamicsMode::Continuous). */
 enum class DynamicsTarget : int
@@ -136,12 +137,15 @@ struct Settings
     bool         bowAssist          = false; ///< a softer level dip may be a new stroke while the camera says so
     float        bowCueDipDb        = 4.5f;  ///< ... this deep, 3 .. 8 dB (otherwise 9 dB)
 
-    // --- ringing on (OutputStage for MIDI, Harmonizer for audio)
-    float        overlapMs          = 0.0f;  ///< at a change of note the previous one stays this long, 0 .. 1500
-    float        releaseMs          = 0.0f;  ///< after the end of playing the note fades out over this time, 0 .. 3000
 
     // --- 2.6: one diffuse space for the harmony and the granular send, Sound-Preset
-    bool         hallEnabled    = false;    ///< off: previous loop-based overlap and release
+    bool         hallEnabled    = false;
+    bool         fxAudioSolo    = false;
+    bool         fxAudioHarmony = true;
+    bool         fxMidiSolo     = false;
+    bool         fxMidiHarmony  = false;
+    float        grainDucking   = 0.0f;     ///< 0 .. 1, independent of hall ducking
+    bool rendersAudio() const noexcept { return audioHarmony || (fxAudioSolo && (hallEnabled || crazyGrains)); }
     float        hallDecaySec   = 2.0f;     ///< RT60, 0.5 .. 8 seconds
     float        hallMix        = 0.25f;     ///< 0 .. 1
     float        hallPreDelayMs = 12.0f;    ///< 0 .. 100 milliseconds
@@ -194,7 +198,16 @@ struct Settings
     // --- 2.6: Smart Voicing (R11), all part of the sound preset
     bool         smartVoicing     = false;
     SmartChord   smartChord       = SmartChord::Triad;
-    bool         smartMelodyTop   = false;
+    SmartRole    smartRole        = SmartRole::Root;
+    bool         smartSus2        = false;
+    bool         smartSus4        = false;
+    bool         smartSeventh     = false;
+    bool         smartNinth       = false;
+    bool         smartAdd9        = false;
+    int          smartColour      = 66;    ///< 0 .. 100, straight to jazzy
+    int          smartLow         = 0;     ///< MIDI range of companion voices
+    int          smartHigh        = 127;
+    bool         smartBass        = false; ///< root in bass, even with voice leading
     bool         smartLeading     = true;
     bool         smartDrop2       = false;
     bool         smartDynamics    = false;
@@ -253,6 +266,7 @@ struct Settings
 
     // --- 2.6: per sound, independent of the live freeze and of the input device
     bool         freezeStepMode = false;
+    float        freezeGraceMs  = 100.0f;   ///< Step: let an almost simultaneous bow attack catch up
     bool         artifactGate = false;
     bool         artifactRumble = false;
     float        artifactStrength = 0.75f;
@@ -301,6 +315,7 @@ struct MidiEvent
     uint8_t size         = 3; ///< number of valid bytes
     uint8_t bytes[3]     = { 0, 0, 0 };
     bool    harmony      = false; ///< Local routing only: a Lower Zone member currently belongs to the harmony.
+    bool    particle     = false; ///< Local ownership of generated notes, never sent on the wire.
 };
 
 using MidiEventList = std::vector<MidiEvent>;

@@ -15,7 +15,11 @@
 //    Out threshold and at least 10 % of the energy, while the open string still makes 5 % of it:
 //    a new attack on another pitch. The open string's part is estimated as its level while the
 //    tracker played it, decaying no faster than 8 dB/s, capped by what the rest leaves.
-//  * While masking, the comb-filtered estimate replaces the main one when it has clarity 0.8 or
+//  * 2.7: during a new bow attack, analyse the comb output first. After
+//    two clear matching periods, use it ahead of continuity on the open
+//    string. Only samples since the attack may vote for a period. Once
+//    acquired, follow that pitch while the residual supports it.
+//  * Otherwise, while masking, the comb-filtered estimate replaces the main one when it has clarity 0.8 or
 //    more, stays on its note for 3 hops, is not at the open string (a multiple or a fraction of P),
 //    the rest makes a quarter of the energy (half, if the new note is itself an open string that
 //    could just ring along) and the whole is not falling 3 dB under its recent maximum (a stroke
@@ -83,6 +87,10 @@ public:
         engine's hops: a gap (the setting was off) starts afresh. */
     void push (long long hop, const float* samples, int count, bool trackerActive, float trackerPitch,
                float gateOffDb) noexcept;
+
+    /** Give a verified attack on another string priority over the unfiltered history. */
+    PitchDetector::Result analyse (PitchDetector& main, float hintPeriod, bool preferHint) noexcept;
+    long long onsetHops() const noexcept { return priorityHops; }
 
     /** After the main analysis of this hop: may replace its result. True when it did. */
     bool decide (PitchDetector::Result& main, float hintPeriod, bool preferHint) noexcept;
@@ -169,6 +177,9 @@ private:
     int    quietHops = 0, goneHops = 0, deadHops = 0, rebowHold = 0;
     double restShare = 0.0;                // the rest's part of the window's energy
     bool   falling = false;                // the whole is 3 dB under its maximum of the last 40 ms
+    int    attackSamples = 0, attackMatches = 0;
+    float  attackPeriod = 0.0f;
+    long long priorityHops = 0;
     int    stableHops = 0;                 // hops the comb-filtered estimate has stayed on its note
     float  stablePeriod = 1.0f;
     long long replacements = 0, maskHopsTotal = 0;

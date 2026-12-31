@@ -14,6 +14,7 @@
 #include "Harmonizer.h"
 #include "Intonation.h"     // 2.4
 #include "MpeOutput.h"
+#include "MidiEffects.h"
 #include "NoteTracker.h"
 #include "OctaveShifter.h"  // 2.2
 #include "OutputStage.h"
@@ -60,6 +61,7 @@ public:
         bool  harmonyClip = false;
         // 2.2, for the timeline: what was held back in this hop, and the voices of the audio harmonizer
         bool  harmonyFrozen = false;    ///< acknowledgment of the latest Step
+        bool  harmonyPending = false;   ///< still waiting for a simultaneous bow stroke
         unsigned harmonyStep = 0;
         float artifactReduction = 0.0f;
         float audioHarmTargetRatio = 0;  ///< first shifted voice, 1 for unison alone
@@ -120,7 +122,7 @@ public:
     static constexpr double kFreezeLeadInSec = 0.25;
 
     /** After the output stage (key filter, harmony, freeze, MPE). */
-    static constexpr int kMaxOutputEventsPerHop = OutputStage::maxEventsFor (kMaxEventsPerHop) + 20;
+    static constexpr int kMaxOutputEventsPerHop = OutputStage::maxEventsFor (kMaxEventsPerHop) + 20 + MidiEffects::extraEvents;
 
     /** "All notes off" (controller 123) on every channel these settings send
         notes on. For the panic button and the master switch. */
@@ -265,6 +267,8 @@ private:
     unsigned refreezes = 0;          // Harmonizer::Frame::refreeze
     MidiEventList hopEvents;      // what the tracker produced in one hop
     MpeOutput mpeOutput;
+    MidiEffects midiEffects;
+    MidiEventList fxEvents;
     MidiEventList logicalEvents;  // R12: one hop, before Lower Zone channel assignment
     bool mpeActive = false;
     Settings lastSettings;

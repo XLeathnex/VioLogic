@@ -223,9 +223,8 @@ namespace
     }
 
     const char* const kWetTip =
-        "Reines Wet-Routing: Am gew\xc3\xa4hlten Ausgang kommen nur die Harmoniestimmen, ohne die Geige selbst \xe2\x80\x93 "
-        "f\xc3\xbcr eine eigene MainStage-Eingangsspur, w\xc3\xa4hrend das trockene Geigensignal direkt in MainStage anliegt "
-        "(bisher \xe2\x80\x9e" "Dry-Kill\xe2\x80\x9c). Gilt f\xc3\xbcr alle Presets, weil es zur Verkabelung geh\xc3\xb6rt.";
+        "Nur Stimmen und Effekte, kein Direktton. So kannst du die Geige separat in MainStage abhören. "
+        "Das gilt für alle Presets. Läuft nur der Solo-Effekt bei ausgeschaltetem Harmonizer, bleibt der Direktton immer aus.";
 
     // spec 6, verbatim: the device box and the pair box
     const char* const kOutputTip =
@@ -326,8 +325,8 @@ void AudioPanel::setupBlock (Block& b, const juce::String& label, Kind kind, dou
 AudioPanel::AudioPanel (const Values& v, const juce::String& info)
     : current (v),
       outputInfo (info),
-      hallSwitch (4, U ("An ersetzt die bisherigen Schleifen bei Tonwechsel und Ausklang durch einen gemeinsamen, diffusen Stereo-Hall.")),
-      grainSwitch (5, U ("Legt kurze Ausschnitte der Harmoniestimmen in mehreren Schichten übereinander.")),
+      hallSwitch (4, U ("Sendet die ausgewählten Audio-Stimmen in einen diffusen Stereo-Hall. Für MIDI sendet Mix den Hallanteil über CC 91.")),
+      grainSwitch (5, U ("Schichtet kurze Klangstücke übereinander. Für MIDI erzeugt der Effekt zusätzliche, kurze Noten.")),
       octaveSwitch (6, U ("Nur Oktavsprünge erhalten die Tonklassen aller Stimmen, auch bei wechselnder Auto-Scale. Aus erlaubt zusätzlich Quinten.")),
       gateSwitch (7, U ("Dämpft Kratzen und Griffgeräusche vor dem Audio-Harmonizer. Die trockene Geige und MIDI bleiben unverändert.")),
       rumbleSwitch (8, U ("Filtert tiefe Griff- und Korpusgeräusche unterhalb der tiefsten Saite.")),
@@ -546,6 +545,7 @@ void AudioPanel::setValues (const Values& v)
 void AudioPanel::showEnabledState()
 {
     // The routing band (device, pair, wet) stays usable: it can be set up before the harmonizer is on.
+    updateEffectAvailability();
     const bool on = current.on;
     formantEditor.setEnabled (on);
     hiCutEditor.setEnabled (on);
@@ -592,7 +592,7 @@ void AudioPanel::setOutput (const Output& o)
     dryKillSwitch.set (output.wetRequired || current.dryKill);
     dryKillSwitch.row.setEnabled (! output.wetRequired);
     for (auto* b : { &dryKillSwitch.offButton, &dryKillSwitch.onButton })
-        b->setTooltip (output.wetRequired ? U ("BlackHole gibt nur die Harmoniestimmen aus. Die trockene Geige hörst du über MainStage.")
+        b->setTooltip (output.wetRequired ? U ("BlackHole gibt Stimmen und Effekte aus. Die trockene Geige hörst du über MainStage.")
                                           : U (kWetTip));
     showOutput();
     repaint (kMargin, kInfoY, kContentW, kRouteSepY - kInfoY);
@@ -673,18 +673,21 @@ void AudioPanel::outputChosen()
 juce::String AudioPanel::routingInfo (bool& isProblem) const
 {
     isProblem = false;
-    const auto wet = output.wetRequired || current.dryKill ? U ("nur Harmoniestimmen") : U ("Geige und Harmoniestimmen");
+    const bool solo = current.effects.fxAudioSolo && (current.effects.hallEnabled || current.effects.crazyGrains);
+    const auto wet = ! current.on && solo ? U ("nur Solo-Effekte")
+                   : output.wetRequired || current.dryKill ? U ("Stimmen und Effekte ohne Direktton")
+                                                          : U ("Geige, Stimmen und Effekte");
 
     if (output.chosen.isNotEmpty() && output.chosenMissing)
     {
-        isProblem = current.on;
+        isProblem = current.on || solo;
         // what to do about it stands in the two lines under the boxes (ClockHint)
         return U ("\xe2\x80\x9e") + output.chosen + U ("\xe2\x80\x9c ist nicht verbunden \xe2\x80\x93 die Harmoniestimmen sind stumm.");
     }
 
     if (output.outputDevice.isEmpty())
     {
-        if (current.on)
+        if (current.on || solo)
         {
             isProblem = true;
             return U ("Kein Audio-Ausgang. Oben ein Ausgabeger\xc3\xa4t w\xc3\xa4hlen.");
@@ -814,7 +817,7 @@ void AudioPanel::paint (juce::Graphics& g)
     g.drawText (U ("Ausgang f\xc3\xbcr die Harmoniestimmen"), juce::Rectangle<int> (kDeviceX, kRouteNameY, kDeviceW, kNameH),
                 juce::Justification::centredLeft, true);
     g.drawText ("Kanalpaar", juce::Rectangle<int> (kPairX, kRouteNameY, kPairW, kNameH), juce::Justification::centredLeft, true);
-    g.drawText (output.wetRequired ? "Nur Harmoniestimmen (BlackHole)" : "Nur Harmoniestimmen (Wet)", juce::Rectangle<int> (kWetX, kRouteNameY, kWetW, kNameH),
+    g.drawText (output.wetRequired ? "Nur Wet (BlackHole)" : "Stimmen und Effekte (Wet)", juce::Rectangle<int> (kWetX, kRouteNameY, kWetW, kNameH),
                 juce::Justification::centredLeft, true);
 
     if (page != Page::sound)
@@ -870,12 +873,15 @@ void AudioPanel::paint (juce::Graphics& g)
 }
 
 //==============================================================================
-// 2.6. Effect controls are editable even when audio is off, since the two time
-// controls on the Hall page still govern the MIDI note-offs in that case.
+// Assign the two effects together, independently for audio and MIDI.
 namespace
 {
     constexpr int fxLeft = 16, fxRight = 396, fxWidth = 348;
-    constexpr int fxTop = 178, fxStart = 212, fxRow = 52;
+    constexpr int fxTop = 178, hallTop = 220, fxStart = 254, fxRow = 48;
+    constexpr bool vm::Settings::* targets[] {
+        &vm::Settings::fxAudioSolo, &vm::Settings::fxAudioHarmony,
+        &vm::Settings::fxMidiSolo, &vm::Settings::fxMidiHarmony
+    };
     enum class Unit { pct, ms, sec, hz };
     struct FxField
     {
@@ -890,7 +896,7 @@ namespace
         { "Dauer", &vm::Settings::hallDecaySec, 0.5, 8, 0.05, Unit::sec, fxLeft, fxStart,
           "Nachhallzeit bis zu einem Abfall um 60 dB. Hohe Frequenzen klingen je nach Dämpfung früher ab." },
         { "Mix", &vm::Settings::hallMix, 0, 100, 1, Unit::pct, fxLeft, fxStart + fxRow,
-          "Anteil des Halls an den Harmoniestimmen. Die trockene Geige bleibt unverändert." },
+          "Hallanteil der ausgewählten Stimmen. Bei MIDI bestimmt der Wert den Hallanteil über CC 91." },
         { "Pre-Delay", &vm::Settings::hallPreDelayMs, 0, 100, 1, Unit::ms, fxLeft, fxStart + 2 * fxRow,
           "Wartezeit vor dem Hall. Ein kleiner Abstand lässt den Beginn des Strichs deutlich hörbar." },
         { "Dämpfung / High-Cut", &vm::Settings::hallHighCutHz, 1000, 16000, 50, Unit::hz, fxLeft, fxStart + 3 * fxRow,
@@ -901,26 +907,24 @@ namespace
           "Hält tiefe Frequenzen aus dem Hall heraus." },
         { "Ducking", &vm::Settings::hallDucking, 0, 100, 1, Unit::pct, fxLeft, fxStart + 6 * fxRow,
           "Senkt den Hall beim Spielen ab. In den Pausen wird die Fahne wieder hörbar." },
-        { "Spielüberlappung", &vm::Settings::overlapMs, 0, 1500, 10, Unit::ms, fxLeft, fxStart + 7 * fxRow,
-          "Wie lange der alte Akkord beim Tonwechsel nachklingt. Verzögert auch das MIDI-Note-Off." },
-        { "Ausklingen", &vm::Settings::releaseMs, 0, 3000, 10, Unit::ms, fxLeft, fxStart + 8 * fxRow,
-          "Blendet den Hall nach dem letzten Ton aus. 0 ms lässt die natürliche Hallfahne stehen. Für MIDI die Zeit bis zum Note-Off." },
         { "Time", &vm::Settings::grainTimeMs, 15, 500, 1, Unit::ms, fxRight, fxStart + fxRow,
           "Länge des Klangstücks oder Abstand der ersten Wiederholung." },
         { "Repeat", &vm::Settings::grainRepeat, 0, 100, 1, Unit::pct, fxRight, fxStart + 2 * fxRow,
           "Im Microloop die Zahl der Wiederholungen, sonst das Feedback zwischen links und rechts." },
         { "Mix", &vm::Settings::grainMix, 0, 100, 1, Unit::pct, fxRight, fxStart + 3 * fxRow,
-          "Mischt die unbearbeiteten Harmoniestimmen mit Crazy-Grains." },
+          "Anteil der Partikel am Klang der gewählten Stimmen. Bei MIDI regelt Mix die Stärke der zusätzlichen Noten." },
         { "Space", &vm::Settings::grainSpace, 0, 100, 1, Unit::pct, fxRight, fxStart + 4 * fxRow,
-          "Schickt die Partikel in denselben Hall. Das funktioniert auch bei ausgeschaltetem Hall der Harmoniestimmen." },
+          "30 % entspricht dem bisherigen Maximum. Ab 50 % verschmelzen weichere Partikel zu einer schwebenden Stereo-Fläche, auch wenn der Hall links aus ist." },
         { "Bling-Bling", &vm::Settings::grainActivity, 0, 100, 1, Unit::pct, fxRight, fxStart + 5 * fxRow,
           "Mehr Partikel, schnellere Bewegung, weitere Verteilung im Panorama und mehr Tonhöhensprünge." },
+        { "Ducking", &vm::Settings::grainDucking, 0, 100, 1, Unit::pct, fxRight, fxStart + 6 * fxRow,
+          "Nimmt die Partikel während des Strichs zurück. In Spielpausen werden sie wieder lauter. Wirkt auch auf die zusätzlichen MIDI-Noten." },
         { "Stärke", &vm::Settings::artifactStrength, 0, 100, 1, Unit::pct, fxLeft, 282,
           "Wie weit das Signal bei unsicherer Tonhöhe abgesenkt wird." },
         { "Schwelle", &vm::Settings::artifactThreshold, 0, 100, 1, Unit::pct, fxRight, 282,
           "Bei hohen Werten greift die Dämpfung schon bei kleineren Störgeräuschen." }
     };
-    constexpr size_t filterStart = 14;
+    constexpr size_t filterStart = 13;
     constexpr double scaleFor (const FxField& f) { return f.unit == Unit::pct ? 100.0 : 1.0; }
     constexpr bool vm::Settings::* switches[] {
         &vm::Settings::hallEnabled, &vm::Settings::crazyGrains, &vm::Settings::grainOctaves,
@@ -933,6 +937,8 @@ void AudioPanel::Values::applyEffects (vm::Settings& into) const
     for (const auto& f : fields)
         into.*f.member = effects.*f.member;
     for (auto member : switches)
+        into.*member = effects.*member;
+    for (auto member : targets)
         into.*member = effects.*member;
     into.grainMode = effects.grainMode;
 }
@@ -951,6 +957,29 @@ void AudioPanel::setupEffects()
         tabRow.add (b);
     }
     addAndMakeVisible (tabRow);
+    constexpr const char* targetNames[] = { "Audio · Solo", "Audio · Harmonien", "MIDI · Solo", "MIDI · Harmonien" };
+    constexpr const char* targetTips[] = {
+        "Effekte auf die gespielte Geige. Auch ohne Audio-Harmonizer hörst du Hall und Partikel, ohne zusätzlichen Direktton.",
+        "Bearbeitet die Stimmen des Audio-Harmonizers. Schalte dafür den Harmonizer oben und die Harmonie im Hauptfenster ein.",
+        "Erzeugt aus der gespielten MIDI-Melodie kurze Zusatznoten oder sendet den Hallanteil als CC 91.",
+        "Erzeugt aus den MIDI-Harmoniestimmen kurze Zusatznoten oder sendet den Hallanteil als CC 91."
+    };
+    static_assert (std::extent_v<decltype (effectTargets)> == std::size (targets));
+    for (size_t i = 0; i < std::size (effectTargets); ++i)
+    {
+        auto& b = effectTargets[i];
+        b.setButtonText (U (targetNames[i]));
+        b.setTooltip (U (targetTips[i]));
+        b.setClickingTogglesState (true);
+        b.setWantsKeyboardFocus (false);
+        b.setBounds (fxLeft + 184 * (int) i, fxTop, 176, 28);
+        b.onClick = [this, i]
+        {
+            current.effects.*targets[i] = effectTargets[i].getToggleState();
+            changed();
+        };
+        addChildComponent (b);
+    }
     Switch* controls[] { &hallSwitch, &grainSwitch, &octaveSwitch, &gateSwitch, &rumbleSwitch };
     static_assert (std::size (controls) == std::size (switches));
     for (size_t i = 0; i < std::size (controls); ++i)
@@ -1006,10 +1035,10 @@ void AudioPanel::setupEffects()
         };
         addChildComponent (button);
     }
-    hallSwitch.row.setBounds (fxLeft + fxWidth - kSwitchW, fxTop, kSwitchW, kSwitchH);
-    grainSwitch.row.setBounds (fxRight + fxWidth - kSwitchW, fxTop, kSwitchW, kSwitchH);
+    hallSwitch.row.setBounds (fxLeft + fxWidth - kSwitchW, hallTop, kSwitchW, kSwitchH);
+    grainSwitch.row.setBounds (fxRight + fxWidth - kSwitchW, hallTop, kSwitchW, kSwitchH);
     grainModes.setBounds (fxRight, fxStart + 10, fxWidth, kSwitchH);
-    octaveSwitch.row.setBounds (fxRight + fxWidth - kSwitchW, fxStart + 6 * fxRow, kSwitchW, kSwitchH);
+    octaveSwitch.row.setBounds (fxRight + fxWidth - kSwitchW, fxStart + 7 * fxRow, kSwitchW, kSwitchH);
     gateSwitch.row.setBounds (fxLeft + fxWidth - kSwitchW, fxTop, kSwitchW, kSwitchH);
     rumbleSwitch.row.setBounds (fxRight + fxWidth - kSwitchW, fxTop, kSwitchW, kSwitchH);
     refreshEffects();
@@ -1018,6 +1047,8 @@ void AudioPanel::setupEffects()
 void AudioPanel::refreshEffects()
 {
     const auto& fx = current.effects;
+    for (size_t i = 0; i < std::size (effectTargets); ++i)
+        effectTargets[i].setToggleState (fx.*targets[i], juce::dontSendNotification);
     hallSwitch.set (fx.hallEnabled);
     grainSwitch.set (fx.crazyGrains);
     octaveSwitch.set (fx.grainOctaves);
@@ -1026,6 +1057,26 @@ void AudioPanel::refreshEffects()
     grainModes.setSelectedItemIndex (fx.grainMode, juce::dontSendNotification);
     for (size_t i = 0; i < effects.size(); ++i)
         effects[i].setValue ((fx.*fields[i].member) * scaleFor (fields[i]), juce::dontSendNotification);
+}
+
+void AudioPanel::updateEffectAvailability()
+{
+    const auto& fx = current.effects;
+    const bool audio = fx.fxAudioSolo || (fx.fxAudioHarmony && current.on && fx.triad);
+    const bool midiOnly = (fx.fxMidiSolo || fx.fxMidiHarmony) && ! audio;
+    for (size_t i = 0; i < filterStart; ++i)
+    {
+        auto& slider = effects[i];
+        const auto& f = fields[i];
+        const bool audioOnly = (f.x == fxLeft && f.member != &vm::Settings::hallMix)
+                            || f.member == &vm::Settings::grainSpace;
+        const bool enabled = ! midiOnly;
+        if (! audioOnly || slider.isEnabled() == enabled)
+            continue;
+        slider.setEnabled (enabled);
+        slider.setTooltip (midiOnly ? U ("Dieser Regler wirkt nur auf Audio. Wähle Audio · Solo oder schalte für Audio · Harmonien den Harmonizer und die Harmonie ein.")
+                                    : U (f.tip));
+    }
 }
 
 void AudioPanel::showPage (Page chosen)
@@ -1050,6 +1101,8 @@ void AudioPanel::showPage (Page chosen)
     for (size_t i = 0; i < effects.size(); ++i)
         effects[i].setVisible (i < filterStart ? hall : filter);
     for (auto& b : hallPresets)
+        b.setVisible (hall);
+    for (auto& b : effectTargets)
         b.setVisible (hall);
     grainModes.setVisible (hall);
     repaint();
@@ -1082,9 +1135,10 @@ void AudioPanel::drawEffects (juce::Graphics& g)
         g.drawFittedText (U (text), x, y, w, h, juce::Justification::topLeft, 4, 1.0f);
     };
     g.setColour (colour::hairline);
-    g.fillRect (380, fxTop, 1, hall ? 496 : 150);
-    label (hall ? "Diffuser Hall" : "Krächz-Filter", fxLeft, fxTop);
-    label (hall ? "Crazy-Grains" : "Rumpelsperre", fxRight, fxTop);
+    const int top = hall ? hallTop : fxTop;
+    g.fillRect (380, top, 1, hall ? 451 : 150);
+    label (hall ? "Diffuser Hall" : "Krächz-Filter", fxLeft, top);
+    label (hall ? "Crazy-Grains" : "Rumpelsperre", fxRight, top);
     for (size_t i = 0; i < effects.size(); ++i)
     {
         if (! effects[i].isVisible())
@@ -1095,14 +1149,15 @@ void AudioPanel::drawEffects (juce::Graphics& g)
                                                 : juce::String (juce::roundToInt (v));
         const auto value = number + (f.unit == Unit::pct ? " %" : f.unit == Unit::sec ? " s" : f.unit == Unit::ms ? " ms" : " Hz");
         g.setFont (font (12.5f));
-        g.setColour (colour::secondary);
+        const float alpha = effects[i].isEnabled() ? 1.0f : 0.45f;
+        g.setColour (colour::secondary.withMultipliedAlpha (alpha));
         g.drawText (U (f.name), f.x, f.y, fxWidth, kNameH, juce::Justification::centredLeft);
-        g.setColour (colour::silver);
+        g.setColour (colour::silver.withMultipliedAlpha (alpha));
         g.drawText (value, f.x, f.y, fxWidth, kNameH, juce::Justification::centredRight);
     }
     if (hall)
     {
-        label ("Nur Oktavsprünge", fxRight, fxStart + 6 * fxRow);
+        label ("Nur Oktavsprünge", fxRight, fxStart + 7 * fxRow);
         const char* modes[] {
             "Ein kurzer Ausschnitt läuft im Takt seiner eigenen Länge. Mit Bling-Bling halbierst oder viertelst du den Abstand.",
             "Einzelne, weich ein- und ausgeblendete Partikel. Mit kurzen Zeiten und viel Bling-Bling entstehen helle Kaskaden.",
@@ -1110,12 +1165,21 @@ void AudioPanel::drawEffects (juce::Graphics& g)
             "Vier leicht verstimmte Wiederholungen. Mit Repeat wandern sie zwischen links und rechts.",
             "Rückwärts anschwellende Stimmen mit wandernder Oktave. Lange Zeiten lassen den Strich erst in der Pause aufblühen."
         };
-        hint (modes[juce::jlimit (0, 4, current.effects.grainMode)], fxRight, 566, fxWidth, 54);
-        hint ("Space führt die Partikel in denselben Hall. Nur Oktavsprünge erhält die Tonklassen bei Auto-Scale.", fxRight, 628, fxWidth, 48);
+        const auto& fx = current.effects;
+        const bool audio = fx.fxAudioSolo || (current.on && fx.fxAudioHarmony && fx.triad);
+        const bool midi = (fx.fxMidiSolo && fx.midiMain) || (fx.fxMidiHarmony && fx.midiHarmony && fx.triad);
+        label ("Effektziele", fxLeft, fxStart + 7 * fxRow);
+        hint ((fx.fxMidiSolo || fx.fxMidiHarmony) && ! midi ? "Für MIDI den passenden MIDI-Ausgang im Hauptfenster aktivieren. Für MIDI · Harmonien auch die Harmonie einschalten."
+             : audio && midi ? "Audio und MIDI sind gewählt. MIDI sendet den Hallanteil als CC 91 und erzeugt Partikel als einzelne Noten."
+             : audio ? "Für Hall und Crazy-Grains gelten dieselben Ziele. Solo funktioniert auch bei ausgeschaltetem Harmonizer."
+             : midi ? "Nur MIDI. Hall-Mix sendet CC 91. Crazy-Grains erzeugt kurze Noten. Graue Regler wirken nur auf Audio."
+             : fx.fxAudioHarmony ? "Für Audio-Harmonien den Harmonizer oben und die Harmonie im Hauptfenster einschalten."
+             : "Wähle oben mindestens ein Ziel für Hall und Crazy-Grains.", fxLeft, 624, fxWidth, 54);
+        hint (modes[juce::jlimit (0, 4, fx.grainMode)], fxRight, 624, fxWidth, 54);
         g.setColour (colour::hairline);
         g.fillRect (fxLeft, 683, kContentW, 1);
         label ("Klangvorlagen", fxLeft, 687);
-        hint (current.on ? "Zum Behalten im Sound-Preset speichern." : "Zum Hören den Audio-Harmonizer oben einschalten.", fxRight, 694, fxWidth, 20);
+        hint ("Zum Behalten im Sound-Preset speichern.", fxRight, 694, fxWidth, 20);
     }
     else
     {

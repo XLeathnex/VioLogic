@@ -36,8 +36,6 @@ inline void audio23OctaveFilter()
     s.harmonyGainDb = 0.0f;
     s.dryKill = true;
     s.ensemble = 0.0f;
-    s.overlapMs = 110.0f;
-    s.releaseMs = 240.0f;
     const double hz = 196.0;   // G3
     const auto tone = hz22Tone (fs, hz, 1.0, [] (double) { return 1.0; });
     std::vector<float> l (64), r (64);

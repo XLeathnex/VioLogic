@@ -44,7 +44,7 @@ inline bool melody(const MidiEvent &e, const Settings &s, int primary = -1,
                    int secondary = -1) {
   // R12: role belongs to this event. A member can carry melody, then
   // harmony, even within a single audio block. Keep all setup RPNs.
-  if (e.harmony)
+  if (e.harmony || e.particle)
     return false;
   if (s.lowerZone())
     return s.midiMain;

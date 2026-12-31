@@ -902,14 +902,6 @@ inline void bowCueEngine()
         check (at >= 0 && order && harmOffs >= 1 && harmOns >= 1, "B4 with the harmony: at the change %d offs (%d harmony) before %d ons "
                "(%d harmony): %s", offs, harmOffs, ons, harmOns, sequence (harm.r).c_str());
 
-        // releaseMs 500, overlapMs 0: the old note ends at the change and does not ring on
-        vm::Settings rel = cueSettings (true);
-        rel.releaseMs = 500.0f;
-        const CueRun released = runCue (sig, rel, window);
-        checkProtocol (released.r, "B4 with a release");
-        check (released.r.notes.size() == 2 && std::abs (released.r.notes[0].off - released.r.notes[1].on) < 0.001,
-               "B4 with releaseMs 500: the old note ends at the change: %s", describeNotes (released.r).c_str());
-
         // B4 safety: the same change without the dip, the cue on: legato as without a cue
         Synth synth2 (fs, 82);
         const Signal plain = synth2.render ({ rest (0.1), tone (62, 0.4, -20.0, 0.02), tone (64, 0.4, -20.0, 0.0), rest (0.2) }, Timbre());
@@ -944,13 +936,11 @@ inline void bowCueEngine()
         const auto window = cueWindows ({ { 0.4, 0.65 }, { 0.85, 1.1 }, { 1.3, 1.55 } });
         struct Case { const char* name; vm::Settings s; };
         std::vector<Case> cases;
-        { vm::Settings s = cueSettings (true); s.releaseMs = 300.0f; s.triad = true; cases.push_back ({ "release 300 ms + harmony", s }); }
-        { vm::Settings s = cueSettings (true); s.overlapMs = 200.0f; s.triad = true; cases.push_back ({ "overlap 200 ms + harmony", s }); }
-        { vm::Settings s = cueSettings (true); s.releaseMs = 300.0f; s.overlapMs = 200.0f; cases.push_back ({ "release + overlap", s }); }
+        { vm::Settings s = cueSettings (true); s.triad = true; cases.push_back ({ "harmony", s }); }
         { vm::Settings s = cueSettings (true); s.keyFilter = true; s.pentaSustain = true; s.triad = true; cases.push_back ({ "key filter, held note", s }); }
-        { vm::Settings s = cueSettings (true); s.mpe = true; s.releaseMs = 300.0f; s.triad = true; cases.push_back ({ "mpe + release + harmony", s }); }
-        { vm::Settings s = cueSettings (true); s.mpe = true; s.overlapMs = 200.0f; cases.push_back ({ "mpe + overlap", s }); }
-        { vm::Settings s = cueSettings (true); s.triad = true; s.triadChannel = 1; s.releaseMs = 200.0f; cases.push_back ({ "harmony on the main channel", s }); }
+        { vm::Settings s = cueSettings (true); s.mpe = true; s.triad = true; cases.push_back ({ "mpe + harmony", s }); }
+        { vm::Settings s = cueSettings (true); s.mpe = true; cases.push_back ({ "mpe", s }); }
+        { vm::Settings s = cueSettings (true); s.triad = true; s.triadChannel = 1; cases.push_back ({ "harmony on the main channel", s }); }
         for (const Case& c : cases)
         {
             const CueRun r = runCue (sig, c.s, window);

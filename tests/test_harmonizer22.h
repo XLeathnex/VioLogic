@@ -1,4 +1,4 @@
-// Tests for the 2.2 harmonizer: loop level ramp, tone per voice, the root in
+// Tests for the 2.2 harmonizer: tone per voice, the root in
 // the harmony, freeze crossfade, soft limiter, trim and clip LED, level curve,
 // and the engine's voice targets (glissando lock, legato step, true bypass).
 // Uses the helpers of test_harmonizer.h.
@@ -46,33 +46,6 @@ inline void harmonizer22()
 {
     const double fs = 48000.0;
     const double note = 62.0, hz = noteToHz (note), period = fs / hz;
-
-    // --- 1. Loop level: a re-bow dip right before a gap of the tracking. The loop's level match
-    // (16 dB down here) used to switch at the next grain; now it waits 40 ms and ramps over 25 ms.
-    {
-        const double gap = 0.6;
-        const std::vector<float> in = hz22Tone (fs, hz, 1.2, [gap] (double t) { return hz22Dip (t, gap - 0.015, gap, 0.15); });
-        vm::Settings s = hzSettings();
-        s.releaseMs = 400.0f;
-        const HzOut out = hzRun (in, fs, s, [&] (long long pos) {
-            return hzFrame ((double) pos / fs < gap, period, { 4.0f, 7.0f });
-        });
-        const std::vector<float> y = out.mono();
-        const double ref = hzRms (y, (long long) ((gap - 0.12) * fs), (long long) ((gap - 0.03) * fs));
-        const std::vector<double> env = hz22Envelope (y, fs, gap + 0.008, gap + 0.04, 4.0);
-        double low = 1e9;
-        for (double v : env)
-            low = std::min (low, v);
-        const std::vector<double> e2 = hz22Envelope (y, fs, gap + 0.008, gap + 0.12, 2.0);
-        double worstDrop = 0.0;
-        for (size_t i = 1; i < e2.size(); ++i)
-            worstDrop = std::max (worstDrop, hzDb (e2[i - 1]) - hzDb (e2[i]));
-        info ("loop level after a re-bow dip: %.1f dB within 40 ms, worst 2 ms drop %.1f dB", hzDb (low) - hzDb (ref), worstDrop);
-        check (low > 0.5 * ref, "the voices do not drop at a short gap (%.1f dB)", hzDb (low) - hzDb (ref));
-        check (worstDrop < 4.5, "the level match is a ramp, not a step (worst %.1f dB per 2 ms)", worstDrop);
-        const double settled = hzRms (y, (long long) ((gap + 0.09) * fs), (long long) ((gap + 0.11) * fs));
-        check (settled < 0.5 * ref, "a real ending still settles at the matched level (%.1f dB)", hzDb (settled) - hzDb (ref));
-    }
 
     // --- 2. Formant and high-cut per voice, from its own target pitch; the unison is left alone.
     {
@@ -143,7 +116,6 @@ inline void harmonizer22()
         const double on = 0.5, off = 1.0;
         const std::vector<float> in = hz22Tone (fs, hz, 1.4, [] (double) { return 0.5; });
         vm::Settings s = hzSettings();
-        s.releaseMs = 0.0f;
         const HzOut out = hzRun (in, fs, s, [&] (long long pos) {
             const double t = (double) pos / fs;
             return hzFrame (t < off, period, { 4.0f, 7.0f }, t >= on && t < off);
@@ -217,7 +189,6 @@ inline void harmonizer22()
         const double lift = 0.6;
         const std::vector<float> in = hz22Tone (fs, hz, 1.2, [lift] (double t) { return 0.25 * hz22Dip (t, lift, 1.0e9, 0.16); });
         vm::Settings s = hzSettings();
-        s.releaseMs = 240.0f;
         const std::vector<float> y = hzRun (in, fs, s, [&] (long long) { return hzFrame (true, period, { 4.0f, 7.0f }); }).mono();
         const double ref = hzRms (y, (long long) ((lift - 0.12) * fs), (long long) ((lift - 0.02) * fs));
         const double ms3 = 3000.0 * period / fs;   // three periods
@@ -235,15 +206,13 @@ inline void harmonizer22()
     }
 
     // --- 7. Fix round: with dryKill the root (the violin itself) stays at full where chords
-    // crossfade (overlap 0: it dipped 6 dB) and at a sudden piano (it faded with the release).
+    // crossfade and at a sudden piano.
     {
         const double change = 0.4, piano = 0.8;
         const std::vector<float> in = hz22Tone (fs, hz, 1.3, [piano] (double t) { return 0.2 * hz22Dip (t, piano, 1.0e9, 0.2); });
         const auto run = [&] (bool root)
         {
             vm::Settings s = hzSettings();
-            s.releaseMs = 240.0f;
-            s.overlapMs = 0.0f;
             return hzRun (in, fs, s, [&] (long long pos) {
                 vm::Harmonizer::Frame f = hzFrame (true, period, { (double) pos / fs < change ? 12.0f : 7.0f });
                 f.root = root;
@@ -263,14 +232,13 @@ inline void harmonizer22()
         check (worst > -0.5, "the root stays at full while the violin plays (%.2f dB)", worst);
     }
 
-    // --- 8. Fix round: the root ends over the release time once the note has ended, from where it was.
+    // --- 8. At note-off the wet root leaves with its chord.
     {
         const double end = 0.5;
         const std::vector<float> in = hz22Tone (fs, hz, 1.0, [] (double) { return 0.3; });
         const auto run = [&] (bool root)
         {
             vm::Settings s = hzSettings();
-            s.releaseMs = 240.0f;
             return hzRun (in, fs, s, [&] (long long pos) {
                 vm::Harmonizer::Frame f = hzFrame ((double) pos / fs < end, period, { 7.0f });
                 f.root = root;
@@ -282,9 +250,8 @@ inline void harmonizer22()
         for (size_t i = 0; i < r.size(); ++i)
             r[i] = with[i] - without[i];
         const auto at = [&] (double t) { return hzRms (r, (long long) (t * fs), (long long) ((t + 0.01) * fs)) / hzRms (in, (long long) (t * fs), (long long) ((t + 0.01) * fs)); };
-        info ("root after the note: %.2f after 20 ms, %.2f after 120 ms, %.3f after 300 ms", at (end + 0.02), at (end + 0.12), at (end + 0.3));
-        check (at (end + 0.02) > 0.8 && at (end + 0.12) > 0.3 && at (end + 0.12) < 0.7 && at (end + 0.3) < 0.01,
-               "the root fades over the release time");
+        check (at (end - 0.02) > 0.99 && at (end + 0.01) < 0.001,
+               "the wet root ends within the click guard");
     }
 
     // --- 9. Fix round: engaging the freeze while the violin already moves on (D4 -> G4 5 ms later): the
@@ -318,7 +285,6 @@ inline void harmonizer22()
         const double move = 0.5;
         const std::vector<float> in = hz22Tone (fs, hz, 1.2, [] (double) { return 0.3; });
         vm::Settings s = hzSettings();
-        s.releaseMs = 240.0f;
         vm::Harmonizer h;
         h.prepare (fs);
         HzOut out;
