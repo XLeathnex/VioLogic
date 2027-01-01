@@ -47,7 +47,20 @@ enum class Silent : uint8_t
     keyFilter   = 4,  ///< "Nur Töne der Tonart" / "Nur Pentatonik-Töne": not a note of the key
     uncertain   = 5,  ///< "Ganz sicher": not yet locked with enough confidence
     bleed       = 6,  ///< the open-string bleed suppression masked a ringing open string
-    other       = 7   ///< any other reason (switched off, freeze, a filter of the output stage)
+    other       = 7,  ///< legacy recordings only
+    outsideRange,     ///< outside the instrument's pitch range
+    weakPitch,        ///< valid period, below the onset clarity threshold
+    onsetGate,        ///< post-note gate still closed
+    repeatGuard,      ///< possible re-trigger of a decaying note or its overtone
+    confirming,       ///< waiting for consecutive estimates of the same pitch
+    betweenNotes,     ///< quantized onset waiting for the nearest semitone
+    release,          ///< level fell too far below the note's own peak
+    bridgeEnded,      ///< the gap in tracking outlasted the bridge
+    freezePending,    ///< Step is waiting for its first note
+    noVoices,         ///< no active voice on the enabled outputs
+    noPeriod,         ///< no valid period for the audio transposition
+    audioMuted,       ///< harmony bus switched off or muted at slot 1
+    noAudio           ///< no audio render target
 };
 
 /** How the harmony voices are derived from the played note (see Scale.h). */
@@ -103,6 +116,23 @@ enum class ChordMode : int
     HybridB    = 3  ///< as A; a non-chord tone that stays for hybridLockMs snaps the voices to chord tones
 };
 
+// Rack types are persistent IDs. Append new entries immediately before Count.
+enum class FxType : uint8_t
+{
+    Empty, Distortion, Fuzz, Phaser, Flanger, Delay, AutoWah, EQ, Compressor,
+    Gate, Notch, Chorus, Hall, Grains, Body, Count
+};
+
+struct FxSlot
+{
+    FxType type = FxType::Empty;
+    bool enabled = false, as = true, ah = true, ms = false, mh = false;
+    uint8_t id = 0; // the DSP state travels with a dragged effect
+    float mix = 1.0f;
+    float params[7] {};
+};
+static_assert (sizeof (FxSlot) <= 40, "Keep the rack cheap to publish");
+
 struct Settings
 {
     BendMode     bendMode       = BendMode::Continuous;
@@ -138,14 +168,27 @@ struct Settings
     float        bowCueDipDb        = 4.5f;  ///< ... this deep, 3 .. 8 dB (otherwise 9 dB)
 
 
+    // 3.0: the first explicit rack edit migrates 2.7 sends to insert slots.
+    bool         rackEnabled = false;
+    FxSlot       rack[4] {};
+
     // --- 2.6: one diffuse space for the harmony and the granular send, Sound-Preset
+    // 3.0: detector only. The pre-filter must never colour the dry violin.
+    bool preHighPass = false, preLowPass = false, preNotch = false;
+    float preHighHz = 58, preLowHz = 9200, preNotchHz = 50, preNotchQ = 12;
     bool         hallEnabled    = false;
     bool         fxAudioSolo    = false;
     bool         fxAudioHarmony = true;
     bool         fxMidiSolo     = false;
     bool         fxMidiHarmony  = false;
     float        grainDucking   = 0.0f;     ///< 0 .. 1, independent of hall ducking
-    bool rendersAudio() const noexcept { return audioHarmony || (fxAudioSolo && (hallEnabled || crazyGrains)); }
+    // In a pre-3.0 preset the direct monitor followed audioHarmony. The
+    // global wet-only switch (including a send-only device) still wins.
+    bool soloEnabled() const noexcept { return ! dryKill && (audioSolo || (! soloExplicit && audioHarmony)); }
+    bool rendersAudio() const noexcept
+    {
+        return audioHarmony || soloEnabled() || (! rackEnabled && fxAudioSolo && (hallEnabled || crazyGrains));
+    }
     float        hallDecaySec   = 2.0f;     ///< RT60, 0.5 .. 8 seconds
     float        hallMix        = 0.25f;     ///< 0 .. 1
     float        hallPreDelayMs = 12.0f;    ///< 0 .. 100 milliseconds
@@ -215,6 +258,18 @@ struct Settings
 
     // --- the harmony as sound: the violin's own tone, shifted (Harmonizer)
     bool         audioHarmony   = false;
+    // 3.0: independent monitor, fixed rack slot and the shifted voices.
+    bool         audioSolo      = false;
+    bool         soloExplicit   = false;
+    bool         slot1Enabled   = true; // bypass retains AS/AH assignments
+    bool         slot1AS        = true;
+    bool         slot1AH        = true;
+    bool         harmonizerB    = false;    ///< false = original 2.7 voicing and artefact gate
+    float        slot1Mix       = 1.0f;     ///< 0 .. 1, Solo bypass / harmony return level
+    float        voiceGainDb[scale::kMaxVoices] {};  ///< -60 (mute) .. +6 dB, shifted voices only
+    float        voicePan[scale::kMaxVoices] {};     ///< -1 .. +1 relative to the stereo spread
+    bool         voiceMute[scale::kMaxVoices] {};
+    bool voiceSilent (int index) const noexcept { return voiceMute[index] || voiceGainDb[index] <= -60.0f; }
     Curve        formantCurve   = curve::defaultFormant(); ///< over the played pitch: share of the body resonance the voices keep (1: it stays where it is, 0: it moves with the pitch)
     Curve        hiCutCurve     = curve::defaultHiCut();   ///< over the played pitch: cut-off in Hz of the low-pass (12 dB/oct) on the voices only
     bool         dropVoicing    = true;     ///< chords of three notes or more, played from A4 up: the highest voice an octave lower

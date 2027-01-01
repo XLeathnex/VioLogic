@@ -1,3 +1,4 @@
+#include "Language.h"
 #include "CurveEditor.h"
 
 #include "Brand.h"
@@ -10,7 +11,7 @@ using namespace brand;
 
 namespace
 {
-    juce::String U (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+    juce::String U (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
 
     constexpr float kLow = vm::curve::kLowNote, kHigh = vm::curve::kHighNote;
 

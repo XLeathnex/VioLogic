@@ -31,11 +31,7 @@ namespace layoutcheck
 
 namespace
 {
-    // MainComponent's column geometry (ui.md 2.1): name 16 + 6 + control 24 + 12, a title of 18 + 12 above.
-    constexpr int kTitleRoom = 18 + 12;
-    constexpr int kMaxItems = 5;
-    constexpr int kMinColumnWidth = 178;
-    constexpr int kBrandRight = 24 + 132 + 16;      // the painted emblem and word mark in the header
+    constexpr int kBrandRight = 24 + 104 + 16;      // the painted emblem and word mark in the header
     constexpr int kNoteWidth = LiveDisplay::kNoteWidth;
     constexpr int kPlotLeft = kNoteWidth + 24 + 8 + 30;   // LiveDisplay: padding, gap, the label column
     constexpr int kPlotRightPad = 24;
@@ -306,7 +302,12 @@ namespace
             checkTree (view, 0);
             checkTopLevel();
             checkDisplay();
-            checkColumns();
+            for (int tab = 0; tab < 6; ++tab)
+            {
+                view.showPage (tab);
+                checkColumns (tab);
+            }
+            view.showPage (config.page);
             checkDock();
             checkPerformance();
         }
@@ -553,103 +554,35 @@ namespace
             const auto band = display.tuningArea().translated (display.getX(), display.getY());
             if (meter->getBounds() != band)
                 fail (describe (*meter) + " is not on the display's tuning band " + rectText (band));
-            if (band.getY() < display.getY() + 24 + 74 || band.getRight() > display.getX() + kNoteWidth)
+            if (band.getY() < display.getY() + 6 + 74 || band.getRight() > display.getX() + kNoteWidth)
                 fail ("the tuning band " + rectText (band) + " covers the note or reaches out of the note's part");
             if (meter->getWidth() < IntonationMeter::kMinWidth || meter->getHeight() < IntonationMeter::kMinHeight)
                 fail (describe (*meter) + " is smaller than " + juce::String (IntonationMeter::kMinWidth) + "x"
                       + juce::String (IntonationMeter::kMinHeight));
         }
 
-        // 4: the columns below the display - items of a name with its control right under it.
-        void checkColumns()
+        void checkColumns (int tab)
         {
-            const int top = findDisplay() != nullptr ? findDisplay()->getBottom() : layout::kHeaderHeight;
-            const int statusTop = plan.height - layout::kStatusHeight;
-
-            std::vector<juce::Component*> band;
-            for (auto* child : view.getChildren())
-                if (child->isVisible() && ! isSkipped (*child) && dynamic_cast<CameraPanel*> (child) == nullptr)
-                {
-                    const auto r = child->getBounds();
-                    if (r.getY() >= top && r.getBottom() <= statusTop && r.getX() < plan.mainWidth)
-                        band.push_back (child);
-                }
-
-            struct ColumnItems { std::vector<juce::Component*> controls; int left = 0, right = 0, top = 1 << 30, bottom = 0; };
-            std::map<int, ColumnItems> columns;   // by the left edge of the names
-            std::vector<juce::Component*> used;
-
-            for (auto* c : band)
+            auto* studio = view.findChildWithID ("studio");
+            if (studio == nullptr || ! studio->isVisible()) { fail ("missing studio"); return; }
+            checkTree (*studio, 1);
+            const auto* graph = findDisplay();
+            if (! graph || studio->getBoundsInParent().getY() != graph->getBottom())
+                fail ("the tabs must be immediately below the live graph");
+            int bottom = 0;
+            for (int i = 0; i < 6; ++i)
             {
-                auto* name = dynamic_cast<juce::Label*> (c);
-                if (name == nullptr || name->getJustificationType().testFlags (juce::Justification::right))
-                    continue;
-                const auto n = name->getBounds();
-                for (auto* control : band)
-                {
-                    if (control == c || dynamic_cast<juce::Label*> (control) != nullptr)
-                        continue;
-                    const auto r = control->getBounds();
-                    if (std::abs (r.getX() - n.getX()) <= 1 && r.getY() >= n.getBottom() && r.getY() <= n.getBottom() + 10)
-                    {
-                        auto& column = columns[n.getX()];
-                        column.controls.push_back (control);
-                        column.left = n.getX();
-                        column.right = juce::jmax (column.right, r.getRight());
-                        column.top = juce::jmin (column.top, n.getY());
-                        column.bottom = juce::jmax (column.bottom, r.getBottom());
-                        used.push_back (c);
-                        used.push_back (control);
-                        // its value, at the right of the name line
-                        for (auto* value : band)
-                            if (auto* v = dynamic_cast<juce::Label*> (value); v != nullptr && v != name
-                                && v->getJustificationType().testFlags (juce::Justification::right) && v->getY() == n.getY())
-                                used.push_back (value);
-                        break;
-                    }
-                }
+                auto* b = dynamic_cast<juce::Button*> (studio->findChildWithID ("tab" + juce::String (i)));
+                if (b == nullptr || ! b->isVisible() || b->getY() < bottom || b->getToggleState() != (tab == i))
+                    fail ("invalid navigation for tab " + juce::String (i));
+                else bottom = b->getBottom();
             }
-
-            const int expected = plan.paged ? 3 : 6;
-            if ((int) columns.size() != expected)
-                fail (juce::String ((int) columns.size()) + " columns are shown, " + juce::String (expected) + " expected");
-
-            for (const auto& [x, column] : columns)
-            {
-                const auto which = "the column at x " + juce::String (x);
-                if ((int) column.controls.size() > kMaxItems)
-                    fail (which + " has " + juce::String ((int) column.controls.size()) + " items, at most 5 fit");
-                if (column.right - column.left < kMinColumnWidth)
-                    fail (which + " is " + juce::String (column.right - column.left) + " px wide, less than 178");
-                if (column.bottom > statusTop)
-                    fail (which + " reaches into the status line");
-
-                // room for the painted title above the first item
-                int above = top;
-                for (auto* c : band)
-                    if (std::find (used.begin(), used.end(), c) == used.end())
-                    {
-                        const auto r = c->getBounds();
-                        if (r.getBottom() <= column.top && r.getRight() > column.left && r.getX() < column.right)
-                            above = juce::jmax (above, r.getBottom());
-                    }
-                if (column.top - above < kTitleRoom)
-                    fail (which + ": no room for its title above the first item (" + juce::String (column.top - above) + " px)");
-            }
-
-            // Anything else in the band: only the page switch of the paged columns, above them.
-            int others = 0;
-            for (auto* c : band)
-                if (std::find (used.begin(), used.end(), c) == used.end())
-                {
-                    ++others;
-                    if (! plan.paged)
-                        fail (describe (*c) + " is in the columns but belongs to no item");
-                    else if (dynamic_cast<ButtonRow*> (c) == nullptr)
-                        fail (describe (*c) + " is in the paged columns but is not the page switch");
-                }
-            if (plan.paged && others != 1)
-                fail ("the paged columns have " + juce::String (others) + " page switches, one expected");
+            auto* rack = studio->findChildWithID ("rack");
+            if (! rack || rack->isVisible() != (tab == 5)) fail ("invalid rack visibility");
+            else if (tab == 5)
+                for (int i = 0; i < 5; ++i)
+                    if (auto* mix = rack->findChildWithID ("mix" + juce::String (i)); mix == nullptr || ! mix->isVisible())
+                        fail ("missing Dry/Wet control");
         }
 
         // 6: the docked camera panel lies in the dock, and nothing else does.

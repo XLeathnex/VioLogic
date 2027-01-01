@@ -1,5 +1,6 @@
 #pragma once
 #include "SettingsStore.h"
+#include "Language.h"
 #include "VmpPort.h"
 class VmpPanel final : public juce::Component, private juce::Timer {
   AppSettings &config;
@@ -16,9 +17,10 @@ class VmpPanel final : public juce::Component, private juce::Timer {
     dry.setEnabled(!locked);
     dry.setToggleState(!locked && config.dryThrough, juce::dontSendNotification);
     hint.setText(juce::String::fromUTF8(
+        config.buses.enabled ? (lang::english() ? "Monitor via Solo Dry under Settings > Audio." : "Direktsignal im Menü Einstellungen > Audio über Solo Dry zuweisen.") :
         locked ? "BlackHole ist als Ausgang gewählt. Der Direktmonitor ist "
                  "gesperrt. Die trockene Geige nur in MainStage abhören."
-               : "Nur für diese Sitzung. Ausgang im Audio-Harmonizer wählen. "
+               : "Nur für diese Sitzung. Ausgang unter Einstellungen > Audio wählen. "
                  "Vor dem Einschalten Rückwege schließen und direktes "
                  "Monitoring am Interface abschalten."),
         juce::dontSendNotification);

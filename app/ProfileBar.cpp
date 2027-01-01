@@ -1,11 +1,12 @@
 // The instrument profile in the main window (see ProfileBar.h).
+#include "Language.h"
 #include "ProfileBar.h"
 
 #include "ProfileStore.h"
 
 namespace
 {
-    juce::String U (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+    juce::String U (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
     juce::String U (const std::string& utf8) { return juce::String::fromUTF8 (utf8.c_str(), static_cast<int> (utf8.size())); }
 
     juce::String quoted (const juce::String& name)
@@ -40,6 +41,7 @@ ProfileBar::ProfileBar()
                               "oder es automatisch einmessen."));
     menuButton.onClick = [this] { showMenu(); };
 
+    lang::keepText (box);
     addAndMakeVisible (box);
     addAndMakeVisible (menuButton);
 }

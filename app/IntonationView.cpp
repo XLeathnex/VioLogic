@@ -1,3 +1,4 @@
+#include "Language.h"
 #include "IntonationView.h"
 
 #include "Brand.h"
@@ -8,7 +9,7 @@ using namespace brand;
 
 namespace
 {
-    juce::String text (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+    juce::String text (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
 
     using State = vm::Intonation::State;
     using Reference = vm::Intonation::Reference;

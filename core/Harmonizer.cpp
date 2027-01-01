@@ -61,6 +61,7 @@
 // std::pow / exp2 appear once per grain or per block, never per sample.
 
 #include "Harmonizer.h"
+#include "HarmonizerMix.h"
 
 #include "Biquad.h"
 #include "HarmonyEffects.h"
@@ -242,6 +243,7 @@ struct Harmonizer::Impl
         double lfoPhase = 0.0, lfoRate = 0.3, lfoDepth = 5.0;   // radians, Hz, cents
         // stereo
         float gL = 1.0f, gR = 1.0f, dL = 0.0f, dR = 0.0f;
+        bool positioned = false, customMix = false;
         // 2.2: its own tone, from its target pitch
         bool   unison = false;               // on the played tone: no formant shift, no high-cut
         double bodyKeep = 1.0;
@@ -323,8 +325,11 @@ struct Harmonizer::Impl
     int clipHold = 0, clipHoldSamples = 13230;
     int computed = 0;
     HarmonyEffects effects;
+    companion::ResonanceControl resonance;
     float offsetGain = 1;
     float rootGain = 0.0f, rootRise = 0.001f;
+    float comparison = 0.0f, changeStep = 0.0f;
+    bool wasSplit = false;
 
     //==========================================================================
     void prepare (double sampleRate)
@@ -337,8 +342,10 @@ struct Harmonizer::Impl
         limRelease = std::exp (-1.0 / (kLimitReleaseMs * 0.001 * fs));
         clipHoldSamples = (int) (kClipHoldSec * fs);
         rootRise = (float) (1.0 / (kRootRiseMs * 0.001 * fs));
+        changeStep = (float) (1.0 / (0.020 * fs));
 
         effects.prepare (fs);
+        resonance.prepare (fs);
         buildTables();
 
         ring.assign (nextPow2 ((uint32_t) (kRingSec * fs)), 0.0f);
@@ -396,6 +403,7 @@ struct Harmonizer::Impl
     void reset() noexcept
     {
         effects.reset();
+        resonance.reset();
         std::fill (ring.begin(), ring.end(), 0.0f);
         written = 0;
         tracking = gridValid = false;
@@ -426,6 +434,8 @@ struct Harmonizer::Impl
             c.users = 0;
         std::fill (delayBuf.begin(), delayBuf.end(), 0.0f);
         firstBlock = true;
+        comparison = 0;
+        wasSplit = false;
         limEnv = 0.0;
         clipHold = 0;
         computed = 0;
@@ -560,6 +570,14 @@ struct Harmonizer::Impl
             double frac = denom < -1.0e-12 ? 0.5 * (cm - cp) / denom : 0.0;
             frac = std::min (0.5, std::max (-0.5, frac));
             newAnchor = anchor + ((double) (ic + bestTau) + frac - (double) ia);
+            // B: don't let a noisy transient wrench the phase grid away
+            // from the tracked fundamental. Keep the original estimate
+            // for well-correlated bow cycles, including vibrato.
+            if (comparison > 0 && best < 0.90)
+            {
+                const double trust = std::clamp ((best - kUsableCorrelation) / (0.90 - kUsableCorrelation), 0.0, 1.0);
+                newAnchor += comparison * (1.0 - trust) * (candidate - newAnchor);
+            }
         }
         else
         {
@@ -771,6 +789,8 @@ struct Harmonizer::Impl
         l.capture = -1;
         l.count = count;
         l.env = 0.0f;
+        if (comparison > 0 && fadeInMs == kStartFadeMs)
+            fadeInMs -= 2.0 * comparison;
         l.fadeInInc = (float) (1.0 / (std::max (1.0, fadeInMs) * 0.001 * fs));
         l.maxDelay = l.drain = 0;
         l.dryRoot = root;
@@ -802,6 +822,7 @@ struct Harmonizer::Impl
 
             v.gL = v.gR = 1.0f;   // centre; process() moves it to its place within one block
             v.dL = v.dR = 0.0f;
+            v.positioned = v.customMix = false;
 
             // 2.2: formant and high-cut from this voice's target pitch, at once
             v.unison = std::abs (v.semis) < kUnisonSemis;
@@ -1166,15 +1187,29 @@ struct Harmonizer::Impl
         {
             Grain& gr = v.grains[g];
             const int wi = std::min (kWindowSize, (int) (gr.phase * (double) kWindowSize));
-            const float w = window[(size_t) wi];
+            float w = window[(size_t) wi];
+            if (comparison > 0 && wi < kWindowSize)
+                w += (window[(size_t) wi + 1] - w) * (float) (gr.phase * kWindowSize - wi) * comparison;
 
             const double ipos = std::floor (gr.pos);
-            const int phase = (int) ((gr.pos - ipos) * (double) kPhases + 0.5);
+            const double fractional = (gr.pos - ipos) * (double) kPhases;
+            const int phase = (int) (fractional + 0.5);
             const float* k = gr.kernels + (size_t) phase * kTaps;
             const uint32_t base = (uint32_t) ((long long) ipos - kTapsBefore);
             float s = 0.0f;
             for (int j = 0; j < kTaps; ++j)
                 s += k[j] * gr.buf[(base + (uint32_t) j) & gr.mask];
+            // Interpolate neighbouring sinc phases in B to remove
+            // fractional-delay steps without increasing lookahead.
+            if (comparison > 0)
+            {
+                const float f = (float) (fractional - phase);
+                const float* adjacent = k + (f < 0 ? -kTaps : (phase < kPhases ? kTaps : 0));
+                float next = 0;
+                for (int j = 0; j < kTaps; ++j)
+                    next += adjacent[j] * gr.buf[(base + (uint32_t) j) & gr.mask];
+                s += comparison * std::abs (f) * (next - s);
+            }
 
             acc += w * s * gr.gain;
             wsum += w;
@@ -1191,7 +1226,7 @@ struct Harmonizer::Impl
     }
 
     //==========================================================================
-    void process (const float* input, float* left, float* right, int numSamples, const Settings& s, const float* dryInput) noexcept
+    void process (const float* input, float* left, float* right, int numSamples, const Settings& s, const float* dryInput, bool split) noexcept
     {
         if (numSamples <= 0)
             return;
@@ -1199,7 +1234,10 @@ struct Harmonizer::Impl
         auto clampf = [] (float x, float lo, float hi) { return std::isfinite (x) ? std::min (hi, std::max (lo, x)) : lo; };
         ensemble  = (double) clampf (s.ensemble, 0.0f, 1.0f);
         const float offsetTarget = 1 + clampf (s.harmonyOffset, -0.5f, 0);
-        const bool fx = effects.configure (s);
+        if (split != wasSplit)
+            effects.reset();
+        wasSplit = split;
+        const bool fx = ! split && ! s.rackEnabled && effects.configure (s);
         const float spread = clampf (s.stereoSpread, 0.0f, 1.0f);
         const float dryTarget = s.dryKill ? 0.0f : 1.0f;
         // 2.2: the trim acts on what the voices are made from (and the root they bring), not on the dry violin
@@ -1235,6 +1273,7 @@ struct Harmonizer::Impl
         const double cutSmooth = 1.0 - std::exp (-(double) numSamples / (kHiCutSmoothMs * 0.001 * fs));
         if (firstBlock)
         {
+            comparison = s.harmonizerB ? 1.0f : 0.0f;
             offsetGain = offsetTarget;
             gain = gainTarget;
             dryGain = dryTarget;
@@ -1258,13 +1297,23 @@ struct Harmonizer::Impl
             for (int i = 0; i < n; ++i)
             {
                 const float width = n == 1 ? 0.5f : (float) ((i >> 1) + 1) / (float) pairs;
-                const float pan = spread * width * ((i & 1) == 0 ? -1.0f : 1.0f);
-                const double theta = ((double) pan + 1.0) * 0.25 * kPi;
-                const float tl = (float) (std::sqrt (2.0) * std::cos (theta));
-                const float tr = (float) (std::sqrt (2.0) * std::sin (theta));
                 Voice& v = l.voices[i];
-                v.dL = (tl - v.gL) * inv;
-                v.dR = (tr - v.gR) * inv;
+                const float automatic = spread * width * ((i & 1) == 0 ? -1.0f : 1.0f);
+                const float pan = v.unison ? automatic : companion::pan (s, i, automatic);
+                const float level = v.unison ? 1.0f : companion::gain (s, i);
+                const double theta = ((double) pan + 1.0) * 0.25 * kPi;
+                const float tl = level * (float) (std::sqrt (2.0) * std::cos (theta));
+                const float tr = level * (float) (std::sqrt (2.0) * std::sin (theta));
+                v.customMix |= pan != automatic || level != 1.0f;
+                if (! v.positioned && v.customMix)
+                {
+                    v.gL = tl;
+                    v.gR = tr;
+                }
+                v.positioned = true;
+                const float ramp = v.customMix ? (float) std::min (1.0, numSamples / (0.005 * fs)) : 1.0f;
+                v.dL = (tl - v.gL) * inv * ramp;
+                v.dR = (tr - v.gR) * inv * ramp;
                 updateTone (v, src, cutSmooth);
             }
         }
@@ -1274,6 +1323,8 @@ struct Harmonizer::Impl
             const float raw = input[i];
             const float wetInput = std::isfinite (raw) ? raw : 0.0f;
             const float dry = dryInput ? (std::isfinite (dryInput[i]) ? dryInput[i] : 0) : wetInput;
+            comparison = s.harmonizerB ? std::min (1.0f, comparison + changeStep)
+                                       : std::max (0.0f, comparison - changeStep);
             offsetGain += (offsetTarget - offsetGain) * (float) gainCoeff;
             if (differs (trim, trimTarget))
             {
@@ -1372,6 +1423,7 @@ struct Harmonizer::Impl
                 }
             }
 
+            resonance.process (busL, busR, s, comparison);
             if (differs (gain, gainTarget))
             {
                 gain += (gainTarget - gain) * (float) gainCoeff;
@@ -1382,7 +1434,7 @@ struct Harmonizer::Impl
                 dryGain = dryTarget > dryGain ? std::min (dryTarget, dryGain + (float) dryStep)
                                               : std::max (dryTarget, dryGain - (float) dryStep);
 
-            const float d = dryGain == 1.0f ? dry : dry * dryGain;
+            const float d = split ? 0.0f : (dryGain == 1.0f ? dry : dry * dryGain);
             if (gain == 0.0f && ! (fx && s.fxAudioSolo))
             {
                 if (fx)
@@ -1404,7 +1456,10 @@ struct Harmonizer::Impl
             // a sudden piano); it never steps down: at most over 10 ms, 5 ms at note-off.
             if (rootLive)
                 rootAmt = 1.0f;
-            rootGain = rootAmt > rootGain ? std::min (rootAmt, rootGain + rootRise) : std::max (rootAmt, rootGain - rootFall);
+            // B lets the dry-killed root recover its articulation within
+            // 5 ms, while retaining the same sustain level and note-off.
+            const float rise = rootRise * (1.0f + 2.0f * comparison);
+            rootGain = rootAmt > rootGain ? std::min (rootAmt, rootGain + rise) : std::max (rootAmt, rootGain - rootFall);
             const float rootPart = rootGain > 0.0f ? x * trim * rootGain * (1.0f - dryGain) : 0.0f;
             // Track the full chord *before* offset. Otherwise loud chords
             // merely lose less in the limiter as the player turns them down.
@@ -1462,9 +1517,10 @@ void Harmonizer::reset() noexcept                             { impl->reset(); }
 void Harmonizer::setFrame (const Frame& f) noexcept           { impl->setFrame (f); }
 int  Harmonizer::latencySamples (float p) const noexcept      { return impl->latencySamples ((double) p); }
 
-void Harmonizer::process (const float* input, float* left, float* right, int numSamples, const Settings& s, const float* dryInput) noexcept
+void Harmonizer::process (const float* input, float* left, float* right, int numSamples, const Settings& s,
+                          const float* dryInput, bool split) noexcept
 {
-    impl->process (input, left, right, numSamples, s, dryInput);
+    impl->process (input, left, right, numSamples, s, dryInput, split);
 }
 
 bool Harmonizer::clipping() const noexcept      { return impl->clipHold > 0; }

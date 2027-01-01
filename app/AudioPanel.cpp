@@ -1,3 +1,4 @@
+#include "Language.h"
 #include "AudioPanel.h"
 
 #include "Brand.h"
@@ -62,7 +63,7 @@ namespace
     static_assert (kBlockY[0] + kSliderOffset + kSliderH < kSep1Y && kDropY + kRowOffset + 26 < kBlockY[2],
                    "trim, level and drop-voicing do not touch");
 
-    juce::String U (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+    juce::String U (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
 
     // The real minus sign and the infinity sign, as strings so digits after them are no hex digits.
     const juce::String& minus()
@@ -601,6 +602,8 @@ void AudioPanel::setOutput (const Output& o)
 void AudioPanel::showOutput()
 {
     // the device box: Automatisch, the devices, and a chosen one that is not connected
+    lang::keepItems (deviceBox, 2, 1 + output.devices.size());
+    lang::keepText (pairBox);
     deviceBox.clear (juce::dontSendNotification);
     const auto automatic = output.systemDefault.isNotEmpty() ? U ("Automatisch (") + output.systemDefault + ")"
                                                              : U ("Automatisch");
@@ -767,8 +770,8 @@ void AudioPanel::resized()
     tabRow.setBounds (178, 7, 442, 26);
     onSwitch.row.setBounds (kMargin + kContentW - kSwitchW, kMainSwitchY, kSwitchW, kSwitchH);
 
-    deviceBox.setBounds (kDeviceX, kRouteControlY, kDeviceW, kBoxH);
-    pairBox.setBounds (kPairX, kRouteControlY, kPairW, kBoxH);
+    deviceBox.setVisible (false);
+    pairBox.setVisible (false);
     dryKillSwitch.row.setBounds (kWetX, kWetY, kSwitchW, kSwitchH);
     clockHint.setBounds (kMargin, kHintY, kContentW, kHintH);
 
@@ -794,12 +797,13 @@ void AudioPanel::paint (juce::Graphics& g)
 
     g.setColour (colour::text);
     g.setFont (font (13.0f, true));
-    g.drawText ("Audio-Harmonizer", juce::Rectangle<int> (kMargin, kHeadingY, kContentW - kSwitchW - 16, kHeadingH),
+    g.drawText (lang::tr ("Audio-Harmonizer"), juce::Rectangle<int> (kMargin, kHeadingY, kContentW - kSwitchW - 16, kHeadingH),
                 juce::Justification::centredLeft, false);
 
     // the info line: where the voices go, once the routing is known (2.1); before, what MainComponent said
     bool problem = outputIsProblem;
-    const auto info = haveOutput ? routingInfo (problem) : outputInfo;
+    const auto info = haveOutput && output.matrix.enabled
+        ? U ("Vier Stereo-Busse · ") + output.outputDevice : haveOutput ? routingInfo (problem) : outputInfo;
     g.setFont (font (11.5f));
     g.setColour (problem ? colour::problem : colour::secondary);
     g.drawText (info, juce::Rectangle<int> (kMargin, kInfoY, kContentW - kSwitchW - 16, kInfoH),
@@ -811,13 +815,11 @@ void AudioPanel::paint (juce::Graphics& g)
     g.fillRect (kMargin, kRouteSepY, kContentW, 1);
 
 
-    // the names of the routing band, never dimmed
-    g.setFont (font (12.5f));
-    g.setColour (colour::secondary);
-    g.drawText (U ("Ausgang f\xc3\xbcr die Harmoniestimmen"), juce::Rectangle<int> (kDeviceX, kRouteNameY, kDeviceW, kNameH),
-                juce::Justification::centredLeft, true);
-    g.drawText ("Kanalpaar", juce::Rectangle<int> (kPairX, kRouteNameY, kPairW, kNameH), juce::Justification::centredLeft, true);
-    g.drawText (output.wetRequired ? "Nur Wet (BlackHole)" : "Stimmen und Effekte (Wet)", juce::Rectangle<int> (kWetX, kRouteNameY, kWetW, kNameH),
+    g.setFont (font (13.0f));
+    g.setColour (colour::silver);
+    g.drawText (U ("Gerät und Kanalbelegung unter Einstellungen → Audio"),
+                kDeviceX, kRouteControlY, kWetX - kDeviceX - 10, kBoxH, juce::Justification::centredLeft);
+    g.drawText (U (output.wetRequired ? "Nur Wet (BlackHole)" : "Stimmen und Effekte (Wet)"), juce::Rectangle<int> (kWetX, kRouteNameY, kWetW, kNameH),
                 juce::Justification::centredLeft, true);
 
     if (page != Page::sound)
@@ -839,7 +841,7 @@ void AudioPanel::paint (juce::Graphics& g)
 
         g.setFont (font (12.5f));
         g.setColour (colour::secondary.withMultipliedAlpha (alpha));
-        g.drawText (name, line, juce::Justification::centredLeft, false);
+        g.drawText (lang::tr (name), line, juce::Justification::centredLeft, false);
 
         if (value.isNotEmpty())
         {
@@ -859,7 +861,7 @@ void AudioPanel::paint (juce::Graphics& g)
         const juce::Rectangle<int> line (kEqBlockX[i], kEqNameY, kEqBlockW, kNameH);
         g.setFont (font (12.5f));
         g.setColour (colour::secondary.withMultipliedAlpha (alpha));
-        g.drawText (eqBlocks[i].label, line, juce::Justification::centredLeft, false);
+        g.drawText (lang::tr (eqBlocks[i].label), line, juce::Justification::centredLeft, false);
         g.setColour (colour::silver.withMultipliedAlpha (alpha));
         g.drawText (valueText (eqBlocks[i]), line, juce::Justification::centredRight, false);
     }
@@ -1048,7 +1050,10 @@ void AudioPanel::refreshEffects()
 {
     const auto& fx = current.effects;
     for (size_t i = 0; i < std::size (effectTargets); ++i)
-        effectTargets[i].setToggleState (fx.*targets[i], juce::dontSendNotification);
+    {
+        effectTargets[i].setEnabled (! fx.rackEnabled);
+        effectTargets[i].setToggleState (! fx.rackEnabled && fx.*targets[i], juce::dontSendNotification);
+    }
     hallSwitch.set (fx.hallEnabled);
     grainSwitch.set (fx.crazyGrains);
     octaveSwitch.set (fx.grainOctaves);
@@ -1063,7 +1068,7 @@ void AudioPanel::updateEffectAvailability()
 {
     const auto& fx = current.effects;
     const bool audio = fx.fxAudioSolo || (fx.fxAudioHarmony && current.on && fx.triad);
-    const bool midiOnly = (fx.fxMidiSolo || fx.fxMidiHarmony) && ! audio;
+    const bool midiOnly = ! fx.rackEnabled && (fx.fxMidiSolo || fx.fxMidiHarmony) && ! audio;
     for (size_t i = 0; i < filterStart; ++i)
     {
         auto& slider = effects[i];
@@ -1169,7 +1174,8 @@ void AudioPanel::drawEffects (juce::Graphics& g)
         const bool audio = fx.fxAudioSolo || (current.on && fx.fxAudioHarmony && fx.triad);
         const bool midi = (fx.fxMidiSolo && fx.midiMain) || (fx.fxMidiHarmony && fx.midiHarmony && fx.triad);
         label ("Effektziele", fxLeft, fxStart + 7 * fxRow);
-        hint ((fx.fxMidiSolo || fx.fxMidiHarmony) && ! midi ? "Für MIDI den passenden MIDI-Ausgang im Hauptfenster aktivieren. Für MIDI · Harmonien auch die Harmonie einschalten."
+        hint (fx.rackEnabled ? (lang::english() ? "Choose AS, AH, MS and MH for each effect in the rack." : "AS, AH, MS und MH für jeden Effekt direkt in der Effektkette wählen.")
+             : (fx.fxMidiSolo || fx.fxMidiHarmony) && ! midi ? "Für MIDI den passenden MIDI-Ausgang im Hauptfenster aktivieren. Für MIDI · Harmonien auch die Harmonie einschalten."
              : audio && midi ? "Audio und MIDI sind gewählt. MIDI sendet den Hallanteil als CC 91 und erzeugt Partikel als einzelne Noten."
              : audio ? "Für Hall und Crazy-Grains gelten dieselben Ziele. Solo funktioniert auch bei ausgeschaltetem Harmonizer."
              : midi ? "Nur MIDI. Hall-Mix sendet CC 91. Crazy-Grains erzeugt kurze Noten. Graue Regler wirken nur auf Audio."

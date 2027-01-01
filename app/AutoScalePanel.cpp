@@ -1,4 +1,5 @@
 // The callout of "Auto-Scale" (see AutoScalePanel.h).
+#include "Language.h"
 #include "AutoScalePanel.h"
 
 #include "Brand.h"
@@ -21,7 +22,7 @@ namespace
     constexpr int kFoundY = 226;
     constexpr int kHintY = 252, kHintH = 64;
 
-    juce::String U (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+    juce::String U (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
 
     const char* const kConfidenceTip =
         "So sicher muss die Erkennung sein, bevor die Harmonie einer neuen Tonart folgt. H\xc3\xb6her: ruhiger, wechselt erst bei "
@@ -192,7 +193,7 @@ void AutoScalePanel::paint (juce::Graphics& g)
     // Title, and on the right the key found (silver while locked)
     g.setColour (colour::text);
     g.setFont (font (15.0f, true));
-    g.drawText ("Auto-Scale", juce::Rectangle<int> (kPad, kTitleY, kContentW, kTitleH), juce::Justification::centredLeft, false);
+    g.drawText (lang::tr ("Auto-Scale"), juce::Rectangle<int> (kPad, kTitleY, kContentW, kTitleH), juce::Justification::centredLeft, false);
     if (live.root >= 0)
     {
         g.setFont (font (12.5f));

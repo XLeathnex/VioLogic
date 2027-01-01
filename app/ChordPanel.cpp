@@ -1,4 +1,5 @@
 // The callout of "Externe Chords" (see ChordPanel.h).
+#include "Language.h"
 #include "ChordPanel.h"
 
 #include "Brand.h"
@@ -25,7 +26,7 @@ namespace
     constexpr int kAbsentInputId = 1000;   // the chosen device, not connected
     constexpr int kLowestKey = 21, kHighestKey = 108;   // A0 .. C8
 
-    juce::String U (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+    juce::String U (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
 
     const char* const kInputTip =
         "Empf\xc3\xa4ngt live die gespielten Akkorde eines externen Keyboards \xc3\xbc" "ber macOS Network MIDI (Ethernet empfohlen). "
@@ -197,6 +198,7 @@ void ChordPanel::setLearning (bool on)
 
 void ChordPanel::fillInputs()
 {
+    lang::keepItems (inputBox, 2, 1 + current.inputs.size());
     inputBox.clear (juce::dontSendNotification);
     inputBox.addItem (U ("Kein Eingang"), 1);
     for (int i = 0; i < current.inputs.size(); ++i)
@@ -358,7 +360,7 @@ void ChordPanel::paint (juce::Graphics& g)
     // Title, and on the right the state of the input with an activity dot.
     g.setColour (colour::text);
     g.setFont (font (15.0f, true));
-    g.drawText ("Externe Chords", juce::Rectangle<int> (kPad, kTitleY, kContentW, kTitleH), juce::Justification::centredLeft, false);
+    g.drawText (lang::tr ("Externe Chords"), juce::Rectangle<int> (kPad, kTitleY, kContentW, kTitleH), juce::Justification::centredLeft, false);
 
     juce::Colour stateColour;
     const juce::String state = statusText (stateColour);

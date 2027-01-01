@@ -1,4 +1,5 @@
 // The "CHORD FREEZE" pill over the live display (see FreezeBadge.h).
+#include "Language.h"
 #include "FreezeBadge.h"
 
 #include "Brand.h"
@@ -60,7 +61,7 @@ void FreezeBadge::paint (juce::Graphics& g)
     g.setColour (colour::emerald);
     g.drawRoundedRectangle (pill, radius, border);
     g.setFont (font (12.5f, true));
-    g.drawText ("CHORD FREEZE", getLocalBounds(), juce::Justification::centred, false);
+    g.drawText (lang::tr ("CHORD FREEZE"), getLocalBounds(), juce::Justification::centred, false);
 }
 
 void FreezeBadge::timerCallback()

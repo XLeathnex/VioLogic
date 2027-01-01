@@ -1,3 +1,4 @@
+#include "Language.h"
 #include "MappingPanel.h"
 
 #include "Brand.h"
@@ -20,7 +21,7 @@ namespace
 
     const juce::Colour kDim = brand::colour::secondary;
 
-    juce::String text (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+    juce::String text (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
 
     struct Columns
     {
@@ -209,7 +210,7 @@ MappingPanel::MappingPanel (MidiRemote& midiRemote)
     programBox.addItem ("Aus", 1);
     programBox.addItem (text ("Alle Kan\xc3\xa4le"), 2);
     for (int channel = 1; channel <= 16; ++channel)
-        programBox.addItem ("Kanal " + juce::String (channel), channel + 2);
+        programBox.addItem (text ("Kanal ") + juce::String (channel), channel + 2);
     programBox.setTooltip (presetTip);
     programBox.onChange = [this] { remote.setProgramChannel (programBox.getSelectedId() - 2); };
     addAndMakeVisible (programBox);
@@ -349,6 +350,7 @@ void MappingPanel::rebuildInputList()
         inputNames = names;
         listedMissing = missing;
 
+        lang::keepItems (inputBox, 2, names.size() - (missing ? 1 : 0));
         inputBox.clear (juce::dontSendNotification);
         inputBox.addItem ("Kein Eingang", 1);
 
@@ -397,6 +399,7 @@ void MappingPanel::rebuildOutputList()
         outputNames = names;
         outputListedMissing = missing;
 
+        lang::keepItems (outputBox, 3, names.size() - (missing ? 1 : 0));
         outputBox.clear (juce::dontSendNotification);
         outputBox.addItem ("Aus", 1);
         outputBox.addItem (own + " (eigener Port)", 2);
@@ -462,10 +465,10 @@ void MappingPanel::paint (juce::Graphics& g)
     const auto c = columnsFor (headerArea);
     g.setColour (kDim);
     g.setFont (brand::font (12.0f));
-    g.drawText ("Parameter", c.name, juce::Justification::centredLeft);
-    g.drawText ("Typ", c.type.withTrimmedLeft (kComboTextInset), juce::Justification::centredLeft);
-    g.drawText ("Kanal", c.channel.withTrimmedLeft (kComboTextInset), juce::Justification::centredLeft);
-    g.drawText ("Nummer", c.number, juce::Justification::centred);
+    g.drawText (lang::tr ("Parameter"), c.name, juce::Justification::centredLeft);
+    g.drawText (lang::tr ("Typ"), c.type.withTrimmedLeft (kComboTextInset), juce::Justification::centredLeft);
+    g.drawText (lang::tr ("Kanal"), c.channel.withTrimmedLeft (kComboTextInset), juce::Justification::centredLeft);
+    g.drawText (lang::tr ("Nummer"), c.number, juce::Justification::centred);
 }
 
 void MappingPanel::resized()

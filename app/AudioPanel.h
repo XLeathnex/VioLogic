@@ -26,6 +26,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "Curve.h"
+#include "OutputRouting.h"
 #include "CurveEditor.h"
 #include "Widgets.h"
 #include "Types.h"
@@ -98,6 +99,9 @@ public:
     /** What the routing band shows. */
     struct Output
     {
+        routing::Matrix matrix;
+        int available = 0;
+        juce::String notice;
         juce::StringArray devices;           ///< output devices of the driver
         juce::String chosen;                 ///< "" = Automatisch
         juce::String systemDefault;          ///< for the "Automatisch (...)" item

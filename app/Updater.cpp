@@ -1,3 +1,4 @@
+#include "Language.h"
 #include "Updater.h"
 
 #include <juce_cryptography/juce_cryptography.h>
@@ -64,7 +65,7 @@ namespace
        #endif
     }
 
-    juce::String text (const char* utf8)          { return juce::String::fromUTF8 (utf8); }
+    juce::String text (const char* utf8)          { return lang::tr (juce::String::fromUTF8 (utf8)); }
     juce::String text (const std::string& utf8)   { return juce::String::fromUTF8 (utf8.c_str(), (int) utf8.size()); }
 
     juce::File infoPlist (const juce::File& bundle)    { return bundle.getChildFile ("Contents/Info.plist"); }

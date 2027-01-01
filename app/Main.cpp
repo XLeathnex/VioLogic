@@ -3,6 +3,7 @@
 // The app listens to an audio input, follows the pitch of the violin and
 // sends it as MIDI through a virtual MIDI port.
 
+#include "Language.h"
 #include "AboutPanel.h"
 #include "Brand.h"
 #include "LayoutCheck.h"
@@ -161,7 +162,7 @@ namespace
         explicit AppMenu (std::function<void()> showAbout)
         {
             juce::PopupMenu extra;
-            extra.addItem (juce::String::fromUTF8 ("\xc3\x9c" "ber VioLogic"), std::move (showAbout));
+            extra.addItem (lang::tr (juce::String::fromUTF8 ("\xc3\x9c" "ber VioLogic")), std::move (showAbout));
             juce::MenuBarModel::setMacMainMenu (this, &extra);
         }
 
@@ -237,6 +238,13 @@ public:
         const auto arguments = getCommandLineParameterArray();
         juce::LookAndFeel::setDefaultLookAndFeel (&theme);
         installTranslations();
+        lang::onChange ([]
+        {
+            if (lang::english())
+                juce::LocalisedStrings::setCurrentMappings (nullptr);
+            else
+                installTranslations();
+        });
 
         // "--layout-check" (2.1): lays out the main window in every configuration that matters and
         // reports what lies outside its parent, overlaps or does not fit (also part of --selftest).
@@ -321,7 +329,7 @@ public:
         // 2.1, for looking at the layout: "--dock" docks the camera control in fullscreen, "--page 2"
         // shows the second half of paged columns, "--camera-tab n" opens the camera window on that tab.
         options.dock = arguments.contains ("--dock");
-        options.page = arguments.contains ("--page") ? juce::jlimit (0, 1, valueAfter (arguments, "--page").getIntValue() - 1) : 0;
+        options.page = arguments.contains ("--page") ? juce::jlimit (0, 5, valueAfter (arguments, "--page").getIntValue() - 1) : (options.demo ? 5 : 0);
         if (arguments.contains ("--camera-tab"))
             options.cameraTab = valueAfter (arguments, "--camera-tab").getIntValue();
         mainWindow = std::make_unique<MainWindow> (getApplicationName(), options);
@@ -335,7 +343,20 @@ public:
                 mainWindow->showForcedFullscreen (w, h);
         }
        #if JUCE_MAC
-        appMenu = std::make_unique<AppMenu> ([this] { AboutPanel::show (getApplicationVersion(), mainWindow.get()); });
+        auto installMenu = [this]
+        {
+            appMenu.reset();
+            appMenu = std::make_unique<AppMenu> ([this] { AboutPanel::show (getApplicationVersion(), mainWindow.get()); });
+        };
+        installMenu();
+        lang::onChange ([installMenu]
+        {
+            if (lang::english())
+                juce::LocalisedStrings::setCurrentMappings (nullptr);
+            else
+                installTranslations();
+            installMenu();
+        });
        #endif
 
         // "--show-about" opens "Ueber VioLogic" at start (for looking at the layout, also off the Mac).
@@ -359,6 +380,7 @@ public:
        #if JUCE_MAC
         appMenu = nullptr;
        #endif
+        lang::onChange ({});
         AboutPanel::close();   // before the windows and the look go
         mainWindow = nullptr;
         selfTest = nullptr;

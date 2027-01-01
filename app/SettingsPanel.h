@@ -5,6 +5,7 @@
 
 #include "DiagnosisPage.h"   // 2.3
 #include "MappingPanel.h"
+#include "BusPanel.h"
 #include "MidiRemote.h"
 #include "UpdateManager.h"
 #include "Widgets.h"
@@ -16,7 +17,7 @@ class SettingsPanel final : public juce::Component,
 public:
     SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateManager& updateManager, MidiRemote& remote, int page = 0,
                    DiagnosisRecorder* diagnosis = nullptr, juce::Component* vmp = nullptr,
-                   juce::Component* midiMonitor = nullptr);
+                   juce::Component* midiMonitor = nullptr, BusPanel* buses = nullptr);
     ~SettingsPanel() override;
 
     void paint (juce::Graphics&) override;
@@ -31,8 +32,7 @@ private:
     void showPage (int index);
     void explainDeviceControls();
     void refreshButtons();
-    void placeOutputHint();
-    void childBoundsChanged (juce::Component*) override;
+
 
     UpdateManager& updates;
     static constexpr int kPages = 6;
@@ -42,7 +42,8 @@ private:
     int page = 0;
 
     juce::AudioDeviceSelectorComponent selector;
-    juce::Label outputHint;   ///< the harmony output is chosen in the harmonizer window (2.1)
+    std::unique_ptr<BusPanel> router;
+    juce::Viewport devices;
     MappingPanel mapping;
     std::unique_ptr<DiagnosisPage> diagnosisPage;   // 2.3
 

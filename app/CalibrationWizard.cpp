@@ -1,4 +1,5 @@
 // The window of the automatic calibration (see CalibrationWizard.h).
+#include "Language.h"
 #include "CalibrationWizard.h"
 
 #include "Brand.h"
@@ -16,7 +17,7 @@ using TakeState = CalibrationSession::TakeState;
 
 namespace
 {
-    juce::String U (const char* utf8)          { return juce::String::fromUTF8 (utf8); }
+    juce::String U (const char* utf8)          { return lang::tr (juce::String::fromUTF8 (utf8)); }
     juce::String U (const std::string& utf8)   { return juce::String::fromUTF8 (utf8.c_str()); }
 
     // --- the frame (every page)
@@ -65,7 +66,7 @@ namespace
         "Du siehst vorher und nachher und entscheidest, ob gespeichert wird.";
     const char* const kProTip =
         "Wie der Normalmodus; zus\xc3\xa4tzlich legt VioLogic die Aufnahmen, die Messdaten und einen Diagnose-Bericht als "
-        "Ordner auf dem Schreibtisch ab \xe2\x80\x93 zum Weitergeben an Claude f\xc3\xbcr das n\xc3\xa4" "chste Update.";
+        "Ordner auf dem Schreibtisch ab \xe2\x80\x93 zur Auswertung.";
     const char* const kStringsTip =
         "Aus \xe2\x80\x9eTiefster Ton\xe2\x80\x9c \xc3\xbc" "bernommen. Die Saiten liegen im Quintabstand, die E-Saite oben. Fehlt eine Saite, im "
         "Schritt \xe2\x80\x9eSaite \xc3\xbc" "berspringen\xe2\x80\x9c w\xc3\xa4hlen.";
@@ -1230,7 +1231,7 @@ void CalibrationWizard::paintIntro (juce::Graphics& g)
     g.drawText (U ("Saiten"), kGroupRightX, kContentY, kGroupW, kNameH, juce::Justification::centredLeft, false);
 
     // what the chosen mode does
-    g.drawFittedText (pro ? U ("Wie der Normalmodus, dazu Aufnahmen, Messdaten und ein Diagnose-Bericht f\xc3\xbcr Claude "
+    g.drawFittedText (pro ? U ("Wie der Normalmodus, dazu Aufnahmen, Messdaten und ein Diagnose-Bericht "
                                "als Ordner auf dem Schreibtisch.")
                           : U ("Stellt die vorhandenen Regler ein und zeigt vorher und nachher. Gespeichert wird erst, "
                                "wenn du es willst."),

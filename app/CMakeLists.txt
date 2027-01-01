@@ -56,6 +56,10 @@ juce_add_binary_data(VioLogicAssets
 target_sources(ViolinMIDI PRIVATE
     Main.cpp
     MainComponent.cpp
+    Studio.cpp
+    RackPanel.cpp
+    FxPresets.cpp
+    Language.cpp
     AudioHost.cpp
     Brand.cpp
     SettingsStore.cpp
@@ -78,6 +82,7 @@ target_sources(ViolinMIDI PRIVATE
     Theme.cpp
     Widgets.cpp
     SettingsPanel.cpp
+    BusPanel.cpp
     MidiTxPanel.cpp
     UpdateManager.cpp
     Updater.cpp

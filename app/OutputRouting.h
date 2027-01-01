@@ -10,6 +10,8 @@
 #pragma once
 
 #include <string>
+#include <array>
+#include <cstdint>
 #include <vector>
 
 namespace routing
@@ -56,6 +58,7 @@ struct Wish
     std::string output;             ///< "" = Automatisch (the macOS default while the harmonizer is on)
     int  pair = 0;
     bool harmonizerOn = false;
+    bool multiOut = false;
 };
 
 /** What is open now. */
@@ -91,5 +94,28 @@ struct Decision
 };
 
 Decision reconcile (const Wish&, const InUse&, const Present&);
+
+// Interleaved L/R physical channel numbers (1..16, zero disconnects).
+struct Matrix
+{
+    bool enabled = false;  // A 2.x device keeps its original stereo mix until explicitly routed.
+    std::array<int, 8> channels { 0, 0, 1, 2, 0, 0, 1, 2 };
+    uint64_t pack() const noexcept;
+    static Matrix unpack (uint64_t code) noexcept;
+    bool conflict (int bus) const noexcept;
+};
+
+class BusMixer
+{
+public:
+    void prepare (double rate, uint32_t activeMask) noexcept;
+    void mix (const Matrix& assignment, const float* const* sources, float* const* outputs,
+              int count, int start, int n) noexcept;
+private:
+    int index[16] {};
+    float gains[8][16] {};
+    float step = 1;
+    bool fresh = true;
+};
 
 } // namespace routing

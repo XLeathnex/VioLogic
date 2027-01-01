@@ -1,3 +1,4 @@
+#include "Language.h"
 #include "PerformanceView.h"
 
 #include "Brand.h"
@@ -16,7 +17,7 @@ using namespace brand;
 
 namespace
 {
-    juce::String text (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+    juce::String text (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
 
     constexpr int kMargin = 24, kTitleHeight = 26, kGap = 20;
     constexpr int kSwitchHeight = 60, kSwitchGap = 10;
@@ -160,7 +161,7 @@ public:
         g.drawText (name, r.reduced (10.0f, 0.0f).withTrimmedBottom (r.getHeight() * 0.44f), juce::Justification::centredBottom, true);
         g.setFont (font (13.0f));
         g.setColour (colour::text.withMultipliedAlpha (0.75f * alpha));
-        g.drawText (hold.stateText ? hold.stateText() : juce::String (on ? "an" : "aus"), r.reduced (10.0f, 0.0f).withTrimmedTop (r.getHeight() * 0.6f).withTrimmedBottom (4.0f),
+        g.drawText (hold.stateText ? hold.stateText() : lang::tr (on ? "an" : "aus"), r.reduced (10.0f, 0.0f).withTrimmedTop (r.getHeight() * 0.6f).withTrimmedBottom (4.0f),
                     juce::Justification::centredTop, false);
     }
 

@@ -7,6 +7,8 @@
 // What this does, per analysis hop, only while the setting is on (off: nothing of it runs):
 //  * Arm: the tracker plays an open string (its pitch within 0.35 semitones of an open note
 //    of the instrument) for 8 hops. Its exact period P is taken from the tracked pitch.
+//    D8: Once armed, keep the same note across small excursions up to 80 cents
+//    without widening the arming tolerance or moving the notch from that excursion.
 //  * While armed, the analysis signal also passes a comb filter d[n] = y[n] - y[n - P]
 //    (fractional, 3rd-order Lagrange), which cancels that string's fundamental and every
 //    overtone and keeps any other periodicity. d fills a second PitchDetector's history (only

@@ -1,3 +1,4 @@
+#include "Language.h"
 #include "MidiTxPanel.h"
 
 #include "AudioHost.h"
@@ -15,7 +16,7 @@ namespace
     using vm::tx::Row;
     constexpr int kHistory = 160;
 
-    juce::String t (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+    juce::String t (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
 
     juce::String portName (Port p) { return p == Port::standard ? "VioLogic" : "VioLogic VMP"; }
 

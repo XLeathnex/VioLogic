@@ -6,6 +6,7 @@
 #include "AudioHostParts.h"
 #include "Diagnosis.h"   // 2.3
 #include "Engine.h"
+#include "OutputRouting.h"
 #include "VmpPort.h"
 #include "SpscRing.h"
 
@@ -21,6 +22,7 @@ public:
     struct Meters
     {
         float levelDb = -120.0f;     ///< level of the filtered signal, as the engine sees it
+        float inputRms = 0.0f;
         float inputPeak = 0.0f;      ///< highest raw input sample since the last snapshot
         float clarity = 0.0f;
         float pitch = 0.0f;          ///< detected pitch, fractional MIDI note
@@ -100,6 +102,7 @@ public:
     vm::tx::Monitor midiTx;
     VmpPort vmpPort { midiTx };
     void setSettings (const vm::Settings& s) noexcept;
+    void setBuses (const routing::Matrix& m) noexcept { busCode.store (m.pack()); }
     void setBlackHoleSelected (bool selected) noexcept
     {
         if (selected || wetRequired())
@@ -205,6 +208,10 @@ public:
 private:
     void send (const vm::MidiEventList& list) noexcept;
 
+    std::atomic<uint64_t> busCode { 0 };
+    std::atomic<float> mInputRms { 0 };
+    routing::BusMixer busMixer;
+    std::array<std::vector<float>, 8> busAudio;
     vm::Engine engine;
     vm::MidiEventList events;
     std::vector<float> silence, outLeft, outRight;   // one chunk each

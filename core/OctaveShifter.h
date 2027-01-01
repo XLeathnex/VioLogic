@@ -23,6 +23,7 @@
 
 #include "Biquad.h"
 #include "HarmonyEffects.h"
+#include "HarmonizerMix.h"
 #include "Types.h"
 
 #include <vector>
@@ -73,7 +74,7 @@ public:
         stereoSpread, dryKill, harmonyOffset and wet effects. Optional dryInput
         bypasses the artifact gate on the direct path. */
     void process (const float* input, float* left, float* right, int numSamples, const Settings& s,
-                  const float* dryInput = nullptr) noexcept;
+                  const float* dryInput = nullptr, bool split = false) noexcept;
 
     /** The trimmed input, the voices or the output reached full scale within the last ~300 ms (clip LED). */
     bool clipping() const noexcept { return clipHold > 0; }
@@ -104,8 +105,11 @@ private:
     float  keyNote = 0.0f, keyNote2 = 0.0f;
     float  gate = 0.0f, rootLevel = 0.0f, rootL = 0.0f, rootR = 0.0f, gain = 0.0f, dryLevel = 0.0f, trimGain = 0.0f;
     bool   first = true;
+    float comparison = 0, changeStep = 0;
+    bool wasSplit = false;
     float  offset = 0;
     HarmonyEffects effects;
+    companion::ResonanceControl resonance;
 
     // soft limiter and clip LED (as in the Harmonizer)
     double limEnv = 0.0, limRelease = 0.0;

@@ -119,6 +119,7 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_tracker3.h"
 // 2.2: detection fixes in the tracker (area A)
 #include "test_detect22.h"
+#include "test_detect30.h"
 #include "test_harmonizer.h"
 #include "test_v2.h"
 #include "test_settings21.h"
@@ -147,10 +148,13 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_midiout22.h"   // 2.2: MIDI-Hauptstimme / MIDI-Harmonien
 #include "test_mpe26.h"
 #include "test_midifx27.h"
+#include "test_fx30.h"
+#include "test_router30.h"
 #include "test_octavefreeze22.h"   // 2.2: double-string freeze and glissando lock (review fixes)
 #include "test_doublestring23.h"   // 2.3: double-string repair
 #include "test_chordfreeze23.h"   // 2.3: Chord Freeze step mode
 #include "test_live27.h"
+#include "test_sound30.h"
 #include "test_diag23.h"   // 2.3: the diagnosis recording
 #include "test_audio23.h"   // 2.3 (A): harmonizer pitch guard, pitch smoothing, "Ganz sicher"
 #include "test_audio231.h"   // 2.3.1: ringing out under In, the common period of two strings, FV in audio
@@ -1178,6 +1182,10 @@ const TestCase kTests[] = {
     { "bow strokes", bowStrokes },
     { "silence and noise", silenceAndNoise },
     { "pizzicato", pizzicato },
+    { "detection 3.0: D6 re-attack without 400 ms dead time", detect30Reattack },
+    { "detection 3.0: D7 pizzicato, gate and impacts", detect30Plucks },
+    { "detection 3.0: D8 open-string vibrato", detect30OpenStrings },
+    { "detection 3.0: diagnosis reasons", detect30Reasons },
     { "ring-out", ringOut },
     { "real-world cases", realWorldCases },
     { "dynamics", dynamics },
@@ -1214,6 +1222,13 @@ const TestCase kTests[] = {
     { "mpe 2.6: round robin and exhaustion", mpe26Allocator },
     { "MIDI FX: routing", midiEffectsRoutes },
     { "MIDI FX: lifecycle", midiEffectsSafety },
+    { "Rack 3.0: presets and migration", fx30Presets },
+    { "Rack 3.0: stereo inserts", fx30Buses },
+    { "Rack 3.0: live order and delay", fx30Order },
+    { "Rack 3.0: MIDI and MPE (R13)", fx30Midi },
+    { "Router 3.0: channel assignments", routing30Matrix },
+    { "Router 3.0: mix, mono and changes", routing30Mixer },
+    { "Router 3.0: detector filter", routing30Filter },
     { "freeze", freezeTests },
     { "freeze collisions", freezeCollisions },
     { "engine: mpe, freeze, all notes off", engineMpeFreeze },
@@ -1379,6 +1394,10 @@ const TestCase kTests[] = {
     { "chord freeze 2.6: silent Step ends both audio paths (R7g)", silentStep26 },
     { "bleed 2.6: exposed tail", bleed26ExposedTail },
     { "artifact 2.6: audio-only gate", artifact26 },
+    { "sound 3.0: four outputs and slot bypass", sound30::buses },
+    { "sound 3.0: comparison, attack and continuity", sound30::comparison },
+    { "sound 3.0: mixer, MIDI mute and velocity", sound30::voices },
+    { "sound 3.0: independent FX inserts", sound30::rack },
     // 2.3: open-string bleed suppression
     { "bleed 2.3: ringing open string, new note", bleedOpenStringRinging },
     { "bleed 2.3: open string bowed again", bleedOpenStringRebowed },

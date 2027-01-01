@@ -1,8 +1,9 @@
+#include "Language.h"
 #include "UpdateManager.h"
 
 namespace
 {
-    juce::String text (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+    juce::String text (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
 
     /** Version of the app the user starts, whichever copy is running right now. */
     juce::String installedVersion()

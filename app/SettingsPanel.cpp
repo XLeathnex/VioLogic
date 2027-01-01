@@ -1,16 +1,17 @@
+#include "Language.h"
 #include "SettingsPanel.h"
 
 #include "Brand.h"
 
 namespace
 {
-    constexpr int kWidth = 560, kHeight = 640;
+    constexpr int kWidth = 650, kHeight = 640;
     constexpr int kMargin = 16;
     constexpr int kPageBarHeight = 26;
 
     const juce::Colour kDim = brand::colour::secondary;
 
-    juce::String text (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+    juce::String text (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
 
     /** Tooltips for the controls of JUCE's audio settings, found by the label next to them
         (the texts as installTranslations() in Main.cpp shows them). */
@@ -40,13 +41,11 @@ namespace
 }
 
 SettingsPanel::SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateManager& updateManager, MidiRemote& remote, int firstPage,
-                              DiagnosisRecorder* diagnosis, juce::Component* vmp, juce::Component* midiMonitor)
+                              DiagnosisRecorder* diagnosis, juce::Component* vmp, juce::Component* midiMonitor, BusPanel* buses)
     : updates (updateManager),
-      // No outputs here (2.1): the harmony output is chosen in the harmonizer window. With
-      // separate input and output devices, JUCE then shows no output box and keeps the output
-      // device and its channels when the input changes.
+      // Global output selection belongs to BusPanel.
       selector (deviceManager, 1, 1, 0, 0, false, false, false, false),
-      mapping (remote)
+      router (buses), mapping (remote)
 {
     static const char* names[] = { "Audio", "MIDI-Steuerung", "Version", "Diagnose", "VMP", "MIDI-Monitor" };
     for (int i = 0; i < kPages; ++i)
@@ -59,8 +58,7 @@ SettingsPanel::SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateMan
         b.onClick = [this, i] { if (pageButtons[i].getToggleState()) showPage (i); };
         pageRow.add (b);
     }
-    pageButtons[0].setTooltip (text ("Audio-Interface, Eingang der Geige und Puffergr\xc3\xb6\xc3\x9f" "e. Den Ausgang f\xc3\xbcr die "
-                                     "Harmoniestimmen w\xc3\xa4hlst du im Fenster \xe2\x80\x9e" "Audio-Harmonizer\xe2\x80\x9c."));
+    pageButtons[0].setTooltip (text ("Audio-Eingang, Abtastrate, Puffer und globale Ausgangsmatrix."));
     pageButtons[1].setTooltip (text ("MIDI-Eingang f\xc3\xbcr Fu\xc3\x9f" "pedal oder Controller: Regler zuweisen, Presets per Program Change."));
     pageButtons[2].setTooltip (text ("Updates und fr\xc3\xbchere Versionen."));
     pageButtons[3].setTooltip (text ("Diagnose-Aufnahme: die letzten 10 Minuten (Audio und Erkennung) zum Weitergeben speichern."));   // 2.3
@@ -85,17 +83,11 @@ SettingsPanel::SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateMan
     else pageButtons[5].setVisible (false);
     addAndMakeVisible (pageRow);
 
-    addChildComponent (selector);
+    devices.setViewedComponent (&selector, false);
+    devices.setScrollBarsShown (true, false);
+    addChildComponent (devices);
+    if (router) addChildComponent (*router);
     addChildComponent (mapping);
-
-    outputHint.setText (text ("Den Ausgang f\xc3\xbcr die Harmoniestimmen w\xc3\xa4hlst du\n"
-                              "im Fenster \xe2\x80\x9e" "Audio-Harmonizer\xe2\x80\x9c."), juce::dontSendNotification);
-    outputHint.setFont (juce::Font (juce::FontOptions (12.5f)));
-    outputHint.setColour (juce::Label::textColourId, kDim);
-    outputHint.setJustificationType (juce::Justification::topLeft);
-    outputHint.setBorderSize ({ 0, 0, 0, 0 });
-    outputHint.setMinimumHorizontalScale (1.0f);
-    addChildComponent (outputHint);
 
     runningLabel.setJustificationType (juce::Justification::centredLeft);
     addChildComponent (runningLabel);
@@ -170,8 +162,8 @@ void SettingsPanel::showPage (int index)
     if (outputPage) outputPage->setVisible (page == 4);
     if (monitorPage) monitorPage->setVisible (page == 5);
     explainDeviceControls();
-    selector.setVisible (page == 0);
-    outputHint.setVisible (page == 0);
+    devices.setVisible (page == 0);
+    if (router) router->setVisible (page == 0);
     mapping.setVisible (page == 1);
     if (diagnosisPage != nullptr)   // 2.3
         diagnosisPage->setVisible (page == 3);
@@ -329,8 +321,10 @@ void SettingsPanel::resized()
 
     if (outputPage) outputPage->setBounds (area);
     if (monitorPage) monitorPage->setBounds (area);
-    selector.setBounds (area.withTrimmedTop (8));   // it takes the height of its rows itself
-    placeOutputHint();
+    auto sound = area.reduced (kMargin, 8);
+    if (router) router->setBounds (sound.removeFromBottom (245));
+    devices.setBounds (sound.withTrimmedBottom (8));
+    selector.setBounds (0, 0, devices.getWidth() - devices.getScrollBarThickness(), devices.getHeight());
     mapping.setBounds (area.withTrimmedTop (kMargin));
 
     area = area.reduced (kMargin, 0);
@@ -352,19 +346,4 @@ void SettingsPanel::resized()
 
     area.removeFromBottom (8);
     notes.setBounds (area);
-}
-
-/** The hint line sits right below the rows of the audio settings, which change with the device. */
-void SettingsPanel::placeOutputHint()
-{
-    // under the selector's controls (JUCE puts them at 35 % of its width, 60 % wide), in two lines
-    const int left = selector.getX() + selector.proportionOfWidth (0.35f);
-    const int top = juce::jmin (selector.getBottom() + 4, getHeight() - kMargin - 34);
-    outputHint.setBounds (left, top, selector.proportionOfWidth (0.6f), 34);
-}
-
-void SettingsPanel::childBoundsChanged (juce::Component* child)
-{
-    if (child == &selector)
-        placeOutputHint();
 }

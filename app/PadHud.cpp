@@ -1,3 +1,4 @@
+#include "Language.h"
 #include "PadHud.h"
 
 #include "Brand.h"
@@ -18,7 +19,7 @@ namespace
 
     constexpr float kBoxAlpha = 0.80f;       // translucent, the graph or picture shows through a little
 
-    juce::String U (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+    juce::String U (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
 
     /** 0..1 in, 0..1 out, gentle at both ends. */
     float eased (float t) noexcept

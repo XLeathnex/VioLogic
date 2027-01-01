@@ -2,7 +2,7 @@
 // Lower Zone member assignment. Time is measured in analysis hops.
 #pragma once
 
-#include "Types.h"
+#include "EffectRack.h"
 
 #include <algorithm>
 #include <cmath>
@@ -19,7 +19,7 @@ class MidiEffects
     struct Grain
     {
         Note note;
-        int left = 0;
+        int left = 0, id = 0;
     };
     struct Lane
     {
@@ -29,14 +29,13 @@ class MidiEffects
     };
     Note sources[32]; // two strings plus their voicings
     Grain grains[8];
-    Lane lanes[2];
-    int hall[16] = {};
-    bool harmony[16] = {};
+    Lane lanes[4][2];
+    fx::Levels controls[16] {};
+    bool harmony[16] {}, sent[16] {};
     float duck = 0;
     bool started = false, mpe = false;
     int soloCh = 0, harmCh = 0, secondCh = 0;
 
-    static float unit (float x) noexcept { return std::clamp (x, 0.0f, 1.0f); }
     static void send (const Note& note, bool on, int at, MidiEventList& out)
     {
         MidiEvent e;
@@ -48,19 +47,24 @@ class MidiEffects
         e.particle = true;
         out.push_back (e);
     }
-    void setHall (int ch, int value, bool harm, int at, MidiEventList& out)
+    void setEffects (int ch, const fx::Levels& levels, bool harm, int at, MidiEventList& out)
     {
         harmony[ch] = harm;
-        if (hall[ch] == value)
-            return;
-        hall[ch] = value;
-        MidiEvent e;
-        e.sampleOffset = at;
-        e.bytes[0] = (uint8_t) (0xb0 | ch);
-        e.bytes[1] = 91;
-        e.bytes[2] = (uint8_t) value;
-        e.harmony = harm;
-        out.push_back (e);
+        if (controls[ch] == levels) return;
+        sent[ch] = false;
+        for (size_t j = 0; j < levels.size(); ++j)
+        {
+            sent[ch] |= levels[j] != 0;
+            if (controls[ch][j] == levels[j]) continue;
+            controls[ch][j] = levels[j];
+            MidiEvent e;
+            e.sampleOffset = at;
+            e.bytes[0] = (uint8_t) (0xb0 | ch);
+            e.bytes[1] = fx::cc[j];
+            e.bytes[2] = levels[j];
+            e.harmony = harm;
+            out.push_back (e);
+        }
     }
     static void end (Grain& g, int at, MidiEventList& out)
     {
@@ -70,15 +74,16 @@ class MidiEffects
     }
 
     // The octave option keeps each grain in its source pitch class.
-    void trigger (Lane& lane, bool harm, const Settings& s, double hz, int at, MidiEventList& out)
+    void trigger (int id, bool harm, const FxSlot& t, double hz, int at, MidiEventList& out)
     {
+        auto& lane = lanes[id][harm];
         const Note* notes[32];
         int n = 0;
         for (const auto& source : sources)
             if (source.ch >= 0 && source.harmony == harm)
                 notes[n++] = &source;
-        const float repeat = unit (s.grainRepeat);
-        const float activity = unit (s.grainActivity);
+        const float repeat = t.params[2] / 100;
+        const float activity = t.params[4] / 100;
         if (n == 0 && lane.repeats <= 0)
         {
             lane = {};
@@ -87,8 +92,8 @@ class MidiEffects
         if (--lane.wait > 0)
             return;
         const unsigned step = lane.index++;
-        const int mode = std::clamp (s.grainMode, 0, 4);
-        const double time = hz * 0.001 * std::clamp (s.grainTimeMs, 15.0f, 500.0f);
+        const int mode = (int) t.params[0];
+        const double time = hz * 0.001 * t.params[1];
         const double rhythm = mode == 1 ? 0.75 : mode == 2 ? 0.5 : mode == 3 && step % 2 ? 1.5 : 1.0;
         lane.wait = std::max (1, (int) std::lround (std::max (hz * 0.025, time * rhythm * (1.3 - activity))));
         if (n > 0)
@@ -100,14 +105,14 @@ class MidiEffects
         else
         {
             --lane.repeats;
-            lane.last.velocity = (int) std::lround (lane.last.velocity * (0.50f + 0.38f * repeat));
+            lane.last.velocity = (int) std::lround ((float) lane.last.velocity * (0.50f + 0.38f * repeat));
         }
 
         Note note = lane.last;
         if (note.ch < 0)
             return;
-        const float gain = unit (s.grainMix) * (1.0f - 0.75f * unit (s.grainDucking) * duck);
-        note.velocity = (int) std::lround (gain * note.velocity);
+        const float gain = t.mix * (1.0f - 0.75f * (t.params[6] / 100) * duck);
+        note.velocity = (int) std::lround (gain * (float) note.velocity);
         if (note.velocity < 1)
             return;
         // Never stack two note-ons on the same MIDI channel and key. The
@@ -121,7 +126,7 @@ class MidiEffects
             const int shift = offsets[(start + i) % 4];
             // With octave lock off, granular and mirror modes also allow
             // perfect fifths on alternating grains.
-            const int pitch = lane.last.pitch + (! s.grainOctaves && (mode == 2 || mode == 4) && (step & 1u)
+            const int pitch = lane.last.pitch + (t.params[5] < .5f && (mode == 2 || mode == 4) && (step & 1u)
                             ? (shift > 0 ? shift - 5 : shift + 5) : shift);
             if (pitch < 0 || pitch > 127)
                 continue;
@@ -136,6 +141,7 @@ class MidiEffects
             for (auto& g : grains)
                 if (g.left == 0)
                 {
+                    g.id = id;
                     g.note = note;
                     g.left = std::max (1, (int) std::lround (time * (mode == 1 ? 0.25 : mode == 2 ? 0.48 : 0.75)));
                     send (note, true, at, out);
@@ -146,16 +152,17 @@ class MidiEffects
     }
 
 public:
-    // At most eight offs, two starts, and sixteen CCs per hop, plus channel
-    // resets on route changes. Repeated starts on a channel share its CC91.
-    static constexpr int extraEvents = 64;
+    // R13: at most 4 old and 4 new CCs on each of 16 channels
+    // plus eight particle offs and eight starts. Leave room for a
+    // simultaneous mode change and channel resets on panic.
+    static constexpr int extraEvents = 192;
     void reset() noexcept { *this = MidiEffects(); }
     void stop (int at, MidiEventList& out)
     {
         for (auto& g : grains)
             end (g, at, out);
         for (int ch = 0; ch < 16; ++ch)
-            setHall (ch, 0, harmony[ch], at, out);
+            if (sent[ch]) setEffects (ch, {}, harmony[ch], at, out);
         reset();
     }
 
@@ -164,14 +171,39 @@ public:
         // The output switches can insert note-offs at block start before
         // the first analysis hop. Place route resets before those events.
         const int before = input.empty() ? at : input.front().sampleOffset;
-        const bool route[] = { s.enabled && s.midiMain && s.fxMidiSolo,
-                               s.enabled && s.midiHarmony && s.triad && s.fxMidiHarmony };
-        const bool play[] = { route[0] && s.crazyGrains && s.grainMix > 0,
-                              route[1] && s.crazyGrains && s.grainMix > 0 };
-        const bool shared = ! s.mpe && s.triad && s.midiMain && s.midiHarmony
+        const bool output[] = { s.enabled && s.midiMain, s.enabled && s.midiHarmony && s.triad };
+        const bool shared = ! s.mpe && output[0] && output[1]
                           && (s.midiChannel == s.triadChannel || (s.doubleString && s.doubleChannel == s.triadChannel));
-        const int sendLevel = s.hallEnabled && (! shared || route[0] == route[1])
-                            ? (int) std::lround (127 * unit (s.hallMix)) : 0;
+        fx::Levels levels[2] {};
+        FxSlot clouds[4];
+        bool play[4][2] {};
+        if (s.rackEnabled || ((s.fxMidiSolo || s.fxMidiHarmony) && (s.hallEnabled || s.crazyGrains)))
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                const auto t = fx::slot (s, i);
+                if (! t.enabled || t.mix <= 0 || (! t.ms && ! t.mh)) continue;
+                if (t.type == FxType::Grains)
+                {
+                    const int id = t.id < 4 ? t.id : i;
+                    clouds[id] = t;
+                    play[id][0] = output[0] && t.ms;
+                    play[id][1] = output[1] && t.mh;
+                }
+                else
+                {
+                    const auto id = (size_t) t.type;
+                    const auto level = (uint8_t) std::lround (127 * t.mix);
+                    if (output[0] && t.ms) levels[0][id] = std::max (level, levels[0][id]);
+                    if (output[1] && t.mh) levels[1][id] = std::max (level, levels[1][id]);
+                }
+            }
+            // A single channel can never carry two independent depths.
+            if (shared)
+                for (size_t j = 0; j < levels[0].size(); ++j)
+                    if (levels[0][j] != levels[1][j])
+                        levels[0][j] = levels[1][j] = 0;
+        }
         if (started && (! s.enabled || s.mpe != mpe || soloCh != s.midiChannel
                         || harmCh != s.triadChannel || secondCh != s.doubleChannel))
             stop (before, out);
@@ -181,21 +213,28 @@ public:
         harmCh = s.triadChannel;
         secondCh = s.doubleChannel;
 
-        for (int k = 0; k < 2; ++k)
-            if (! play[k])
-                lanes[k] = {};
+        for (int id = 0; id < 4; ++id)
+            for (int k = 0; k < 2; ++k)
+                if (! play[id][k]) lanes[id][k] = {};
         for (auto& g : grains)
-            if (g.left > 0 && (! play[g.note.harmony] || g.left == 1))
+            if (g.left > 0 && (! play[g.id][g.note.harmony] || g.left == 1))
                 end (g, before, out);
             else if (g.left > 0)
                 --g.left;
+        // Never start sending a new macro on an idle channel. A previously
+        // sent controller is reset when its slot or output is switched off.
         for (int ch = 0; ch < 16; ++ch)
-            if (hall[ch] != 0)
-                setHall (ch, route[harmony[ch]] ? sendLevel : 0, harmony[ch], before, out);
-        if (sendLevel)
+            if (sent[ch])
+            {
+                auto keep = controls[ch];
+                for (size_t j = 0; j < keep.size(); ++j)
+                    if (! levels[harmony[ch]][j]) keep[j] = 0;
+                setEffects (ch, keep, harmony[ch], before, out);
+            }
+        if (levels[0] != fx::Levels{} || levels[1] != fx::Levels{})
             for (const auto& source : sources)
-                if (source.ch >= 0 && route[source.harmony])
-                    setHall (source.ch, sendLevel, source.harmony, before, out);
+                if (source.ch >= 0)
+                    setEffects (source.ch, levels[source.harmony], source.harmony, before, out);
 
         for (const auto& e : input)
         {
@@ -214,7 +253,7 @@ public:
                 if (on)
                 {
                     const bool harm = e.harmony;
-                    setHall (ch, route[harm] ? sendLevel : 0, harm, e.sampleOffset, out);
+                    setEffects (ch, levels[harm], harm, e.sampleOffset, out);
                     for (auto& source : sources)
                         if (source.ch < 0)
                         {
@@ -223,16 +262,18 @@ public:
                         }
                 }
                 if (all)
-                    for (auto& lane : lanes)
-                        if (lane.last.ch == ch)
-                            lane = {};
+                    for (auto& pair : lanes)
+                        for (auto& lane : pair)
+                            if (lane.last.ch == ch)
+                                lane = {};
             }
             out.push_back (e);
         }
         duck += ((bowed ? 1.0f : 0.0f) - duck) * (float) std::min (1.0, 1.0 / (hz * (bowed ? 0.025 : 0.18)));
-        for (int k = 0; k < 2; ++k)
-            if (play[k])
-                trigger (lanes[k], k != 0, s, hz, at, out);
+        for (int id = 0; id < 4; ++id)
+            for (int k = 0; k < 2; ++k)
+                if (play[id][k])
+                    trigger (id, k != 0, clouds[id], hz, at, out);
     }
 };
 } // namespace vm

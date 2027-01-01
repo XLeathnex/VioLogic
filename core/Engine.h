@@ -8,9 +8,11 @@
 #include "AudioGuards.h"    // 2.3
 #include "AutoScale.h"      // 2.4
 #include "Biquad.h"
+#include "InputFilter.h"
 #include "BleedGuard.h"     // 2.3
 #include "ChordTracker.h"
 #include "DoubleString.h"   // 2.2
+#include "EffectRack.h"
 #include "Harmonizer.h"
 #include "Intonation.h"     // 2.4
 #include "MpeOutput.h"
@@ -28,6 +30,14 @@
 
 namespace vm
 {
+
+/** Optional non-overlapping outputs, each numSamples long. Individual
+    pointers may be null. Bus order: Solo Dry, Solo Wet, Harmony Dry, Harmony Wet. */
+struct AudioBuses
+{
+    float* left[4] {};
+    float* right[4] {};
+};
 
 class Engine
 {
@@ -145,9 +155,10 @@ public:
 
         `left` and `right` (both or neither) receive the sound output: the
         harmony voices played with the violin's own tone (Settings::audioHarmony),
-        silence otherwise. They must not overlap the input. */
+        silence otherwise. They must not overlap the input. With buses,
+        both return the wet stereo mix and can be omitted together. */
     void process (const float* input, int numSamples, const Settings& settings, MidiEventList& out,
-                  float* left = nullptr, float* right = nullptr);
+                  float* left = nullptr, float* right = nullptr, AudioBuses* buses = nullptr);
 
     /** Ends the sounding note and returns the controllers to neutral. */
     void shutdown (MidiEventList& out);
@@ -240,6 +251,7 @@ private:
     int hop = 64, hopFill = 0;
     long long hopCount = 0;
 
+    InputFilter preFilter;
     Biquad lowpassA, lowpassB, highpass;
     std::vector<float> hopBuffer;
 
@@ -307,7 +319,18 @@ private:
     HopTap* hopTap = nullptr;                             // 2.3
     // 2.4: the audio voices and the dry violin through the piezo EQ (in chunks of eqBuffer); the detection
     // keeps the raw input. toneEst follows the raw input while the audio harmonizer runs.
-    void  renderVoices (bool octaveAudio, const float* input, float* left, float* right, int numSamples, const Settings& s) noexcept;
+    void  renderVoices (bool octaveAudio, const float* input, float* left, float* right, int offset,
+                        int numSamples, const Settings& s, AudioBuses* buses) noexcept;
+    // The rack sees only the wet buses. Its two inputs and both dry taps
+    // are independent of any physical device routing.
+    void  mixBuses (const float* input, const float* wet, float* left, float* right, int offset,
+                    int count, const Settings& s, AudioBuses* buses) noexcept;
+    FxRack rack;
+    Biquad soloCut;
+    std::vector<float> soloL, soloR, harmL, harmR;
+    float soloLevel = 1, soloHz = 0, soloMix = 0, harmonyMix = 0, soloMonitor = 0;
+    float soloPitch = 60.0f;
+    bool splitOutput = false, firstMix = true;
     StringToneEstimator toneEst;
     PiezoEq piezo;
     std::vector<float> eqBuffer, gatedBuffer;
@@ -352,11 +375,14 @@ private:
     // start of the block, no stuck notes). Switched on again: the bend, channel pressure and
     // controllers it missed are sent first; its notes come with the next note-on.
     void  filterMidiOutputs (const Settings& s, size_t from, MidiEventList& out);
+    int   companionIndex (int note) const noexcept;
     int   midiOutputOf (const Settings& s, int channel, int note) const noexcept;   // 1 main, 2 harmony, 0 other
     bool  midiChannelOn (const Settings& s, int channel, bool mainOn, bool harmonyOn) const noexcept;
     void  midiOutputsReset() noexcept;
     static constexpr int kOutCtl = 122;          // controllers 0..119, then channel pressure, then bend
     uint8_t outNote[16][128] = {};               // who made a note sound at the receiver: 0 none, 1 main, 2 harmony
+    uint8_t outCompanion[16][128] = {};          // one-based voice index at note-on
+    unsigned mutedVoices = 0;
     int16_t outWant[16][kOutCtl] = {};           // the last value the engine produced, -1 none
     int16_t outSent[16][kOutCtl] = {};           // the last value that went out, -1 none
     bool  outMainWas = true, outHarmonyWas = true;

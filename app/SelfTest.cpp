@@ -4,6 +4,7 @@
 #include "CalibrationReport.h"   // 2.3
 #include "DiagExport.h"          // 2.3
 #include "Engine.h"
+#include "FxPresets.h"
 #include "LayoutCheck.h"
 #include "MainComponent.h"
 #include "PresetStore.h"
@@ -187,6 +188,38 @@ juce::StringArray MainComponent::freezeSelfTest (const juce::File& folder)
     view.remote.onParam (button, true, 12);
     view.remote.onParam (button, true, 0);
     expect (e.freezeHarmony, "a bound note still works as a momentary button");
+    e.triad = false;
+    e.audioHarmony = false;
+    e.soloExplicit = false;
+    e.audioSolo = false;
+    e.dryKill = false;
+    e.midiHarmony = true;
+    view.applySettingsToControls();
+    view.toggleLane (1);
+    expect (e.audioHarmony && e.triad && ! e.soloEnabled() && ! e.midiHarmony, "AH does not enable another lane");
+    view.toggleLane (0);
+    view.toggleLane (3);
+    view.toggleLane (1);
+    expect (e.soloEnabled() && ! e.audioHarmony && e.midiHarmony, "independent lane switching");
+    view.showPage (5);
+    auto* studioPanel = view.findChildWithID ("studio");
+    auto* rackPanel = studioPanel ? studioPanel->findChildWithID ("rack") : nullptr;
+    expect (rackPanel && rackPanel->isVisible(), "rack inside effects tab");
+    if (rackPanel)
+    {
+        for (int i = 0; i < 5; ++i)
+        {
+            auto* slider = dynamic_cast<juce::Slider*> (rackPanel->findChildWithID ("mix" + juce::String (i)));
+            expect (slider && slider->isVisible() && slider->getTooltip().isNotEmpty(), "visible Dry/Wet with help");
+            if (i == 0 && slider)
+            {
+                slider->setValue (37, juce::sendNotificationSync);
+                expect (std::abs (e.slot1Mix - .37f) < 1e-5f, "harmonizer mix is bound to the engine");
+            }
+        }
+        view.showPage (2);
+        expect (! rackPanel->isVisible() && view.display.isVisible() && view.lanes[1].isVisible(), "persistent controls");
+    }
     return failures;
 }
 
@@ -315,6 +348,8 @@ namespace
             expect (smartCC ("smartPower", 127) && smartCC ("smartRole", 64) && smartCC ("smartColour", 127)
                     && remoteSound.engine.smartRole == vm::SmartRole::Automatic && remoteSound.engine.smartColour == 100
                     && remoteSound.engine.smartChord == vm::SmartChord::Power, "the Smart Voicing MIDI controls reach the engine");
+
+            expect (FxPresets::selfTest (folder), "effect presets preserve instrument, routing, harmonizer and calibration");
 
             PresetStore store (folder.getChildFile ("Presets"));
             expect (store.entries().empty() && store.firstFreeSlot() == 1, "an empty folder has no presets");
@@ -538,8 +573,18 @@ namespace
                     "1.5 -> 2.0: a spread the player chose stays");
 
             juce::PropertiesFile fresh (folder.getChildFile ("fresh.settings"), options);
-            const SettingsStore storeFresh (fresh);
+            SettingsStore storeFresh (fresh);
             expect (fresh.getValue ("midiPortName") == brand::kName && ! fresh.containsKey ("stereoSpread"), "a new installation: VioLogic");
+
+            auto global = storeFresh.load();
+            expect (global.classicPure && ! global.english && ! global.buses.enabled, "3.0 defaults");
+            global.classicPure = false;
+            global.english = true;
+            global.buses.enabled = true;
+            global.buses.channels = { 1, 16, 8, 14, 3, 10, 4, 6 };
+            storeFresh.save (global);
+            auto copy = storeFresh.load();
+            expect (copy.english && ! copy.classicPure && copy.buses.pack() == global.buses.pack(), "language, style and all bus channels persist");
 
             // 2.0 -> 1.5 -> 2.0: 1.5 writes schema 2 again but leaves "ensemble": a 50 % chosen in 2.0 stays.
             juce::PropertiesFile visited (folder.getChildFile ("visited.settings"), options);

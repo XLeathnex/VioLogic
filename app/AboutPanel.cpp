@@ -1,3 +1,4 @@
+#include "Language.h"
 #include "AboutPanel.h"
 
 #include "Brand.h"
@@ -6,7 +7,7 @@ using namespace brand;
 
 namespace
 {
-    juce::String U (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+    juce::String U (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
 
     // Top to bottom, all centred: emblem, word mark, version; what the app does and
     // its earlier names; a short hairline; the licence and the project's address.
@@ -199,7 +200,7 @@ void AboutPanel::paint (juce::Graphics& g)
 
     g.setFont (brand::font (11.5f));
     g.setColour (colour::secondary);
-    g.drawText ("Verwendet JUCE. Lizenz: AGPLv3.", row (*this, kLicenseY, kLicenseH), juce::Justification::centred, false);
+    g.drawText (lang::tr ("Verwendet JUCE. Lizenz: AGPLv3."), row (*this, kLicenseY, kLicenseH), juce::Justification::centred, false);
 }
 
 juce::String AboutPanel::getTooltip()

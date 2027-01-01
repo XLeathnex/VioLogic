@@ -13,6 +13,7 @@
 #include <juce_data_structures/juce_data_structures.h>
 
 #include "Types.h"
+#include "OutputRouting.h"
 
 struct AppSettings
 {
@@ -44,7 +45,10 @@ struct AppSettings
     juce::String lastCalibration;     ///< JSON: date, version, mode, profile, preset, report folder of the last saved calibration
 
     // --- 2.1: main window and harmonizer output
-    bool fullscreen = false;          ///< the window was in fullscreen when the app last saved
+    bool fullscreen = false;
+    bool classicPure = true;
+    bool english = false;
+    routing::Matrix buses; // machine wiring, always outside Sound-Presets
     int  displayZoomX = 2;            ///< time zoom step of the live display, 0 .. 4 (2 = standard)
     int  displayZoomY = 2;            ///< pitch / level zoom step, 0 .. 4 (2 = standard)
     juce::String harmonizerOutputDevice;   ///< output device of the harmony voices, empty = "Automatisch"

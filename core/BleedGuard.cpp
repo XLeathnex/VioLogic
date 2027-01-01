@@ -233,6 +233,7 @@ void BleedGuard::push (long long hopNumber, const float* x, int count, bool trac
     // Which open string the tracker plays now, if any. 2.4: a calibrated string within +-15 cents of
     // its measured f0, otherwise the nominal tuning within 0.35 semitones (2.3).
     int string = -1;
+    bool sameString = false;
     if (trackerActive)
     {
         const float trackerHz = (float) noteToHz ((double) trackerPitch, (double) a4Hz);
@@ -240,10 +241,20 @@ void BleedGuard::push (long long hopNumber, const float* x, int count, bool trac
             if (calHz[i] > 0.0f ? std::abs (12.0f * std::log2 (trackerHz / calHz[i])) < kOpenToleranceCal
                                 : std::abs (trackerPitch - (float) openNotes[i]) < kOpenTolerance)
                 string = i;
+        // D8: crossing the edge of the arming tolerance during a vibrato
+        // is not a departure from the open note. Keep the existing lock
+        // until a real pitch step or note-off. Never retune the comb from
+        // an excursion, or widen the initial calibration tolerance.
+        if (string < 0 && armedString >= 0 && onOpenString == armedString
+            && std::abs (12.0 * std::log2 (trackerHz * period / fs)) < 0.80)
+        {
+            string = armedString;
+            sameString = true;
+        }
     }
     onOpenHops = string >= 0 && string == onOpenString ? onOpenHops + 1 : (string >= 0 ? 1 : 0);
     onOpenString = string;
-    if (string >= 0 && onOpenHops >= kArmHops)
+    if (! sameString && string >= 0 && onOpenHops >= kArmHops)
     {
         const float p = (float) (fs / noteToHz ((double) trackerPitch, (double) a4Hz));
         if (string != armedString)

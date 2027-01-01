@@ -1,3 +1,4 @@
+#include "Language.h"
 #include "VoicingPanel.h"
 
 #include "Brand.h"
@@ -48,7 +49,7 @@ namespace
     constexpr uint64_t kOctaves = vm::scale::maskBit (-24) | vm::scale::maskBit (-12) | vm::scale::maskBit (0)
                                 | vm::scale::maskBit (12) | vm::scale::maskBit (24);
 
-    juce::String U (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+    juce::String U (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
 
     // The real minus sign; written as a string so digits after it are no hex digits.
     const juce::String& minus()
@@ -377,14 +378,14 @@ void SmartVoicingPanel::paint (juce::Graphics& g)
     using namespace brand;
     g.setFont (font (15.0f, true));
     g.setColour (colour::text);
-    g.drawText ("Smart Voicing", 16, 10, 426, 24, juce::Justification::centredLeft);
+    g.drawText (lang::tr ("Smart Voicing"), 16, 10, 426, 24, juce::Justification::centredLeft);
     g.setColour (colour::hairline);
     for (const int y : { 110, 226, 346 })
         g.fillRect (16, y, 426, 1);
     g.setColour (colour::secondary);
     g.setFont (font (12.5f));
-    g.drawText ("Akkord", 16, 42, 142, 26, juce::Justification::centredLeft);
-    g.drawText ("Rolle der Melodie", 16, 76, 142, 26, juce::Justification::centredLeft);
+    g.drawText (lang::tr ("Akkord"), 16, 42, 142, 26, juce::Justification::centredLeft);
+    g.drawText (lang::tr ("Rolle der Melodie"), 16, 76, 142, 26, juce::Justification::centredLeft);
     const auto registerRow = [&] (const juce::Slider& slider, const juce::String& label)
     {
         const int n = juce::roundToInt (slider.getValue());
@@ -396,8 +397,8 @@ void SmartVoicingPanel::paint (juce::Graphics& g)
     const bool triad = colourAmount.isEnabled();
     if (! triad)
         g.setColour (colour::tertiary);
-    g.drawText ("Erweiterungen", 16, 118, 142, 26, juce::Justification::centredLeft);
-    g.drawText ("Klangfarbe", 16, 152, 108, 24, juce::Justification::centredLeft);
+    g.drawText (lang::tr ("Erweiterungen"), 16, 118, 142, 26, juce::Justification::centredLeft);
+    g.drawText (lang::tr ("Klangfarbe"), 16, 152, 108, 24, juce::Justification::centredLeft);
     const int amount = juce::roundToInt (colourAmount.getValue());
     const auto name = amount == 0 ? "Geradeaus" : amount < 50 ? "Dezent" : amount < 84 ? "Ausgewogen" : "Jazzig";
     g.drawText (juce::String (amount) + " %  " + name, 310, 152, 132, 24, juce::Justification::centredRight);

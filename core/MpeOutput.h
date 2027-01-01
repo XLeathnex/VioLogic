@@ -6,7 +6,7 @@
 #pragma once
 
 #include "Fft.h"
-#include "Types.h"
+#include "EffectRack.h"
 
 namespace vm
 {
@@ -24,18 +24,19 @@ public:
 
     // One controller may fan out to all fifteen members. A hop may also see
     // an expression update, zone setup/teardown and neutralisation of members.
-    static constexpr int maxEventsFor (int n) noexcept { return 15 * n + 320; }
+    static constexpr int maxEventsFor (int n) noexcept { return 18 * n + 384; }
 
 private:
     struct Controls
     {
-        int bend = 8192, hall = 0;
+        int bend = 8192;
+        fx::Levels effects {};
         int dynamics[3] = { 0, 127, 127 };
         bool received[3] = {};
     };
     struct Member
     {
-        int source = -1, note = -1;
+        int source = -1, note = -1, lastOwner = -1;
         int pressure = -1, timbre = -1;
         bool particle = false, root = false;
         uint64_t age = 0;

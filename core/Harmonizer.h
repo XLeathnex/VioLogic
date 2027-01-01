@@ -81,9 +81,10 @@ public:
         Output = the violin unchanged and undelayed in the centre (left out
         with dryKill) + the wet sum (the voices, and with Frame::root and
         dryKill the violin as the root), through a soft limiter that leaves
-        everything below about -3 dBFS alone. */
+        everything below about -3 dBFS alone. For a split output the
+        caller takes care of both the direct path and the effects rack. */
     void process (const float* input, float* left, float* right, int numSamples, const Settings&,
-                  const float* dryInput = nullptr) noexcept;
+                  const float* dryInput = nullptr, bool split = false) noexcept;
 
     /** 2.2: the trimmed input, the wet sum or the output (dry + wet) reached full scale within the last ~300 ms (clip LED). */
     bool clipping() const noexcept;

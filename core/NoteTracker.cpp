@@ -238,6 +238,8 @@ void NoteTracker::prepare (double hopsPerSecond)
     onsetFixHops      = hopsFor (kOnsetFixSec, hopRate, 2);
     quantWaitMaxHops  = hopsFor (kQuantizeWaitSec, hopRate, 1);
     riseWindowHops    = hopsFor (kReBowRiseSec, hopRate, 2);
+    transientWindow   = hopsFor (0.070, hopRate, 3);
+    transientLookback = std::min (kRiseHistory - 1, hopsFor (0.006, hopRate, 2));
     glideCoeff        = (float) (1.0 - std::exp (-1.0 / (kGlideSmoothingSec * hopRate)));
 
     peakDecayPerHop   = (float) (3.0 / hopRate);   // dB per hop, 3 dB per second
@@ -264,6 +266,9 @@ unsigned NoteTracker::cueStrokes() const noexcept
 
 void NoteTracker::reset() noexcept
 {
+    idleReason = Silent::none;
+    reattack = false;
+    transientHops = 0;
     active = false;
     inTransition = false;
     jumpWatch = false;
@@ -310,6 +315,7 @@ bool NoteTracker::octaveHeld() const noexcept
 
 void NoteTracker::process (const Input& in, const Settings& settings, int offset, MidiEventList& out)
 {
+    idleReason = Silent::none;
     applySettings (sanitised (settings), offset, out);
     updateCue (in.bowCue);
     hopClarity = in.clarity;
@@ -610,8 +616,31 @@ void NoteTracker::processIdle (const Input& in, int offset, MidiEventList& out)
         ++hopsSinceNoteEnd;
     onsetGateDb -= onsetGateDecayPerHop;
     idleMinDb = std::min (idleMinDb, in.levelDb);
-    bool loudEnough = in.levelDb >= cfg.gateDb
+    // D7: the peak of a pizzicato can be over by the time the detector
+    // has seen two periods. Remember an attack, never just a loud sample.
+    // A pick-up knock without stable periodic content cannot start a note.
+    const int earlier = (riseHistoryPos + kRiseHistory - 1 - transientLookback) % kRiseHistory;
+    if (in.levelDb >= cfg.gateDb && in.levelDb >= riseHistory[earlier] + 12.0f)
+    {
+        transientHops = transientWindow;
+        transientPeak = in.levelDb;
+    }
+    else if (transientHops > 0)
+    {
+        --transientHops;
+        transientPeak = std::max (transientPeak, in.levelDb);
+    }
+    if (in.levelDb < cfg.gateOffDb)
+    {
+        transientHops = 0;
+        reattack = false;
+    }
+    const bool pluck = transientHops > 0 && cfg.response != Response::Certain
+                    && ! in.octaveDoubt && in.levelDb <= transientPeak - 1.5f
+                    && in.levelDb >= cfg.gateOffDb + 1.0f && in.levelDb >= cfg.gateDb - 6.0f;
+    bool loudEnough = (in.levelDb >= cfg.gateDb || pluck)
                    && (in.levelDb >= onsetGateDb || in.levelDb >= idleMinDb + kAttackRiseDb);
+    bool repeated = false;
 
     // The same pitch again right after its note ended is usually the tail
     // flickering around the gate, and its octave is an overtone outlasting the
@@ -621,18 +650,27 @@ void NoteTracker::processIdle (const Input& in, int offset, MidiEventList& out)
         const float interval = in.pitch - lastEndedPitch;
         const bool samePitch = std::abs (interval) < kSameNoteInterval;
         const bool overtone = interval > 0.0f && isOctaveLike (interval); // overtones lie above, never below
-        if ((samePitch || overtone) && in.levelDb < idleMinDb + kSameNoteRiseDb)
+        // D6: D3 and B6 have already verified a new rise of 6 dB. Requiring
+        // another 10 dB here used to mute an otherwise clear note for 400 ms.
+        // An octave above or a normal release still needs the full protection.
+        const bool fresh = reattack && samePitch && hopsSinceNoteEnd <= transientWindow;
+        if ((samePitch || overtone) && ! fresh && in.levelDb < idleMinDb + kSameNoteRiseDb)
+        {
+            repeated = true;
             loudEnough = false;
+        }
     }
 
     const bool inRange = in.pitch >= (float) cfg.lowestNote - 0.5f
                       && in.pitch <= (float) cfg.highestNote + 0.5f;
-    const bool ok = in.voiced && inRange
-                 && in.clarity >= onsetClarity
-                 && loudEnough;
+    const float minimumClarity = pluck ? std::min (onsetClarity, 0.80f) : onsetClarity;
+    const bool ok = in.voiced && inRange && in.clarity >= minimumClarity && loudEnough;
 
     if (! ok)
     {
+        idleReason = ! in.voiced ? Silent::noPitch : ! inRange ? Silent::outsideRange
+                   : in.clarity < minimumClarity ? Silent::weakPitch
+                   : repeated ? Silent::repeatGuard : Silent::onsetGate;
         candCount = 0;
         deferHops = 0;
         return;
@@ -641,6 +679,7 @@ void NoteTracker::processIdle (const Input& in, int offset, MidiEventList& out)
     // 2.3 (C1): "Ganz sicher": a hop with octave doubt is no part of a lock
     if (cfg.response == Response::Certain && in.octaveDoubt)
     {
+        idleReason = Silent::octaveGuard;
         candCount = 0;
         deferHops = 0;
         return;
@@ -664,13 +703,18 @@ void NoteTracker::processIdle (const Input& in, int offset, MidiEventList& out)
     int needed = std::max (confirmHops, (int) std::ceil (onsetPeriods * periodHops));
     if ((float) hopsSinceNoteEnd < 3.0f * periodHops + (float) confirmHops)
         needed = std::max (needed, (int) std::ceil (holdPeriods * periodHops));
+    if (pluck && cfg.response == Response::Safe)
+        needed = std::max (3, (int) std::ceil (periodHops));
     if (in.octaveDoubt)
         needed = std::max (needed, doubtHops); // might be an overtone squeak: wait and see (0: guard off)
     if (cfg.bendMode == BendMode::Quantized)
         needed = std::max (needed, (int) std::ceil (2.0f * periodHops) + 2); // no bend to correct it later
 
     if (candCount < needed)
+    {
+        idleReason = in.octaveDoubt && candCount < doubtHops ? Silent::octaveGuard : Silent::confirming;
         return;
+    }
 
     float pitch = in.pitch;
     if (cfg.bendMode == BendMode::Quantized)
@@ -680,6 +724,7 @@ void NoteTracker::processIdle (const Input& in, int offset, MidiEventList& out)
         const float distance = std::abs (pitch - std::round (pitch));
         if (distance > kUnclearDistance && deferHops < deferMaxHops)
         {
+            idleReason = Silent::betweenNotes;
             ++deferHops;
             return;
         }
@@ -693,6 +738,8 @@ void NoteTracker::processIdle (const Input& in, int offset, MidiEventList& out)
 
 void NoteTracker::startNote (float pitch, float levelDb, int offset, MidiEventList& out)
 {
+    transientHops = 0;
+    reattack = false;
     curChannel = cfg.midiChannel - 1;
     curNote = clampNote ((int) std::lround (pitch));
     lastPitch = pitch;
@@ -745,6 +792,7 @@ void NoteTracker::endNote (int offset, MidiEventList& out)
 {
     if (! active)
         return;
+    idleReason = Silent::release;
 
     MidiEvent e;
     e.sampleOffset = offset;
@@ -879,6 +927,9 @@ void NoteTracker::processActive (const Input& in, int offset, MidiEventList& out
             const float riseMin = riseMinDb;
             endNote (offset, out);
             idleMinDb = riseMin;   // the rise out of the dip is the attack
+            // A weak rebound deep in the tail may still be a beat. Keep
+            // the normal +10 dB protection there, and near the input gate.
+            reattack = ! dying && in.levelDb >= cfg.gateDb + kRiseDb;
             processIdle (in, offset, out);
             return;
         }
@@ -937,6 +988,7 @@ void NoteTracker::processActive (const Input& in, int offset, MidiEventList& out
                     const float dipMin = dipMinDb;
                     endNote (offset, out);
                     idleMinDb = dipMin; // the rise out of the dip is the attack
+                    reattack = in.levelDb >= cfg.gateDb + kRiseDb;
                     processIdle (in, offset, out);
                     return;
                 }
@@ -956,7 +1008,10 @@ void NoteTracker::processActive (const Input& in, int offset, MidiEventList& out
     if (! usable)
     {
         if (++unvoicedHops > holdHops)
+        {
             endNote (offset, out);
+            idleReason = Silent::bridgeEnded;
+        }
         return;
     }
 
@@ -1082,6 +1137,7 @@ void NoteTracker::processActive (const Input& in, int offset, MidiEventList& out
     if (certain && ! ringingOwn && ! (stableCount >= needed || timedOut) && transitionHops >= kForcedTimeouts * timeout)
     {
         endNote (offset, out);
+        idleReason = Silent::uncertain;
         return;
     }
 

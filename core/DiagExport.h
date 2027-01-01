@@ -13,6 +13,7 @@
 #pragma once
 
 #include "DiagRing.h"
+#include "SilentReason.h"
 
 #include <atomic>
 #include <cstdio>
@@ -103,8 +104,7 @@ namespace detail
 
     inline const char* silentName (int why)
     {
-        static const char* names[] = { "", "no_pitch", "jump_guard", "octave_guard", "key_filter", "uncertain", "bleed", "other" };
-        return why >= 0 && why < 8 ? names[why] : "?";
+        return silentReason ((Silent) why).code;
     }
 
     inline std::string noteName (int note)
@@ -245,7 +245,7 @@ inline bool writeFolder (const std::string& folder, const Snapshot& s, const Set
         std::string csv = "sample,wav_sample,time_s,settings,detection,level_db,clarity,voiced,pitch,note,active,held,output_pitch,"
                           "note2,pitch2,frozen_note,jump_blocked,gliss_held,midi_out,audio_out,silent,harmony_clip,triad,audio_voices,chord_root,"
                           "open_string_decay_active,detected_fopen_hz,detected_fsum_hz,calculated_ftarget_hz,ftarget_confirmed,"
-                          "AudioHarmTargetRatio,AudioHarmJumpHoldActive\n";
+                          "AudioHarmTargetRatio,AudioHarmJumpHoldActive,silent_reason_de\n";
         csv.reserve (1u << 20);
         std::map<uint32_t, bool> detection;
         for (const auto& [version, settings] : versions)
@@ -290,6 +290,8 @@ inline bool writeFolder (const std::string& folder, const Snapshot& s, const Set
             const auto pitch = done < s.controls.size() ? s.controls[done] : PitchControl {};
             csv += ',' + num (pitch.ratio(), 7);
             csv += flag (pitch.held());
+            csv += ',';
+            csv += silentReason ((Silent) r.silentWhy).detail;
             csv += '\n';
             if (csv.size() > (1u << 20) - 1024)
             {

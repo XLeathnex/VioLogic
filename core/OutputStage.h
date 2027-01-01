@@ -98,6 +98,9 @@
 //
 //     i) The offset attenuates only companions. A zero interval always
 //        keeps the played velocity and any channel-wide expression.
+//     j) After this stage, Engine::filterMidiOutputs applies the per-voice
+//        trim to note-on velocity and releases muted companions. This
+//        preserves the complete chord for the audio shifter and Freeze.
 //
 // R5  Changed settings, compared with the previous call:
 //     a) keyFilter, pentaFilter, keyRoot, scaleMode, pentatonic, pentaSustain,
@@ -251,6 +254,13 @@
 //     physical member to every note and preserves it up to that note's off.
 //     The manager announces RPN 6, each member RPN 0 at +/-48 semitones.
 //     Pressure follows input RMS, optional CC74 the spectral centroid.
+//
+// R13 Rack effects (3.0): MidiEffects acts on enabled logical outputs.
+//     An explicitly selected MS or MH sends that effect's mix before a
+//     note and neutralises it on bypass or panic. Equal controller numbers
+//     share the maximum send. Unequal depths on a shared channel are muted.
+//     Granular repeats never override a real key. Lower Zone members get
+//     their source's controls before the note, never on the manager.
 //
 // Settings::harmonyOffset (-0.5 .. 0) makes the harmony softer: the velocity
 // of companions and the dynamics controllers on companion-only channels

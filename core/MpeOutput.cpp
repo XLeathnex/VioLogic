@@ -68,10 +68,10 @@ void MpeOutput::stop (MidiEventList& out)
     for (int ch = 1; ch <= 15; ++ch)
     {
         auto& m = member[ch];
-        const bool harmony = m.source == 0;
         end (ch, 0, out);
-        if (m.controls.hall)
-            send (out, 0, 0xb0, ch, 91, 0, harmony);
+        for (size_t k = 0; k < m.controls.effects.size(); ++k)
+            if (m.controls.effects[k])
+                send (out, 0, 0xb0, ch, fx::cc[k], 0, m.lastOwner == 0);
         if (m.controls.bend != 8192)
             send (out, 0, 0xe0, ch, 0, 64);
         if (m.pressure > 0)
@@ -205,13 +205,13 @@ void MpeOutput::hop (const MidiEventList& events, const Settings& s, const Outpu
         const auto& c = logical[m.source];
         const int value = c.dynamics[k];
         if (m.source == 0 && ! m.root && c.received[k] && s.rootInHarmony)
-            return (int) std::lround (value * (1.0f + std::clamp (s.harmonyOffset, -0.5f, 0.0f)));
+            return (int) std::lround ((float) value * (1.0f + std::clamp (s.harmonyOffset, -0.5f, 0.0f)));
         return value;
     };
     const auto force = [&] (const Member& m)
     {
         if (m.source == 0 && ! m.root)
-            return (int) std::lround (pressure * (1.0f + std::clamp (s.harmonyOffset, -0.5f, 0.0f)));
+            return (int) std::lround ((float) pressure * (1.0f + std::clamp (s.harmonyOffset, -0.5f, 0.0f)));
         return pressure;
     };
     for (const MidiEvent& e : events)
@@ -231,7 +231,7 @@ void MpeOutput::hop (const MidiEventList& events, const Settings& s, const Outpu
             if (ch < 0)
                 continue;
             auto& m = member[ch];
-            m.source = source;
+            m.lastOwner = m.source = source;
             m.note = a;
             m.particle = e.particle;
             m.root = source == 0 && a == root;
@@ -241,11 +241,12 @@ void MpeOutput::hop (const MidiEventList& events, const Settings& s, const Outpu
             send (out, at, 0xe0, ch, c.bend & 127, c.bend >> 7, source == 0);
             for (int k = 0; k < 3; ++k)
                 control (ch, k, dynamics (m, k), at, out);
-            if (m.controls.hall != c.hall)
-            {
-                send (out, at, 0xb0, ch, 91, c.hall, source == 0);
-                m.controls.hall = c.hall;
-            }
+            for (size_t k = 0; k < c.effects.size(); ++k)
+                if (m.controls.effects[k] != c.effects[k])
+                {
+                    send (out, at, 0xb0, ch, fx::cc[k], c.effects[k], source == 0);
+                    m.controls.effects[k] = c.effects[k];
+                }
             send (out, at, 0x90, ch, a, b, source == 0, e.particle);
             // A repeat may start in silence. Its own envelope supplies Z.
             express (ch, m.particle ? b : force (m), at, out);
@@ -262,15 +263,19 @@ void MpeOutput::hop (const MidiEventList& events, const Settings& s, const Outpu
         }
         else if (type == 0xb0)
         {
-            if (a == 91)
+            if (const int effect = fx::ccIndex (a); effect >= 0)
             {
-                c.hall = b;
+                c.effects[(size_t) effect] = (uint8_t) b;
                 for (int ch = 1; ch <= 15; ++ch)
-                    if (member[ch].source == source && member[ch].controls.hall != b)
+                {
+                    auto& m = member[ch];
+                    if ((m.source == source || (b == 0 && m.lastOwner == source))
+                        && m.controls.effects[(size_t) effect] != b)
                     {
-                        send (out, at, 0xb0, ch, 91, b, source == 0);
-                        member[ch].controls.hall = b;
+                        send (out, at, 0xb0, ch, a, b, source == 0);
+                        m.controls.effects[(size_t) effect] = (uint8_t) b;
                     }
+                }
             }
             else if (a == 120 || a == 123)
             {

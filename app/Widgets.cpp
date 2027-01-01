@@ -1,7 +1,9 @@
+#include "Language.h"
 #include "Widgets.h"
 
 #include "Brand.h"
 #include "Chord.h"
+#include "SilentReason.h"
 #include "Theme.h"
 
 #include <algorithm>
@@ -14,7 +16,7 @@ using namespace brand;
 
 namespace
 {
-    juce::String text (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+    juce::String text (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
 
     constexpr float kPad = 24.0f;
 
@@ -52,13 +54,13 @@ namespace
         const float tenths = std::round (value * 10.0f);
         if (std::abs (tenths - 10.0f * std::round (value)) < 0.5f)
             return juce::String (juce::roundToInt (value));
-        return juce::String (tenths / 10.0f, 1).replaceCharacter ('.', ',');
+        return juce::String (tenths / 10.0f, 1).replaceCharacter ('.', lang::english() ? '.' : ',');
     }
 
     /** A level as the controls show it: one decimal, decimal comma, the real minus sign. */
     juce::String decibels (float db)
     {
-        const auto digits = juce::String (std::abs (db), 1).replaceCharacter ('.', ',');
+        const auto digits = juce::String (std::abs (db), 1).replaceCharacter ('.', lang::english() ? '.' : ',');
         return (db < -0.05f ? minus() : juce::String()) + digits + " dB";
     }
 
@@ -146,23 +148,6 @@ namespace
 
     // 2.3: the scroll range of the frozen pitch axis: C0 to C9
     constexpr float kLowestNote = 12.0f, kHighestNote = 120.0f;
-
-    /** 2.3: why nothing goes out, as the red band says it; empty for the general reasons. */
-    juce::String silentLabel (vm::Silent why)
-    {
-        switch (why)
-        {
-            case vm::Silent::noPitch:     return text ("kein Ton");
-            case vm::Silent::jumpGuard:   return text ("Sprung");
-            case vm::Silent::octaveGuard: return text ("Oktave");
-            case vm::Silent::keyFilter:   return text ("Tonart");
-            case vm::Silent::uncertain:   return text ("unsicher");
-            case vm::Silent::bleed:       return text ("Leersaite");
-            case vm::Silent::none:
-            case vm::Silent::other:
-            default:                      return {};
-        }
-    }
 
     /** 2.3: a time mark: "1,5 s" under a minute, "5:12" or "5:12,5" beyond. */
     juce::String clockTime (float seconds)
@@ -373,13 +358,13 @@ void LiveDisplay::AxisLabel::paint (juce::Graphics& g)
     g.fillRect (r.getRight() - 1.0f, r.getY() + 5.0f, 1.0f, r.getHeight() - 10.0f);
     g.setColour (colour::silver.withAlpha (0.6f));
     g.setFont (font (11.0f));
-    g.drawText (label, r, juce::Justification::centred, false);
+    g.drawText (lang::tr (label), r, juce::Justification::centred, false);
 }
 
 //==============================================================================
 LiveDisplay::LiveDisplay()
     : timeLabel ("Zeit"),
-      heightLabel (text ("H\xc3\xb6he"))
+      heightLabel (juce::String::fromUTF8 ("H\xc3\xb6he"))
 {
     setOpaque (true);
     setTooltip (text (kDisplayTip));
@@ -671,6 +656,36 @@ void LiveDisplay::mouseDown (const juce::MouseEvent& e)
     dragCentre = centre;
 }
 
+int LiveDisplay::silentFrameAt (const Layout& l, juce::Point<float> p) const
+{
+    if (! l.pitch.contains (p) && ! l.level.contains (p))
+        return -1;
+    const int span = spanFrames();
+    const int age = juce::jlimit (0, span, juce::roundToInt ((l.pitch.getRight() - p.x)
+                       * (float) span / juce::jmax (1.0f, l.pitch.getWidth())));
+    const auto& f = frameAt (age);
+    return f.midiOut || f.audioOut || f.silentWhy == vm::Silent::none ? -1 : age;
+}
+
+void LiveDisplay::mouseMove (const juce::MouseEvent& e)
+{
+    const int age = silentFrameAt (layout(), e.position);
+    if (age != hoverReasonAge)
+    {
+        hoverReasonAge = age;
+        repaint();
+    }
+}
+
+void LiveDisplay::mouseExit (const juce::MouseEvent&)
+{
+    if (hoverReasonAge >= 0)
+    {
+        hoverReasonAge = -1;
+        repaint();
+    }
+}
+
 void LiveDisplay::mouseDrag (const juce::MouseEvent& e)
 {
     if (! dragging || ! frozen)
@@ -687,7 +702,7 @@ LiveDisplay::Layout LiveDisplay::layout() const
 {
     Layout l;
     auto area = getLocalBounds().toFloat();
-    l.note = area.removeFromLeft ((float) kNoteWidth).reduced (kPad);
+    l.note = area.removeFromLeft ((float) kNoteWidth).reduced (15.0f, 6.0f);
 
     // pitch 75 %, loudness 25 % of what is left for the two graphs
     const auto split = layout::graphSplit (getHeight());
@@ -753,6 +768,8 @@ juce::String LiveDisplay::getTooltip()
 
     if (p.x < (float) kNoteWidth)
         return text (kNoteTip);
+    if (const int age = silentFrameAt (l, p); age >= 0)
+        return text (vm::silentReason (frameAt (age).silentWhy).detail);
     if (p.x >= l.labels.getX() && p.y < split)
         return intro + "\n\n" + text (kPitchTip);
     if (p.x >= l.labels.getX() && p.y < l.level.getBottom())
@@ -778,6 +795,7 @@ void LiveDisplay::paint (juce::Graphics& g)
     paintTimeGrid (g, l);
     paintPitch (g, l);
     paintLevel (g, l);
+    paintSilentReasons (g, l);
 
     // 2.3: a quiet track under each scroll bar of the frozen graph (the theme draws only the thumb)
     if (frozen)
@@ -875,7 +893,7 @@ void LiveDisplay::paintNote (juce::Graphics& g, juce::Rectangle<float> r)
         const float hz = a4 * std::pow (2.0f, (measuredPitch (f) - 69.0f) / 12.0f);
         g.setColour (colour::silver);
         g.drawText (centsText, row, juce::Justification::centredLeft);
-        g.drawText (juce::String (hz, 1).replaceCharacter ('.', ',') + " Hz", row, juce::Justification::centredRight);
+        g.drawText (juce::String (hz, 1).replaceCharacter ('.', lang::english() ? '.' : ',') + " Hz", row, juce::Justification::centredRight);
     }
     else
     {
@@ -887,13 +905,13 @@ void LiveDisplay::paintNote (juce::Graphics& g, juce::Rectangle<float> r)
     if (! f.enabled)
         return;
 
-    auto out = juce::Rectangle<float> (r.getX(), row.getBottom() + 12.0f, r.getWidth(), 17.0f);
+    auto out = juce::Rectangle<float> (r.getX(), row.getBottom() + 7.0f, r.getWidth(), 17.0f);
     g.setFont (font (12.5f));
     g.setColour (f.active || f.frozenNote >= 0 ? colour::secondary : colour::tertiary);
-    g.drawText (f.frozenNote >= 0 ? "Solo eingefroren: " + noteName (f.frozenNote)
+    g.drawText (f.frozenNote >= 0 ? text ("Solo eingefroren: ") + noteName (f.frozenNote)
                 : ! f.active      ? text ("Keine MIDI-Note")
-                : f.note2 >= 0    ? "MIDI-Noten " + juce::String (f.note) + " + " + juce::String (f.note2)   // 2.2: double-string
-                                  : "MIDI-Note " + juce::String (f.note) + (f.held ? ", gehalten" : ""),
+                : f.note2 >= 0    ? text ("MIDI-Noten ") + juce::String (f.note) + " + " + juce::String (f.note2)   // 2.2: double-string
+                                  : text ("MIDI-Note ") + juce::String (f.note) + (f.held ? text (", gehalten") : juce::String()),
                 out, juce::Justification::centredLeft);
 
     if (harmonySounds)
@@ -903,7 +921,7 @@ void LiveDisplay::paintNote (juce::Graphics& g, juce::Rectangle<float> r)
         while (length < (int) sizeof (f.chord) && f.chord[length] != 0)
             ++length;
         const auto symbol = juce::String::fromUTF8 (f.chord, length);
-        juce::String line = f.harmonyFrozen ? "Harmonie eingefroren" : "Harmonie";
+        juce::String line = text (f.harmonyFrozen ? "Harmonie eingefroren" : "Harmonie");
         if (symbol.isNotEmpty())
             line << text (" \xc2\xb7 Akkord extern ") << symbol;
         if (f.audioVoiceCount > 0)
@@ -920,9 +938,9 @@ void LiveDisplay::paintNote (juce::Graphics& g, juce::Rectangle<float> r)
         const auto symbol = juce::String::fromUTF8 (f.chord, length);
         juce::String line;
         if (symbol.isEmpty())
-            line = f.harmonyFrozen ? "Harmonie eingefroren:" : "Harmonie";
+            line = text (f.harmonyFrozen ? "Harmonie eingefroren:" : "Harmonie");
         else
-            line = f.harmonyFrozen ? "Harmonie eingefroren (" + symbol + "):" : "Harmonie " + symbol + ":";
+            line = f.harmonyFrozen ? text ("Harmonie eingefroren (") + symbol + "):" : text ("Harmonie ") + symbol + ":";
         for (int i = 0; i < juce::jmin (f.triadCount, vm::scale::kMaxVoices); ++i)
             line << " " << noteName (f.triad[i]);
         g.setColour (colour::secondary);
@@ -1029,7 +1047,7 @@ void LiveDisplay::paintTimeGrid (juce::Graphics& g, const Layout& l)
         }
 
         const auto row = l.timeRow.withTrimmedTop (3.0f);
-        const auto name = k == 0 ? juce::String (frozen ? "Stopp" : "jetzt") : minus() + clockTime (seconds);
+        const auto name = k == 0 ? text (frozen ? "Stopp" : "jetzt") : minus() + clockTime (seconds);
         g.setColour (colour::silver.withAlpha (k == 0 ? 0.9f : 0.6f));
         if (x > plot.getRight() - 30.0f)
             g.drawText (name, row.withLeft (x - 60.0f).withRight (x), juce::Justification::centredRight);
@@ -1109,9 +1127,12 @@ void LiveDisplay::paintBands (juce::Graphics& g, const Layout& l)
 
 void LiveDisplay::paintSilentReasons (juce::Graphics& g, const Layout& l)
 {
-    // 2.3: in a red band wide enough for it, why nothing goes out, at the foot of the pitch graph,
-    // on a dark plate so the grid does not run through it
+    // 3.0: the two lanes share one time axis. Anchor each plate to its
+    // interval even if the band is shorter than the text. In a dense run
+    // keep the tick and show that frame's reason on either lane on hover.
     const auto plot = l.pitch;
+    if (plot.getWidth() < 1.0f || plot.getHeight() < 16.0f)
+        return;
     const int frameSpan = spanFrames();
     const auto xAt = [plot, frameSpan] (float age) { return plot.getRight() - age / (float) frameSpan * plot.getWidth(); };
     const auto reasonAt = [this] (int age)
@@ -1120,8 +1141,11 @@ void LiveDisplay::paintSilentReasons (juce::Graphics& g, const Layout& l)
         return f.midiOut || f.audioOut ? vm::Silent::none : f.silentWhy;
     };
 
-    const auto labelFont = font (10.0f, true);
+    const auto labelFont = font (11.0f, true);
     g.setFont (labelFont);
+    float leftEdge[] = { plot.getRight(), plot.getRight() };
+    const int lanes = plot.getHeight() >= 90.0f ? 2 : 1;
+    const auto ink = colour::crimson.interpolatedWith (colour::text, 0.6f);
     for (int start = 0; start <= frameSpan;)
     {
         const auto why = reasonAt (start);
@@ -1134,15 +1158,38 @@ void LiveDisplay::paintSilentReasons (juce::Graphics& g, const Layout& l)
         if (why == vm::Silent::none)
             continue;
 
-        const auto label = silentLabel (why);
-        const float w = juce::GlyphArrangement::getStringWidth (labelFont, label) + 8.0f;
-        if (label.isEmpty() || x1 - x0 < w + 4.0f)
-            continue;
-        const auto plate = juce::Rectangle<float> ((x0 + x1 - w) * 0.5f, plot.getBottom() - 16.0f, w, 13.0f);
-        g.setColour (colour::display.withAlpha (0.75f));
-        g.fillRoundedRectangle (plate, 3.0f);
-        g.setColour (colour::crimson.interpolatedWith (colour::text, 0.6f));
-        g.drawText (label, plate, juce::Justification::centred, false);
+        const auto label = text (vm::silentReason (why).label);
+        const float w = juce::jmin (plot.getWidth(), juce::GlyphArrangement::getStringWidth (labelFont, label) + 10.0f);
+        const float mid = (x0 + x1) * 0.5f;
+        const float x = juce::jlimit (plot.getX(), plot.getRight() - w, mid - w * 0.5f);
+        g.setColour (ink);
+        g.fillRect (mid - 1.0f, plot.getBottom() - 4.0f, 2.0f, 4.0f);
+        for (int row = 0; row < lanes; ++row)
+        {
+            if (x + w > leftEdge[row] + 0.01f)
+                continue;
+            leftEdge[row] = x - 2.0f;
+            const auto plate = juce::Rectangle<float> (x, plot.getBottom() - 18.0f - 15.0f * (float) row, w, 14.0f);
+            g.setColour (colour::display.withAlpha (0.96f));
+            g.fillRoundedRectangle (plate, 3.0f);
+            g.setColour (ink);
+            g.drawText (label, plate, juce::Justification::centred, false);
+            break;
+        }
+    }
+    if (isMouseOver() && plot.getHeight() >= 72.0f)
+    {
+        const int focus = silentFrameAt (l, getMouseXYRelative().toFloat());
+        if (focus < 0)
+            return;
+        const auto detail = text (vm::silentReason (reasonAt (focus)).detail);
+        const float w = juce::jmin (plot.getWidth(), juce::GlyphArrangement::getStringWidth (labelFont, detail) + 16.0f);
+        const float x = juce::jlimit (plot.getX(), plot.getRight() - w, xAt ((float) focus) - w * 0.5f);
+        const auto box = juce::Rectangle<float> (x, plot.getBottom() - 65.0f, w, 30.0f);
+        g.setColour (colour::display.withAlpha (0.96f));
+        g.fillRoundedRectangle (box, 4.0f);
+        g.setColour (ink);
+        g.drawFittedText (detail, box.reduced (4.0f, 1.0f).toNearestInt(), juce::Justification::centred, 2);
     }
 }
 
@@ -1206,7 +1253,6 @@ void LiveDisplay::paintPitch (juce::Graphics& g, const Layout& l)
     // the audio harmonizer), the main note(s) as orange bars with their names while they go out as
     // MIDI, dashed ghost bars where the jump guard or the glissando lock held something back, and over
     // it all, always on top, the detected pitch as a white line.
-    paintSilentReasons (g, l);
     paintVoices (g, l, false);
     paintMainNotes (g, l);
     paintVoices (g, l, true);   // the strips on a main note's row go over its bar
@@ -1278,7 +1324,7 @@ void LiveDisplay::paintPitch (juce::Graphics& g, const Layout& l)
         // The grid is wiped from under the words and the watermark put back, so
         // no line runs through the text and the emblem stays whole.
         const auto hint = text ("Gespielte T\xc3\xb6ne und gesendete MIDI-Noten der letzten ") + decimal (layout::kTimeSteps[zoomX].seconds)
-                        + " Sekunden";
+                        + text (" Sekunden");
         const auto hintFont = font (13.0f);
         const auto box = plot.withSizeKeepingCentre (juce::GlyphArrangement::getStringWidth (hintFont, hint) + 16.0f, 20.0f)
                              .toNearestInt();
@@ -1548,7 +1594,7 @@ void LiveDisplay::paintGhosts (juce::Graphics& g, const Layout& l)
 
             // the word under the run at its start (above it at the bottom of the graph), on a dark
             // backing so it stays readable over bars; the note names sit above the bars
-            const auto word = kind == 0 ? juce::String ("Sprung") : juce::String ("Gliss");
+            const auto word = kind == 0 ? text ("Sprung") : juce::String ("Gliss");
             const float y = all.getBottom() + 14.0f <= plot.getBottom() ? all.getBottom() + 1.0f : all.getY() - 13.0f;
             const auto label = juce::Rectangle<float> (all.getX(), y, juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), word) + 6.0f, 12.0f);
             g.setColour (colour::display.withAlpha (0.8f));

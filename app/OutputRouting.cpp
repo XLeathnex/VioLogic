@@ -100,7 +100,8 @@ bool keepSavedOutput (const std::string& savedOutput, const std::vector<std::str
 Decision reconcile (const Wish& wish, const InUse& inUse, const Present& present)
 {
     // The channels the pair asks for on the wanted device (or the default one with Automatisch).
-    const Channels wanted = channelsFor (wish.pair, present.wantedOutputChannels);
+    const Channels wanted = wish.multiOut ? Channels { 0, std::clamp (present.wantedOutputChannels, 0, 16) }
+                                          : channelsFor (wish.pair, present.wantedOutputChannels);
     const bool inputHere = contains (present.inputs, wish.input);
     const bool usedOutputHere = contains (present.outputs, inUse.output);
     const bool staleBlackHole = wish.output.empty() && ! wish.harmonizerOn && blackHole (inUse.output)
@@ -179,6 +180,71 @@ Decision reconcile (const Wish& wish, const InUse& inUse, const Present& present
     }
 
     return d;   // 5. as wanted
+}
+
+uint64_t Matrix::pack() const noexcept
+{
+    uint64_t data = enabled ? 1 : 0;
+    for (size_t i = 0; i < channels.size(); ++i)
+        data |= (uint64_t) std::clamp (channels[i], 0, 16) << (1 + 5 * i);
+    return data;
+}
+
+Matrix Matrix::unpack (uint64_t data) noexcept
+{
+    Matrix matrix;
+    matrix.enabled = (data & 1u) != 0;
+    for (size_t i = 0; i < matrix.channels.size(); ++i)
+        matrix.channels[i] = std::min (16, int ((data >> (1 + 5 * i)) & 31u));
+    return matrix;
+}
+
+bool Matrix::conflict (int bus) const noexcept
+{
+    if (bus < 0 || bus >= 4) return false;
+    for (size_t ch = 0; ch < channels.size(); ++ch)
+        if ((int) ch / 2 != bus && channels[ch] > 0
+            && (channels[ch] == channels[2 * (size_t) bus] || channels[ch] == channels[2 * (size_t) bus + 1]))
+            return true;
+    return false;
+}
+
+void BusMixer::prepare (double rate, uint32_t mask) noexcept
+{
+    int next = 0;
+    for (int c = 0; c < 16; ++c)
+        index[c] = (mask & (1u << c)) ? next++ : -1;
+    step = (float) (1.0 / std::max (1.0, rate * 0.007));
+    fresh = true;
+}
+
+void BusMixer::mix (const Matrix& m, const float* const* src, float* const* out,
+                    int count, int start, int n) noexcept
+{
+    if (n <= 0 || count <= 0 || start < 0 || ! src || ! out) return;
+    // JUCE passes compacted channels. Sum overlapping sends, average L=R mono,
+    // fade changed sends only. Do not silently remap missing outputs to 1/2.
+    for (int c = 0; c < 16; ++c)
+    {
+        const int dest = index[c];
+        if (dest < 0 || dest >= count || out[dest] == nullptr) continue;
+        auto* y = out[dest] + start;
+        for (size_t j = 0; j < m.channels.size(); ++j)
+        {
+            const float target = m.channels[j] == c + 1 ? (m.channels[j ^ 1] == c + 1 ? 0.5f : 1.0f) : 0.0f;
+            float& g = gains[j][c];
+            if (fresh) g = target;
+            if (! src[j] || (g <= 0 && target <= 0)) continue;
+            for (int i = 0; i < n; ++i)
+            {
+                g += std::clamp (target - g, -step, step);
+                y[i] += src[j][i] * g;
+            }
+        }
+        for (int i = 0; i < n; ++i)
+            y[i] = std::isfinite (y[i]) ? std::clamp (y[i], -1.0f, 1.0f) : 0.0f;
+    }
+    fresh = false;
 }
 
 } // namespace routing

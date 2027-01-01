@@ -35,6 +35,15 @@ public:
         a2 = (1.0 - alpha) / a0;
     }
 
+    void setNotch (double rate, double hz, double q) noexcept
+    {
+        const double w = 2.0 * kPi * hz / rate;
+        const double alpha = std::sin (w) / (2.0 * q);
+        b0 = b2 = 1.0 / (1.0 + alpha);
+        a1 = b1 = -2.0 * std::cos (w) * b0;
+        a2 = (1.0 - alpha) * b0;
+    }
+
     inline double process (double x) noexcept
     {
         const double y = b0 * x + z1;

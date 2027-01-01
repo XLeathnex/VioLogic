@@ -157,6 +157,8 @@ public:
 
     // 2.3: while frozen, the wheel and a drag move through the history (otherwise the parent gets the wheel)
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
 
@@ -219,6 +221,8 @@ private:
     void paintTimeGrid (juce::Graphics&, const Layout&);
     void paintBands (juce::Graphics&, const Layout&);       // 2.3: the output layers behind both graphs
     void paintSilentReasons (juce::Graphics&, const Layout&);   // 2.3: the red band's reasons, over the grid
+    int silentFrameAt (const Layout&, juce::Point<float>) const;
+    int hoverReasonAge = -1;
     void paintPitch (juce::Graphics&, const Layout&);
     void paintVoices (juce::Graphics&, const Layout&, bool onMainRows);   // 2.3: in two passes, see paintPitch
     void paintMainNotes (juce::Graphics&, const Layout&);   // 2.2: bars with the note's name (2.3: orange while sent)

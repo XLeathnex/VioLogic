@@ -123,6 +123,10 @@ AppSettings SettingsStore::load()
     s.calibrationMode = juce::jlimit (0, 1, props.getIntValue (key::calibrationMode, 0));
     s.lastCalibration = props.getValue (key::lastCalibration);
 
+    s.english = props.getBoolValue ("english", false);
+    s.classicPure = props.getBoolValue ("classicPure", true);
+    if (props.containsKey ("audioBuses30"))
+        s.buses = routing::Matrix::unpack ((uint64_t) props.getValue ("audioBuses30").getLargeIntValue());
     s.fullscreen = props.getBoolValue (key::fullscreen, false);
     s.displayZoomX = juce::jlimit (0, 4, props.getIntValue (key::displayZoomX, 2));
     s.displayZoomY = juce::jlimit (0, 4, props.getIntValue (key::displayZoomY, 2));
@@ -176,6 +180,9 @@ void SettingsStore::save (const AppSettings& s)
     props.setValue (key::calibrationMode, juce::jlimit (0, 1, s.calibrationMode));
     props.setValue (key::lastCalibration, s.lastCalibration);
 
+    props.setValue ("english", s.english);
+    props.setValue ("classicPure", s.classicPure);
+    props.setValue ("audioBuses30", juce::String ((juce::int64) s.buses.pack()));
     props.setValue (key::fullscreen, s.fullscreen);
     props.setValue (key::displayZoomX, juce::jlimit (0, 4, s.displayZoomX));
     props.setValue (key::displayZoomY, juce::jlimit (0, 4, s.displayZoomY));

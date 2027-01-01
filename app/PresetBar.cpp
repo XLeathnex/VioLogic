@@ -1,3 +1,4 @@
+#include "Language.h"
 #include "PresetBar.h"
 
 #include "Brand.h"
@@ -8,7 +9,7 @@ namespace
     constexpr int kGroupGap = 16, kButtonGap = 4;
     constexpr int kNameLimit = 60;
 
-    juce::String U (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+    juce::String U (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
 
     juce::String quoted (const juce::String& name)
     {
@@ -125,6 +126,11 @@ void PresetBar::updateTexts()
     if (e != nullptr && modified)
         shown += U (" (ge\xc3\xa4ndert)");
 
+    // Only the empty-slot placeholder is UI text. Stored preset names are user data.
+    if (e != nullptr)
+        lang::keepText (nameButton);
+    else
+        nameButton.getProperties().remove ("vlKeepText");
     nameButton.setButtonText (shown);
     nameButton.setColour (juce::TextButton::textColourOffId, e != nullptr ? brand::colour::text : brand::colour::secondary);
 
@@ -267,7 +273,7 @@ void PresetBar::showMoreMenu()
     menu.addItem (moreRename, U ("Umbenennen \xe2\x80\xa6"), hasCurrent);
     menu.addItem (moreDelete, U ("L\xc3\xb6schen"), hasCurrent);
     menu.addSeparator();
-    menu.addItem (moreFolder, "Preset-Ordner zeigen");
+    menu.addItem (moreFolder, U ("Preset-Ordner zeigen"));
 
     juce::Component::SafePointer<PresetBar> safe (this);
 

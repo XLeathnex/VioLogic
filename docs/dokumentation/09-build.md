@@ -29,7 +29,7 @@ warnungsfrei übersetzt. Mindestziel ist macOS 11.0, die App ist ein Universal B
 
 `violinmidi_tests` ist ein eigener, kleiner Harness ohne Test-Framework
 (`tests/test_main.cpp`, `tests/Harness.h`): eine Tabelle `kTests` mit Name und Funktion, `check()`
-zählt Fehler pro Gruppe, am Ende „N test group(s) run, M failed“. In Version 2.7 laufen **259 Testgruppen**
+zählt Fehler pro Gruppe, am Ende „N test group(s) run, M failed“. In Version 3.0 laufen **274 Testgruppen**
 im Kern. CTest prüft zusätzlich Protokoll und Publisher.
 
 **Prinzip:** Jeder Test erzeugt ein geigenähnliches Signal mit bekannter Tonhöhe
@@ -137,7 +137,7 @@ Linux-Job wäre billig und würde Compiler-Unterschiede früh zeigen.
   und tauscht dann in einem Schritt als `VioLogic.app` im Programme-Ordner; entfernt eine alte
   `ViolinMIDI.app` (bis 1.1) oder `Archet.app` (1.2–1.5); setzt die Versionsauswahl zurück (`--select-version none`).
   `VIOLINMIDI_NO_OPEN` unterdrückt das Öffnen danach (für die CI).
-- **Versionsnummer** steht an genau einer Stelle: `project(ViolinMIDI VERSION 2.7.0)` in
+- **Versionsnummer** steht an genau einer Stelle: `project(ViolinMIDI VERSION 3.0.0)` in
   `CMakeLists.txt`; App, Info.plist und diese Dokumentation lesen sie von dort.
 - **Ablauf einer Release:** Version erhöhen, CHANGELOG-Abschnitt schreiben (er wird zu den
   Release-Notizen und erscheint in der App), README anpassen, auf `main` bringen, Tag `vX.Y.Z` oder

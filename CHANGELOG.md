@@ -2,6 +2,43 @@
 
 Der Abschnitt einer Version erscheint in der App unter Einstellungen, wenn man die Version auswählt.
 
+## 3.0.0
+
+- **Klassisch Pur** ist die neue Standardansicht. Tonhöhe, Pegel, aktuelle Note und
+  Akkord bleiben beim Bearbeiten sichtbar. Unter der Live-Anzeige findest du Eingang,
+  Erkennung, Filter, Tonart, Harmonie und Effekte. Oben wechselst du zwischen
+  Deutsch und Englisch, unten zwischen Klassisch Pur und Klassisch.
+- **Audio Solo, Audio Harmonie, MIDI Solo und MIDI Harmonie** haben eigene Schalter.
+  Freeze zeigt Solo, Harmonie und den Modus Hold oder Step. In Harmonie lassen sich
+  die Stimmen einzeln absenken, stummschalten und im Stereobild platzieren.
+- **A Original / B Neu** vergleicht den ganzen Audio-Harmonizer. A bleibt für
+  bestehende Sounds vorausgewählt. B stabilisiert die Tonverschiebung und
+  öffnet früher für Pizzicato. Mit aktivem Krächzfilter dämpft B zusätzlich
+  besonders scharfe obere Mitten der verschobenen Stimmen.
+- **Vier freie Plätze** folgen dem Harmonizer. Jeder Platz hat einen eigenen
+  Direkt-/Effektregler und Schalter für die Signalwege. Ziehe einen Effekt am Griff
+  oder wähle im Menü „Nach oben“ oder „Nach unten“. Zur Auswahl stehen Korpus,
+  Verzerrung, Fuzz, Phaser, Flanger, Delay, Auto-Wah, EQ, Kompressor, Gate,
+  Notch, Chorus, Hall und Crazy-Grains. MIDI-Effekte nutzen je nach Typ
+  zusätzliche Noten oder Controller am empfangenden Instrument.
+- **Effekt-Presets** speichern die vier freien Plätze unabhängig von Tonart,
+  Geigenprofil und Ausgangsgerät. Zum Ausprobieren stehen Geige pur, Gitarre clean
+  und Gitarre verzerrt bereit.
+- **Einstellungen → Audio** verteilt Solo und Harmonie jeweils vor und nach den
+  freien Effekten als vier Stereo-Busse auf die Kanäle 1 bis 16. Mehrere Busse
+  dürfen denselben Ausgang nutzen. VioLogic weist auf Doppelbelegungen hin.
+- **Erkennung** reagiert früher auf einen neuen Anschlag bei ausklingenden Saiten.
+  Hochpass, Tiefpass und Brummfilter wirken ausschließlich auf die Erkennung.
+  Die Diagnose begründet rote Abschnitte auch bei gesperrten Ausgängen.
+
+**Messungen** mit synthetischen Testtönen ergaben bei sehr kurzen Pizzicati
+158 von 180 erkannten Tönen gegenüber 130 in 2.7. Es gab keine falsche Note.
+Ausfälle blieben auf den beiden tiefsten Saiten. Bei je 24 Testtönen mit 44,1 und
+48 kHz waren die MIDI-Ereignisse und die Stereoausgabe in A mit den Werkseinstellungen
+bytegleich zu 2.7. Die ursprünglichen Einmessaufnahmen standen für einen vollständigen
+Vergleich nicht zur Verfügung. Klang und Latenz am eigenen Instrument hängen vom
+Tonabnehmer, Interface und verwendeten Sound ab.
+
 ## 2.7.0
 
 - **Smart Voicing** spielt standardmäßig Dreiklänge. Die Schalter für 7, 7/9, add9,

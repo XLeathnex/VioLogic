@@ -7,6 +7,7 @@
 #include <iomanip>
 #include <locale>
 #include <sstream>
+#include <type_traits>
 
 namespace vm
 {
@@ -63,6 +64,68 @@ namespace
         f.get = [member] (const E& e) { return static_cast<double> (e.*member); };
         f.set = [member] (E& e, double v) { e.*member = static_cast<float> (v); };
         return f;
+    }
+
+    // The string literals stay valid throughout the life of the table.
+    template <typename T>
+    Field companion (const char* key, T (E::*member)[scale::kMaxVoices], int index, double low, double high)
+    {
+        Field f;
+        f.key = key;
+        f.low = low;
+        f.high = high;
+        f.get = [member, index] (const E& e) { return static_cast<double> ((e.*member)[index]); };
+        if constexpr (std::is_same_v<T, bool>)
+        {
+            f.type = Field::Type::Flag;
+            f.set = [member, index] (E& e, double v) { (e.*member)[index] = v >= 0.5; };
+        }
+        else
+            f.set = [member, index] (E& e, double v) { (e.*member)[index] = static_cast<T> (v); };
+        return f;
+    }
+
+    // Stable keys for the independently addressable slot settings. A raw
+    // knob can mean e.g. dB in one effect and Hz in another. The active
+    // descriptor constrains its physical range at the API boundary.
+    std::vector<Field> withRack (std::vector<Field> fields)
+    {
+        static constexpr const char* keys[4][15] = {
+            { "fx2Type", "fx2Id", "fx2Enabled", "fx2AS", "fx2AH", "fx2MS", "fx2MH", "fx2Mix", "fx2P1", "fx2P2", "fx2P3", "fx2P4", "fx2P5", "fx2P6", "fx2P7" },
+            { "fx3Type", "fx3Id", "fx3Enabled", "fx3AS", "fx3AH", "fx3MS", "fx3MH", "fx3Mix", "fx3P1", "fx3P2", "fx3P3", "fx3P4", "fx3P5", "fx3P6", "fx3P7" },
+            { "fx4Type", "fx4Id", "fx4Enabled", "fx4AS", "fx4AH", "fx4MS", "fx4MH", "fx4Mix", "fx4P1", "fx4P2", "fx4P3", "fx4P4", "fx4P5", "fx4P6", "fx4P7" },
+            { "fx5Type", "fx5Id", "fx5Enabled", "fx5AS", "fx5AH", "fx5MS", "fx5MH", "fx5Mix", "fx5P1", "fx5P2", "fx5P3", "fx5P4", "fx5P5", "fx5P6", "fx5P7" },
+        };
+        fields.push_back (flag ("rackEnabled", &E::rackEnabled));
+        for (int i = 0; i < 4; ++i)
+        {
+            const auto add = [&] (int key, Field::Type type, double lo, double hi, auto get, auto set)
+            {
+                Field f;
+                f.key = keys[i][key];
+                f.type = type;
+                f.low = lo;
+                f.high = hi;
+                f.get = [=] (const E& e) { return (double) get (e.rack[i]); };
+                f.set = [=] (E& e, double v) { set (e.rack[i], v); };
+                fields.push_back (f);
+            };
+            add (0, Field::Type::Whole, 0, (int) FxType::Count - 1,
+                 [] (const FxSlot& t) { return (int) t.type; }, [] (FxSlot& t, double v) { t.type = (FxType) whole (v); });
+            add (1, Field::Type::Whole, 0, 3,
+                 [] (const FxSlot& t) { return t.id; }, [] (FxSlot& t, double v) { t.id = (uint8_t) whole (v); });
+            constexpr bool FxSlot::* flags[] { &FxSlot::enabled, &FxSlot::as, &FxSlot::ah, &FxSlot::ms, &FxSlot::mh };
+            int key = 2;
+            for (auto m : flags)
+                add (key++, Field::Type::Flag, 0, 1, [m] (const FxSlot& t) { return t.*m; },
+                     [m] (FxSlot& t, double v) { t.*m = v >= 0.5; });
+            add (7, Field::Type::Number, 0, 1, [] (const FxSlot& t) { return t.mix; },
+                 [] (FxSlot& t, double v) { t.mix = (float) v; });
+            for (int p = 0; p < 7; ++p)
+                add (8 + p, Field::Type::Number, -120, 20000, [p] (const FxSlot& t) { return t.params[p]; },
+                     [p] (FxSlot& t, double v) { t.params[p] = (float) v; });
+        }
+        return fields;
     }
 
     Field inProfile (Field f)   { f.scope = Field::Scope::profile; return f; }
@@ -123,7 +186,7 @@ namespace
 //==============================================================================
 const std::vector<Field>& table()
 {
-    static const std::vector<Field> list = {
+    static const std::vector<Field> list = withRack ({
         // since 1.0
         choice ("bendMode",      &E::bendMode, 3),
         number ("bendRange",     &E::bendRangeSemis, 0.1, 96.0),
@@ -249,7 +312,53 @@ const std::vector<Field>& table()
         whole  ("smartLow",         &E::smartLow, 0, 127),
         whole  ("smartHigh",        &E::smartHigh, 0, 127),
         flag   ("smartBass",        &E::smartBass),
-    };
+        // 3.0: the monitor explicitly chosen for the preset, the fixed
+        // Audio Harmonizer and the ten independently mixable voices.
+        flag   ("audioSolo",        &E::audioSolo),
+        flag   ("soloExplicit",     &E::soloExplicit),
+        flag   ("slot1AS",          &E::slot1AS),
+        flag   ("slot1AH",          &E::slot1AH),
+        flag   ("harmonizerB",      &E::harmonizerB),
+        number ("slot1Mix",         &E::slot1Mix, 0, 1),
+        companion ("voiceGainDb1", &E::voiceGainDb, 0, -60, 6),
+        companion ("voicePan1", &E::voicePan, 0, -1, 1),
+        companion ("voiceMute1", &E::voiceMute, 0, 0, 1),
+        companion ("voiceGainDb2", &E::voiceGainDb, 1, -60, 6),
+        companion ("voicePan2", &E::voicePan, 1, -1, 1),
+        companion ("voiceMute2", &E::voiceMute, 1, 0, 1),
+        companion ("voiceGainDb3", &E::voiceGainDb, 2, -60, 6),
+        companion ("voicePan3", &E::voicePan, 2, -1, 1),
+        companion ("voiceMute3", &E::voiceMute, 2, 0, 1),
+        companion ("voiceGainDb4", &E::voiceGainDb, 3, -60, 6),
+        companion ("voicePan4", &E::voicePan, 3, -1, 1),
+        companion ("voiceMute4", &E::voiceMute, 3, 0, 1),
+        companion ("voiceGainDb5", &E::voiceGainDb, 4, -60, 6),
+        companion ("voicePan5", &E::voicePan, 4, -1, 1),
+        companion ("voiceMute5", &E::voiceMute, 4, 0, 1),
+        companion ("voiceGainDb6", &E::voiceGainDb, 5, -60, 6),
+        companion ("voicePan6", &E::voicePan, 5, -1, 1),
+        companion ("voiceMute6", &E::voiceMute, 5, 0, 1),
+        companion ("voiceGainDb7", &E::voiceGainDb, 6, -60, 6),
+        companion ("voicePan7", &E::voicePan, 6, -1, 1),
+        companion ("voiceMute7", &E::voiceMute, 6, 0, 1),
+        companion ("voiceGainDb8", &E::voiceGainDb, 7, -60, 6),
+        companion ("voicePan8", &E::voicePan, 7, -1, 1),
+        companion ("voiceMute8", &E::voiceMute, 7, 0, 1),
+        companion ("voiceGainDb9", &E::voiceGainDb, 8, -60, 6),
+        companion ("voicePan9", &E::voicePan, 8, -1, 1),
+        companion ("voiceMute9", &E::voiceMute, 8, 0, 1),
+        companion ("voiceGainDb10", &E::voiceGainDb, 9, -60, 6),
+        companion ("voicePan10", &E::voicePan, 9, -1, 1),
+        companion ("voiceMute10", &E::voiceMute, 9, 0, 1),
+        flag ("preHighPass", &E::preHighPass),
+        flag ("preLowPass", &E::preLowPass),
+        flag ("preNotch", &E::preNotch),
+        number ("preHighHz", &E::preHighHz, 20, 200),
+        number ("preLowHz", &E::preLowHz, 1500, 18000),
+        number ("preNotchHz", &E::preNotchHz, 40, 120),
+        number ("preNotchQ", &E::preNotchQ, 2, 40),
+        flag   ("slot1Enabled", &E::slot1Enabled),
+    });
     return list;
 }
 

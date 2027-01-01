@@ -1,4 +1,5 @@
 #include "OctaveShifter.h"
+#include "HarmonizerMix.h"
 
 #include <algorithm>
 #include <cmath>
@@ -47,6 +48,7 @@ void OctaveShifter::prepare (double sampleRate)
 
     limRelease = std::exp (-1.0 / (kLimitReleaseMs * 0.001 * fs));
     clipHoldSamples = (int) (kClipHoldSec * fs);
+    changeStep = (float) (1.0 / (0.020 * fs));
     int hold = 1;
     while (hold < (int) (kHoldSec * fs) + 8)
         hold <<= 1;
@@ -60,6 +62,7 @@ void OctaveShifter::prepare (double sampleRate)
     loopRootL.assign (loopL.size(), 0);
     loopRootR.assign (loopR.size(), 0);
     effects.prepare (fs);
+    resonance.prepare (fs);
     reset();
 }
 
@@ -86,7 +89,10 @@ void OctaveShifter::reset() noexcept
     muted = false;   // 2.3
     muteGain = 1.0f;
     first = true;
+    wasSplit = false;
+    comparison = 0;
     effects.reset();
+    resonance.reset();
     limEnv = 0.0;
     clipHold = 0;
     std::fill (holdL.begin(), holdL.end(), 0.0f);
@@ -207,10 +213,19 @@ float OctaveShifter::read (const std::vector<float>& line, double delay) const n
     const int i0 = (int) base;
     const float frac = (float) (at - base);
     const float a = line[(size_t) (i0 & mask)], b = line[(size_t) ((i0 + 1) & mask)];
-    return a + (b - a) * frac;
+    const float linear = a + (b - a) * frac;
+    if (comparison <= 0)
+        return linear;
+    // The existing two-sample read margin accommodates both neighbours.
+    // B reduces the high-frequency droop of a fractional linear read.
+    const float p = line[(size_t) ((i0 - 1) & mask)], q = line[(size_t) ((i0 + 2) & mask)];
+    const float cubic = a + 0.5f * frac * (b - p + frac *
+        (2 * p - 5 * a + 4 * b - q + frac * (3 * (a - b) + q - p)));
+    return linear + comparison * (cubic - linear);
 }
 
-void OctaveShifter::process (const float* input, float* left, float* right, int numSamples, const Settings& s, const float* dryInput) noexcept
+void OctaveShifter::process (const float* input, float* left, float* right, int numSamples, const Settings& s,
+                            const float* dryInput, bool split) noexcept
 {
     if (numSamples <= 0)
         return;
@@ -242,13 +257,17 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
         panR[v] = v < kShifts ? voices[v].gR : rootR;
     }
     const int pairs = (count + 1) / 2;
+    int shifted = 0;
     for (int i = 0; i < count; ++i)
     {
         const float width = count == 1 ? 0.5f : (float) ((i >> 1) + 1) / (float) pairs;
-        const float pan = spread * width * ((i & 1) == 0 ? -1.0f : 1.0f);
+        const float automatic = spread * width * ((i & 1) == 0 ? -1.0f : 1.0f);
+        const bool root = order[i] == kShifts;
+        const float pan = root ? automatic : companion::pan (s, shifted, automatic);
+        const float level = root ? 1.0f : companion::gain (s, shifted++);
         const double theta = ((double) pan + 1.0) * 0.25 * kPi;
-        panL[order[i]] = (float) (std::sqrt (2.0) * std::cos (theta));
-        panR[order[i]] = (float) (std::sqrt (2.0) * std::sin (theta));
+        panL[order[i]] = level * (float) (std::sqrt (2.0) * std::cos (theta));
+        panR[order[i]] = level * (float) (std::sqrt (2.0) * std::sin (theta));
     }
 
     for (int v = 0; v < kShifts; ++v)
@@ -264,13 +283,17 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
     }
 
     const float offsetTarget = clampf (s.harmonyOffset, -0.5f, 0);
-    const bool fx = effects.configure (s);
+    if (split != wasSplit)
+        effects.reset();
+    wasSplit = split;
+    const bool fx = ! split && ! s.rackEnabled && effects.configure (s);
     if (first)
     {
         offset = offsetTarget;
         gain = gainTarget;
         dryLevel = dryTarget;
         trimGain = trim;
+        comparison = s.harmonizerB ? 1.0f : 0.0f;
         first = false;
     }
 
@@ -310,7 +333,9 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
         lines[2][w] = (float) aa[1][1].process (aa[1][0].process (x));
         written = (written + 1) & mask;
 
-        gate = sounding ? std::min (1.0f, gate + attack) : std::max (0.0f, gate - stopFade);
+        comparison = s.harmonizerB ? std::min (1.0f, comparison + changeStep)
+                                   : std::max (0.0f, comparison - changeStep);
+        gate = sounding ? std::min (1.0f, gate + attack * (1.0f + 0.6f * comparison)) : std::max (0.0f, gate - stopFade);
         // 2.3: a freeze loops only voices that sounded unmuted for the lead-in (not the dip of a mute)
         heard = sounding && ! muted ? std::min (heardMax, heard + 1) : 0;
         // the voices come back only with a sounding note (or once they are silent anyway): the release
@@ -324,7 +349,7 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
         trimGain += (trim - trimGain) * smooth;
         dryLevel += (dryTarget - dryLevel) * smooth;
 
-        const float d = dry * dryLevel;
+        const float d = split ? 0.0f : dry * dryLevel;
         float outL = 0.0f, outR = 0.0f;   // the voices (and the root), before gain and trim
 
         rootLevel = rootVoice ? std::min (1.0f, rootLevel + fade) : std::max (0.0f, rootLevel - fade);
@@ -427,6 +452,7 @@ void OctaveShifter::process (const float* input, float* left, float* right, int 
         // once and recovers over ~80 ms; below -3 dBFS nothing happens.
         // The unattenuated chord drives the limiter. The live and held
         // roots are both excluded from the offset.
+        resonance.process (outL, outR, s, comparison, baseL, baseR);
         const double reference = std::max (std::abs (outL), std::abs (outR));
         double wl = outL + offset * (outL - baseL), wr = outR + offset * (outR - baseR);
         if (! (std::abs (wl) < 1.0e6) || ! (std::abs (wr) < 1.0e6))

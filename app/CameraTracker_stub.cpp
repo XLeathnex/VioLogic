@@ -1,4 +1,5 @@
 // CameraTracker where there is no camera support (everything but macOS).
+#include "Language.h"
 #include "CameraTracker.h"
 
 struct CameraTracker::Native {};
@@ -17,7 +18,7 @@ bool CameraTracker::isRunning() const                 { return false; }
 
 juce::String CameraTracker::error() const
 {
-    return juce::String::fromUTF8 ("Die Kamera-Steuerung gibt es nur auf dem Mac.");
+    return lang::tr (juce::String::fromUTF8 ("Die Kamera-Steuerung gibt es nur auf dem Mac."));
 }
 
 void CameraTracker::setTracking (const Tracking&)                {}

@@ -2,6 +2,8 @@
 
 #include "AudioPanel.h"
 #include "Brand.h"
+#include "Studio.h"
+#include "Language.h"
 #include "CameraPanel.h"
 #include "Chord.h"
 #include "DescribedMenu.h"
@@ -30,26 +32,22 @@ namespace
     constexpr int kWidth = layout::kWidth, kHeight = layout::kHeight;
     constexpr int kHeaderHeight = layout::kHeaderHeight;
     constexpr int kStatusHeight = layout::kStatusHeight;
-    constexpr int kMargin = 24, kColumnGap = 28;
+    constexpr int kMargin = 24;
     constexpr int kTitleHeight = 18, kTitleGap = 12, kNameHeight = 16, kNameGap = 6, kControlHeight = 24, kItemGap = 12;
     constexpr int kItemsPerColumn = 5;
     constexpr int kColumnsBand = 20 + kTitleHeight + kTitleGap + kItemsPerColumn * (kNameHeight + kNameGap + kControlHeight + kItemGap);
     static_assert (kColumnsBand == layout::kColumnsBand, "the columns band of the window plan");
     static_assert (kHeaderHeight + layout::kDisplayHeight + kColumnsBand + kStatusHeight == kHeight, "the window is header, display, columns and status line");
     constexpr int kFullscreenButtonSize = 30;
-    constexpr int kPageSwitchTop = 8, kPageSwitchWidth = 360, kPageSwitchHeight = 24;   // paged columns (fullscreen with the dock)
-    constexpr int kPagedTitleTop = 40;
-    static_assert (kPagedTitleTop + kTitleHeight + kTitleGap + kItemsPerColumn * (kNameHeight + kNameGap + kControlHeight + kItemGap) == layout::kPagedColumnsBand,
-                   "the paged band is the page switch and five items");
     constexpr int kTimerHz = 30;
-    constexpr int kMpeItem = 17;   // the entry after the sixteen channels
+    constexpr int kMpeItem = 17;
     constexpr int kLowerZoneItem = 19, kLowerZoneYItem = 20;
     constexpr int kMidiOffItem = 18;   // 2.2: "Aus" in both channel boxes (Settings::midiMain / midiHarmony off)
     constexpr int kDoubleOnMainItem = 19;   // 2.3: "Hauptkanal" in the Double-String channel box (Settings::doubleChannel 0)
     // 2.3: the voicing menu after the types (ids 1 .. 13): its commands and the own voicings
     constexpr int kSmartVoicingItem = 89, kVoicingSaveItem = 90, kVoicingRenameItem = 91, kVoicingDeleteItem = 92;
     constexpr int kOwnVoicingFirst = 101;
-    constexpr int kEmblemSize = 30, kBrandGap = 8, kBrandWidth = 132;   // the emblem and word mark at the left of the header
+    constexpr int kEmblemSize = 30, kBrandGap = 8, kBrandWidth = 104;   // the emblem and word mark at the left of the header
     constexpr float kWordMarkHeight = 17.0f;
 
     /** What the tracking filter callout shows for these settings. */
@@ -251,6 +249,8 @@ MainComponent::MainComponent (const Options& o) : options (o)
     }
     store = std::make_unique<SettingsStore> (*settingsFile);
     settings = store->load();
+    if (juce::JUCEApplicationBase::getCommandLineParameterArray().contains ("--english")) settings.english = true;
+    lang::english (settings.english);
 
     // --- presets: readable files next to the settings file
     presets = std::make_unique<PresetStore> (settingsFile->getFile().getParentDirectory().getChildFile ("Presets"));
@@ -280,7 +280,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
     // 2.1: the automatic calibration (spec 6, word for word)
     calibrateButton.setButtonText (U ("Einmessen \xe2\x80\xa6"));
     calibrateButton.setTooltip (U ("F\xc3\xbchrt dich durch 7 Spielschritte (im Profimodus 8) zur Kalibrierung von Geige und Harmonizer. Der Normalmodus stellt alle "
-                                   "Regler automatisch ein; der Profimodus erstellt zus\xc3\xa4tzlich eine Diagnose-Aufnahme f\xc3\xbcr Claude."));
+                                   "Regler automatisch ein; der Profimodus erstellt zus\xc3\xa4tzlich eine Diagnose-Aufnahme f\xc3\xbcr die Auswertung."));
     calibrateButton.setWantsKeyboardFocus (false);
     calibrateButton.onClick = [this] { showCalibration(); };
     addAndMakeVisible (calibrateButton);
@@ -754,7 +754,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
     addColumn ("MIDI");
     // 2.2: MIDI-Kanal | Harmonie-Kanal in one row
     setupName (channelsName, "MIDI-Kanal");
-    channelsName.setSecond ("Harmonie-Kanal", 86);
+    channelsName.setSecond ("Harmonie-Kanal", 99);
     for (int channel = 1; channel <= 16; ++channel)
         channelBox.addItem ("Kanal " + juce::String (channel), channel);
     channelBox.addSeparator();
@@ -771,7 +771,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
                              "MPE-Modus (MIDI Polyphonic Expression): Sendet jede Note auf einem eigenen MIDI-Kanal (2\xe2\x80\x93" "16) mit \xc2\xb1" "48 Halbt\xc3\xb6nen Pitch-Bend. "
                              "Verhindert Tonh\xc3\xb6henspr\xc3\xbcnge bei \xc3\xbc" "berlappenden Legato-B\xc3\xb6gen und erm\xc3\xb6glicht unabh\xc3\xa4ngiges Vibrato sowie Glissandi pro Stimme "
                              "in MPE-f\xc3\xa4higen Synthesizern. Aus: keine MIDI-Hauptstimme, alles andere l\xc3\xa4uft weiter."));
-    channelsRow.set (channelBox, triadChannelBox, 86, true);   // 2.2
+    channelsRow.set (channelBox, triadChannelBox, 99, true);   // 2.2
     addAndMakeVisible (channelsRow);
     addItem (channelsName, channelsRow);
 
@@ -865,25 +865,54 @@ MainComponent::MainComponent (const Options& o) : options (o)
     diagnosisButton.onClick = [this] { host.diagnosis().save (this); };
     addAndMakeVisible (diagnosisButton);
 
-    // --- 2.1: the page switch of the paged columns (fullscreen with the camera docked on a narrow screen)
-    const juce::String pageNames[2] = { U ("Eingang \xc2\xb7 Erkennung \xc2\xb7 Tonh\xc3\xb6he"), U ("Tonart \xc2\xb7 Harmonie \xc2\xb7 MIDI") };
-    for (int i = 0; i < 2; ++i)
+    for (int i = 0; i < 4; ++i)
     {
-        auto& b = pageButtons[i];
-        b.setButtonText (pageNames[i]);
-        b.setTooltip (U ("Neben der Kamera ist nur Platz f\xc3\xbcr drei Spalten: Hier wird zwischen den beiden H\xc3\xa4lften umgeschaltet."));
-        b.setClickingTogglesState (true);
-        b.setRadioGroupId (30);
-        b.setConnectedEdges (i == 0 ? juce::Button::ConnectedOnRight : juce::Button::ConnectedOnLeft);
+        auto& b = lanes[i];
+        addAndMakeVisible (b);
         b.setWantsKeyboardFocus (false);
-        b.onClick = [this, i] { if (pageButtons[i].getToggleState()) showPage (i); };
-        pageRow.add (b);
+        b.onClick = [this, i] { toggleLane (i); };
+        const auto tone = (i % 2 == 0 ? colour::emerald : colour::problem);
+        b.setColour (juce::TextButton::buttonOnColourId, colour::display.interpolatedWith (tone, 0.22f));
+        b.setColour (juce::TextButton::textColourOnId, tone.brighter (0.32f));
+        b.setColour (juce::TextButton::textColourOffId, colour::secondary);
     }
-    page = juce::jlimit (0, 1, options.page);
-    pageButtons[page].setToggleState (true, juce::dontSendNotification);
-    addChildComponent (pageRow);
-
+    for (auto* b : { &freezeSoloButton, &freezeHarmonyButton, &freezeLabel })
+    {
+        setSwitchStyle (*b, SwitchStyle::plain);
+        b->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff23556c));
+        b->setColour (juce::TextButton::textColourOnId, juce::Colour (0xffa4e6ff));
+    }
+    addAndMakeVisible (freezeLabel);
+    freezeLabel.onClick = [this]
+    {
+        settings.engine.freezeSolo = settings.engine.freezeHarmony = false;
+        applySettingsToControls();
+    };
+    addAndMakeVisible (languageButton);
+    languageButton.onClick = [this]
+    {
+        settings.english = ! settings.english;
+        lang::english (settings.english);
+        lang::translateTree (*this);
+        syncLanes();
+        studio->sync();
+        saveSettings();
+        repaint();
+    };
+    addAndMakeVisible (styleButton);
+    styleButton.onClick = [this]
+    {
+        settings.classicPure = ! settings.classicPure;
+        syncLanes();
+        studio->sync();
+        saveSettings();
+    };
+    page = juce::jlimit (0, 5, options.page);
+    studio = std::make_unique<Studio> (*this, settingsFile->getFile().getParentDirectory());
+    addAndMakeVisible (*studio);
+    studio->show (page);
     applySettingsToControls();
+    lang::translateTree (*this);
     setSize (kWidth, kHeight);
 
     // The preset of the last session is shown again, marked if the settings have moved on since.
@@ -1357,7 +1386,7 @@ void MainComponent::pushSettings()
     // Switched on: the harmonizer needs somewhere to play (device changes reconcile by themselves).
     if (host.wetRequired())
         settings.dryThrough = false;
-    host.vmpPort.enable (e.enabled && settings.vmp, settings.vmpContext, settings.dryThrough);
+    host.vmpPort.enable (e.enabled && settings.vmp, settings.vmpContext, settings.dryThrough && ! settings.buses.enabled);
     if ((e.rendersAudio() || settings.dryThrough) && ! harmonizerWasOn)
         reconcileAudio();
     harmonizerWasOn = e.rendersAudio() || settings.dryThrough;
@@ -1424,6 +1453,8 @@ void MainComponent::pushSettings()
     midiButton.setToggleState (midiOutputsOn(), quiet);   // 2.3
     midiButton.setButtonText (midiOutputsOn() ? "MIDI an" : "MIDI aus");
     refreshFreezeButton();
+    syncLanes();
+    if (studio != nullptr) studio->sync();
     octaveButton.setButtonText (juce::String (e.jumpGuard ? "Sprungschutz an" : "Sprungschutz aus") + U (" \xc2\xb7 ")
                                 + milliseconds (e.bridgeMs) + U (" \xe2\x80\xa6"));
     if (e.doubleString)   // 2.2
@@ -1747,8 +1778,16 @@ void MainComponent::showSettings()
 
     juce::DialogWindow::LaunchOptions launch;
     launch.content.setOwned (new SettingsPanel (deviceManager, updates, remote, options.settingsPage, &host.diagnosis(),
-        new VmpPanel (settings, host.vmpPort, [this] { pushSettings(); }, [this] { return host.wetRequired(); }),
-        new MidiTxPanel (host, settings)));
+        new VmpPanel (settings, host.vmpPort, [this] { pushSettings(); }, [this] { return host.wetRequired() || settings.buses.enabled; }),
+        new MidiTxPanel (host, settings),
+        new BusPanel ([this] { return harmonizerOutput(); },
+            [this] (const juce::String& name, int pair, const routing::Matrix& m)
+            {
+                settings.buses = m;
+                host.setBuses (m);
+                applyHarmonizerOutput (name, pair);
+                pushSettings();
+            })));
     options.settingsPage = 0;
     launch.dialogTitle = "Einstellungen";
     launch.dialogBackgroundColour = colour::window;
@@ -2143,12 +2182,12 @@ AudioPanel* MainComponent::audioPanelIn (juce::Component* content)
 
 float MainComponent::audioPanelFit() const
 {
-    const auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds());
-    if (display == nullptr)
+    const auto* screen = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds());
+    if (screen == nullptr)
         return 1.0f;
     const float view = juce::Component::getApproximateScaleFactorForComponent (this);   // fullscreen scales the dialog too
     const float need = (float) AudioPanel::kHeight * view;
-    const float room = (float) display->userArea.getHeight() - 52.0f;   // the title bar and the 12 px JUCE keeps free around it
+    const float room = (float) screen->userArea.getHeight() - 52.0f;   // the title bar and the 12 px JUCE keeps free around it
     return need > room && room > 300.0f ? room / need : 1.0f;
 }
 
@@ -2179,6 +2218,12 @@ void MainComponent::showAudioPanel (AudioPanel::Page pageToShow)
         if (safeThis == nullptr)
             return;
         auto& engine = safeThis->settings.engine;
+        const bool startHarmony = v.on && ! engine.audioHarmony && ! engine.triad;
+        if (startHarmony)
+        {
+            engine.midiHarmony = false;
+            engine.triad = true;
+        }
         engine.audioHarmony = v.on;
         engine.formantCurve = v.formant;
         engine.hiCutCurve = v.hiCut;
@@ -2187,6 +2232,11 @@ void MainComponent::showAudioPanel (AudioPanel::Page pageToShow)
         engine.vibratoCoupling = v.vibratoCoupling;
         engine.stereoSpread = v.stereoSpread;
         engine.harmonyGainDb = v.harmonyGainDb;
+        if (engine.dryKill != v.dryKill)
+        {
+            engine.soloExplicit = true;
+            engine.audioSolo = ! v.dryKill;
+        }
         engine.dryKill = v.dryKill;
         engine.harmonyTrimDb = v.harmonyTrimDb;      // 2.2
         engine.harmonyLevelCurve = v.level;          // 2.2: the profile's, saved with it
@@ -2194,7 +2244,8 @@ void MainComponent::showAudioPanel (AudioPanel::Page pageToShow)
         engine.piezoTame = v.piezoTame;                    // 2.4
         engine.lowPresenceDb = v.lowPresenceDb;
         v.applyEffects (engine);
-        safeThis->pushSettings();
+        if (startHarmony) safeThis->applySettingsToControls();
+        else safeThis->pushSettings();
 
         if (safePanel != nullptr)
         {
@@ -2267,6 +2318,7 @@ void MainComponent::protectMonitor()
     if (output.isEmpty())
         if (auto* type = deviceManager.getCurrentDeviceTypeObject())
             output = type->getDeviceNames (false)[type->getDefaultDeviceIndex (false)];
+    host.setBuses (settings.buses);
     host.setBlackHoleSelected (routing::blackHole (output.toStdString()));
     if (host.wetRequired())
         settings.dryThrough = false;
@@ -2374,7 +2426,8 @@ void MainComponent::reconcileAudio()
     wish.input = wantedInput.toStdString();
     wish.output = settings.harmonizerOutputDevice.toStdString();
     wish.pair = settings.harmonizerOutputPair;
-    wish.harmonizerOn = settings.engine.rendersAudio() || settings.dryThrough;
+    wish.multiOut = settings.buses.enabled;
+    wish.harmonizerOn = settings.engine.rendersAudio() || settings.dryThrough || wish.multiOut;
 
     routing::InUse inUse;
     if (device != nullptr)
@@ -2385,7 +2438,7 @@ void MainComponent::reconcileAudio()
         {
             inUse.output = setup.outputDeviceName.toStdString();
             inUse.outputChannels.first = active.findNextSetBit (0);
-            inUse.outputChannels.count = juce::jmin (2, active.countNumberOfSetBits());
+            inUse.outputChannels.count = active.countNumberOfSetBits();
         }
     }
 
@@ -2516,7 +2569,9 @@ void MainComponent::applyHarmonizerOutput (const juce::String& device, int pair)
 AudioPanel::Output MainComponent::harmonizerOutput() const
 {
     AudioPanel::Output o;
-    o.wetRequired = host.wetRequired();
+    o.matrix = settings.buses;
+    o.notice = outputError;
+    o.wetRequired = host.wetRequired() && !settings.buses.enabled;
     if (auto* type = deviceManager.getCurrentDeviceTypeObject())
     {
         o.devices = type->getDeviceNames (false);
@@ -2545,6 +2600,7 @@ AudioPanel::Output MainComponent::harmonizerOutput() const
             o.pairDetails.add (parts.joinIntoString (U (" \xc2\xb7 ")));
         }
     }
+    o.available = o.chosenMissing ? 0 : outputChannelCount (o.chosen.isNotEmpty() ? o.chosen : o.systemDefault);
     o.clocksDiffer = routing::clocksDiffer (o.inputDevice.toStdString(), o.outputDevice.toStdString());
     return o;
 }
@@ -4022,6 +4078,8 @@ void MainComponent::timerCallback()
     // Exactly one snapshot per tick: taking it resets the peak and the level band, so every part
     // that needs the meters gets them from here (critique 2.6).
     const AudioHost::Meters m = options.demo ? demoMeters() : host.takeMeters();
+    const float gainForDisplay = juce::Decibels::decibelsToGain (settings.engine.inputGainDb);
+    studio->meters (gainForDisplay * m.inputPeak, gainForDisplay * m.inputRms, m.active, m.levelDb);
     const auto& e = settings.engine;
     if (calibration != nullptr)
         calibration->liveMeters (m);   // the wizard's level and the take's counter
@@ -4234,18 +4292,18 @@ void MainComponent::updateStatus (const AudioHost::Meters& m)
                       + juce::String (m.blockSize) + " Samples (~" + decimalComma (1000.0 * m.blockSize / m.sampleRate, 1) + " ms)";
             }
 
-            juce::String input = options.demo ? juce::String ("Demo") : juce::String ("Ohne Audio");
+            juce::String input = options.demo ? juce::String ("Demo") : lang::tr ("Ohne Audio");
             if (auto* device = deviceManager.getCurrentAudioDevice(); device != nullptr && m.running && ! options.demo)
                 input = device->getName();
             if (audio.isNotEmpty())
                 input << U ("  \xc2\xb7  ") << audio;
 
             text = input + U ("   \xe2\x86\x92   MIDI-Ausgang \xe2\x80\x9e") + settings.midiPortName + U ("\xe2\x80\x9c, ")
-                 + (e.mpe ? U ("MPE auf Kanal 2\xe2\x80\x93" "16") : "Kanal " + juce::String (e.midiChannel));
+                 + (e.mpe ? U ("MPE auf Kanal 2\xe2\x80\x93" "16") : (lang::english() ? "Channel " : "Kanal ") + juce::String (e.midiChannel));
             if (e.triad && e.midiHarmony && e.lowerZone())
-                text << ", Harmonie MPE";
+                text << (lang::english() ? ", MPE harmony" : ", Harmonie MPE");
             else if (e.triad && e.midiHarmony)
-                text << ", Harmonie auf Kanal " << e.triadChannel;
+                text << (lang::english() ? ", harmony on channel " : ", Harmonie auf Kanal ") << e.triadChannel;
         }
     }
 
@@ -4270,7 +4328,6 @@ void MainComponent::paint (juce::Graphics& g)
     if (! dockArea.isEmpty())
         g.fillRect (dockArea.getX() - layout::kDockRule, kHeaderHeight, layout::kDockRule, getHeight() - kHeaderHeight - kStatusHeight);
 
-    paintColumns (g);
     paintStatus (g);
 }
 
@@ -4295,15 +4352,6 @@ void MainComponent::paintHeader (juce::Graphics& g)
     g.fillRect (0, kHeaderHeight - 1, getWidth(), 1);
 }
 
-void MainComponent::paintColumns (juce::Graphics& g)
-{
-    g.setFont (font (13.0f, true));
-    g.setColour (colour::text);
-    for (const auto& column : columns)
-        if (! column.bounds.isEmpty())   // the hidden page's columns have none
-            g.drawText (column.title, column.bounds.withHeight (kTitleHeight), juce::Justification::centredLeft);
-}
-
 void MainComponent::paintStatus (juce::Graphics& g)
 {
     const int sy = getHeight() - kStatusHeight;
@@ -4311,7 +4359,7 @@ void MainComponent::paintStatus (juce::Graphics& g)
     g.fillRect (0, sy, getWidth(), 1);
     g.setColour (statusIsProblem ? colour::problem : colour::secondary);
     g.setFont (font (12.5f));
-    const int textRight = (updateButton.isVisible() ? updateButton.getX() : diagnosisButton.getX()) - 16;   // 2.3
+    const int textRight = (updateButton.isVisible() ? updateButton.getX() : styleButton.getX()) - 16;   // 2.3
     g.drawText (statusText, kMargin, sy, textRight - kMargin, kStatusHeight, juce::Justification::centredLeft, true);
 }
 
@@ -4348,7 +4396,9 @@ void MainComponent::layoutHeader (juce::Rectangle<int> header)
     headerRow.removeFromRight (8);
     performanceButton.setBounds (headerRow.removeFromRight (kFullscreenButtonSize));   // 2.2
     headerRow.removeFromRight (8);                                                     // 2.2
-    cameraButton.setBounds (headerRow.removeFromRight (108));
+    languageButton.setBounds (headerRow.removeFromRight (46));
+    headerRow.removeFromRight (8);
+    cameraButton.setBounds (headerRow.removeFromRight (102));
     headerRow.removeFromRight (8);
     audioButton.setBounds (headerRow.removeFromRight (176));
     headerRow.removeFromRight (8);
@@ -4365,6 +4415,8 @@ void MainComponent::layoutStatus (juce::Rectangle<int> line)
     settingsButton.setBounds (status.removeFromRight (116));
     status.removeFromRight (8);
     diagnosisButton.setBounds (status.removeFromRight (150));   // 2.3
+    status.removeFromRight (8);
+    styleButton.setBounds (status.removeFromRight (105));
     status.removeFromRight (8);
     if (updateButton.isVisible())
         updateButton.setBounds (status.removeFromRight (124));
@@ -4392,23 +4444,77 @@ void MainComponent::layoutDisplay (juce::Rectangle<int> displayArea)
     tuneMeter.setBounds (display.tuningArea().translated (displayArea.getX(), displayArea.getY()));   // 2.4
     placeOverlays();
 
-    // Under the note: detection and MIDI, then the two freezes and the mode.
-    const int buttonsWidth = LiveDisplay::kNoteWidth - 2 * kMargin;
-    auto freezeRow = juce::Rectangle<int> (displayArea.getX() + kMargin, displayArea.getBottom() - kMargin - 26, buttonsWidth, 26);
+    auto row = juce::Rectangle<int> (displayArea.getX() + 12, displayArea.getBottom() - 101, LiveDisplay::kNoteWidth - 24, 21);
+    for (int i = 0; i < 3; ++i)
     {
-        // 2.3: the master switch as wide as its longer text, "MIDI an/aus" beside it
-        auto top = freezeRow.translated (0, -32).withHeight (26);
-        const auto f = getLookAndFeel().getTextButtonFont (masterButton, 26);
-        const int master = juce::roundToInt (juce::GlyphArrangement::getStringWidth (f, "Erkennung aus")) + 22;
-        masterButton.setBounds (top.removeFromLeft (juce::jmin (master, (top.getWidth() - 6) * 3 / 5)));
-        top.removeFromLeft (6);
-        midiButton.setBounds (top);
+        (i == 0 ? masterButton : lanes[2*i-2]).setBounds (row.withWidth (110));
+        (i == 0 ? midiButton : lanes[2*i-1]).setBounds (row.withTrimmedLeft (115));
+        row.translate (0, 24);
     }
-    freezeSoloButton.setBounds (freezeRow.removeFromLeft (52));
-    freezeRow.removeFromLeft (4);
-    freezeModeButton.setBounds (freezeRow.removeFromRight (54));
-    freezeRow.removeFromRight (4);
-    freezeHarmonyButton.setBounds (freezeRow);
+    freezeLabel.setBounds (row.removeFromLeft (68));
+    row.removeFromLeft (3);
+    freezeSoloButton.setBounds (row.removeFromLeft (40));
+    row.removeFromLeft (3);
+    freezeModeButton.setBounds (row.removeFromRight (43));
+    row.removeFromRight (3);
+    freezeHarmonyButton.setBounds (row);
+}
+
+void MainComponent::toggleLane (int i)
+{
+    auto& e = settings.engine;
+    if (i == 0)
+    {
+        e.audioSolo = ! e.soloEnabled();
+        e.soloExplicit = true;
+        if (e.audioSolo) e.dryKill = false;
+    }
+    if (i == 1)
+    {
+        e.audioSolo = e.soloEnabled();
+        e.soloExplicit = true;
+        if (! e.triad) e.midiHarmony = false;
+        e.audioHarmony = ! (e.triad && e.audioHarmony);
+        if (e.audioHarmony) e.triad = true;
+    }
+    if (i == 2) e.midiMain = ! e.midiMain;
+    if (i == 3)
+    {
+        if (! e.triad)
+        {
+            e.audioSolo = e.soloEnabled();
+            e.soloExplicit = true;
+            e.audioHarmony = false;
+        }
+        e.midiHarmony = ! (e.triad && e.midiHarmony);
+        if (e.midiHarmony) e.triad = true;
+    }
+    applySettingsToControls();
+}
+
+void MainComponent::syncLanes()
+{
+    const auto& e = settings.engine;
+    const bool states[] = { e.soloEnabled(), e.triad && e.audioHarmony, e.midiMain, e.triad && e.midiHarmony };
+    const char* names[] = { "Audio Solo", "Audio Harmonie", "MIDI Solo", "MIDI Harmonie" };
+    const char* tips[] = { "Originalstimme auf die Audioausgänge legen. Der Mix der einzelnen Effekte bleibt erhalten.",
+                           "Harmoniestimmen als Audio ausgeben. Aktiviert bei Bedarf die Harmonie.",
+                           "Die gespielte Note auf dem MIDI-Hauptkanal ausgeben.",
+                           "Harmoniestimmen per MIDI ausgeben. Aktiviert bei Bedarf die Harmonie." };
+    for (int i = 0; i < 4; ++i)
+    {
+        lanes[i].setButtonText (U (states[i] ? "●  " : "○  ") + lang::tr (names[i]));
+        lanes[i].setToggleState (states[i], juce::dontSendNotification);
+        lanes[i].setTooltip (lang::tr (U (tips[i])));
+    }
+    const bool frozen = e.freezeSolo || e.freezeHarmony;
+    freezeLabel.setToggleState (frozen, juce::dontSendNotification);
+    freezeLabel.setButtonText (lang::tr (frozen ? "Freeze an" : "Freeze aus"));
+    freezeLabel.setTooltip (lang::tr (U ("Beide gehaltenen Stimmen freigeben. Solo und Harmonie lassen sich einzeln halten.")));
+    languageButton.setButtonText (settings.english ? "EN" : "DE");
+    languageButton.setTooltip (settings.english ? "Language · Switch to German" : U ("Sprache · Auf Englisch umschalten"));
+    styleButton.setButtonText (lang::tr (settings.classicPure ? "Klassisch Pur" : "Klassisch"));
+    styleButton.setTooltip (lang::tr (U ("Zwischen Klassisch und Klassisch Pur wechseln. Die Anordnung bleibt gleich.")));
 }
 
 void MainComponent::placeOverlays()
@@ -4424,49 +4530,13 @@ void MainComponent::placeOverlays()
 
 void MainComponent::layoutColumns (juce::Rectangle<int> band)
 {
-    // Paged (fullscreen with the dock on a narrow screen): three columns at a time and the switch above them.
-    pageRow.setVisible (plan.paged);
-    if (plan.paged)
-        pageRow.setBounds (band.getX() + kMargin, band.getY() + kPageSwitchTop, kPageSwitchWidth, kPageSwitchHeight);
-
-    const int total = (int) columns.size();
-    const int first = plan.paged ? 3 * page : 0;
-    const int n = plan.paged ? juce::jmin (3, total - first) : total;
-    for (int c = 0; c < total; ++c)
-    {
-        const bool shown = c >= first && c < first + n;
-        for (const auto& item : columns[(size_t) c].items)
-            for (auto* part : { static_cast<juce::Component*> (item.name), static_cast<juce::Component*> (item.value), item.control })
-                if (part != nullptr)
-                    part->setVisible (shown);
-        if (! shown)
-            columns[(size_t) c].bounds = {};
-    }
-
-    auto body = band.reduced (kMargin, 0).withTrimmedTop (plan.paged ? kPagedTitleTop : 20);
-    const int width = (body.getWidth() - (n - 1) * kColumnGap) / juce::jmax (1, n);
-
-    for (int c = first; c < first + n; ++c)
-    {
-        auto& column = columns[(size_t) c];
-        column.bounds = body.removeFromLeft (width);
-        body.removeFromLeft (kColumnGap);
-
-        auto inner = column.bounds.withTrimmedTop (kTitleHeight + kTitleGap);
-        for (const auto& item : column.items)
-        {
-            auto nameRow = inner.removeFromTop (kNameHeight);
-            if (item.value != nullptr)
-                item.value->setBounds (nameRow.removeFromRight (70));
-            item.name->setBounds (nameRow);
-            inner.removeFromTop (kNameGap);
-            item.control->setBounds (inner.removeFromTop (kControlHeight));
-            inner.removeFromTop (kItemGap);
-        }
-    }
+    if (studio == nullptr) return;
+    const int width = juce::jmax (band.getWidth(), 1220);
+    const float scale = (float) band.getWidth() / (float) width;
+    studio->setTransform (juce::AffineTransform::scale (scale).translated ((float) band.getX(), (float) band.getY()));
+    studio->setBounds (0, 0, width, (int) ((float) band.getHeight() / scale));
 }
 
-//==============================================================================
 void MainComponent::prepareFullscreen (bool full)
 {
     // Only on a confirmed change of state: a request that does not happen loses nothing.
@@ -4480,7 +4550,6 @@ void MainComponent::prepareFullscreen (bool full)
         cameraBackToWindow = cameraDialog != nullptr;
         if (cameraDialog != nullptr || options.dock || cameraSettings.enabled)
             dockCameraPanel();
-        page = juce::jlimit (0, 1, page);
     }
     else
     {
@@ -4558,10 +4627,8 @@ bool MainComponent::isFullscreenKey (const juce::KeyPress& key)
 
 void MainComponent::showPage (int index)
 {
-    page = juce::jlimit (0, 1, index);
-    pageButtons[page].setToggleState (true, juce::dontSendNotification);
-    resized();
-    repaint();
+    page = juce::jlimit (0, 5, index);
+    studio->show (page);
 }
 
 void MainComponent::launchCallout (std::unique_ptr<juce::Component> content, juce::Component& anchor)

@@ -40,7 +40,7 @@ nur einen C++17-Compiler. So lassen sich Kern, Tests und Werkzeuge auch auf Linu
 ```
 cmake -S . -B build -DVIOLINMIDI_BUILD_APP=OFF -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j2
-./build/violinmidi_tests          # „259 test group(s) run, 0 failed“ (Stand 31.12.2026)
+./build/violinmidi_tests          # „274 test group(s) run, 0 failed“ (Stand 01.01.2027)
 ```
 
 ::: warum

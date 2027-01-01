@@ -27,6 +27,7 @@
 #include "PerformanceView.h"
 #include "PresetBar.h"
 #include "PresetStore.h"
+#include "Language.h"
 #include "ProfileBar.h"
 #include "ProfileStore.h"
 #include "SettingsStore.h"
@@ -47,7 +48,7 @@
 class CameraPanel;
 
 /** UTF-8 text literal to juce::String (the sources contain German text). */
-inline juce::String U (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+inline juce::String U (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
 
 /** Two controls in one row: one of them with a fixed width. */
 class SplitRow final : public juce::Component
@@ -165,6 +166,7 @@ private:
     int width = 80;
 };
 
+class Studio;
 class MainComponent final : public juce::Component,
                             private juce::Timer,
                             private juce::ChangeListener,
@@ -229,7 +231,12 @@ public:
     /** "--selftest" (2.6): pedal mappings and the Hold / Step selector, without MIDI hardware. */
     static juce::StringArray freezeSelfTest (const juce::File& folder);
 
+    void showPage (int index);
+
 private:
+    friend class Studio;
+    void toggleLane (int i);
+    void syncLanes();
     struct Item
     {
         juce::Label* name = nullptr;
@@ -266,7 +273,7 @@ private:
     void placeOverlays();       // the pad display and the freeze badge over the display (they follow the camera)
     void layoutColumns (juce::Rectangle<int>);
     void paintHeader (juce::Graphics&);
-    void paintColumns (juce::Graphics&);
+
     void paintStatus (juce::Graphics&);
 
     /** A callout pointing at a control: on the desktop while the window is a window (2.0, it may
@@ -307,7 +314,7 @@ private:
     void undockCameraPanel (bool toWindow);    // ...and back into a window, or it ends
     void showDock (bool show);                 // "Kamera" and the panel's x in fullscreen (the camera keeps running)
     void replan();                             // WindowRoot computes the plan again (the dock was shown or hidden)
-    void showPage (int index);                 // paged fullscreen columns: 0 or 1
+
     juce::String audioOutputInfo (bool& isProblem) const;
     // --- 2.1: the harmonizer output (device and channel pair, chosen in the harmonizer window)
     void applyHarmonizerOutput (const juce::String& device, int pair);   // the user's choice: stored, opened now
@@ -568,9 +575,9 @@ private:
     bool splashDone = false;         // the start animation has ended
 
     std::vector<Column> columns;
-    ButtonRow pageRow;               // paged fullscreen columns: the switch between the two halves
-    juce::TextButton pageButtons[2];
-    int page = 0;                    // the half shown, for the session
+    std::unique_ptr<Studio> studio;
+    juce::TextButton lanes[4], freezeLabel, languageButton, styleButton;
+    int page = 0;
     layout::Plan plan;               // the window, or fullscreen (2.1, WindowRoot)
     juce::Rectangle<int> dockArea;   // where a docked camera panel goes (fullscreen, 2.1); empty in the window
     int displayBottom = 0;           // the hairline under the live display

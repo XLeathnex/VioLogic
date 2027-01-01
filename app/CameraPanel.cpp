@@ -1,3 +1,4 @@
+#include "Language.h"
 #include "CameraPanel.h"
 
 #include "Brand.h"
@@ -105,7 +106,7 @@ namespace
     constexpr juce::uint32 kBowChangeShownMs = 250, kFlickEpisodeMs = 400;
     constexpr int kPulseIntervalMs = 33, kExpiryIntervalMs = 100;
 
-    juce::String U (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+    juce::String U (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
 
     //==========================================================================
     const char* const kPowerTip =
@@ -750,8 +751,9 @@ void CameraPanel::fillTargetList (juce::ComboBox& box)
 // Item 1 is the first camera (empty name), then the names, then the stored name if it is not among them.
 void CameraPanel::fillCameraList()
 {
+    lang::keepItems (cameraBox, 2, 1 + cameras.size());
     cameraBox.clear (juce::dontSendNotification);
-    cameraBox.addItem ("Erste Kamera", 1);
+    cameraBox.addItem (U ("Erste Kamera"), 1);
 
     for (int i = 0; i < cameras.size(); ++i)
         cameraBox.addItem (cameras[i], i + 2);
@@ -1557,7 +1559,7 @@ void CameraPanel::paintFreezeBadge (juce::Graphics& g, juce::Rectangle<float> pi
     g.setColour (colour::emerald);
     g.drawRoundedRectangle (pill.reduced (0.75f), pill.getHeight() * 0.5f, 1.5f);
     g.setFont (font (11.5f, true));
-    g.drawText ("CHORD FREEZE", pill, juce::Justification::centred, false);
+    g.drawText (lang::tr ("CHORD FREEZE"), pill, juce::Justification::centred, false);
 }
 
 void CameraPanel::paintCaption (juce::Graphics& g, juce::Rectangle<float> pictureBounds) const
@@ -1763,7 +1765,7 @@ void CameraPanel::paintGestureTab (juce::Graphics& g)
 
     g.setColour (colour::text);
     g.setFont (font (13.0f, true));
-    g.drawText ("Kopf-Gesten", juce::Rectangle<int> (kMargin, kGestureHeadingY, kContentW, kHeadingH), juce::Justification::centredLeft, false);
+    g.drawText (lang::tr ("Kopf-Gesten"), juce::Rectangle<int> (kMargin, kGestureHeadingY, kContentW, kHeadingH), juce::Justification::centredLeft, false);
     nameLine (g, "Nicken", {}, column (kCol1X, kGestureNameY));
     nameLine (g, U ("Kopfsch\xc3\xbctteln"), {}, column (kCol2X, kGestureNameY));
     nameLine (g, "Empfindlichkeit", juce::String (juce::roundToInt (sensitivitySlider.getValue())) + " %",

@@ -1,3 +1,4 @@
+#include "Language.h"
 #include "DescribedMenu.h"
 
 #include "Brand.h"
@@ -78,12 +79,12 @@ namespace
 
             g.setColour (brand::colour::text.withMultipliedAlpha (alpha));
             g.setFont (brand::font (kNameSize));
-            g.drawText (name, nameArea, juce::Justification::centredLeft, true);
+            g.drawText (lang::tr (name), nameArea, juce::Justification::centredLeft, true);
 
             const juce::Rectangle<int> descArea (kTextLeft, kTopPad + kNameLine, textWidth, kMaxDescLines * kDescLine);
             g.setColour (brand::colour::secondary.withMultipliedAlpha (alpha));
             g.setFont (brand::font (kDescSize));
-            g.drawFittedText (description, descArea, juce::Justification::topLeft, kMaxDescLines, 1.0f);
+            g.drawFittedText (lang::tr (description), descArea, juce::Justification::topLeft, kMaxDescLines, 1.0f);
         }
 
     private:

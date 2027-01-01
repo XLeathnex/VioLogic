@@ -1,4 +1,5 @@
 // One run of the automatic calibration (see CalibrationSession.h).
+#include "Language.h"
 #include "CalibrationSession.h"
 
 #include "CalibrationExample.h"
@@ -12,7 +13,7 @@ namespace calib = vm::calib;
 
 namespace
 {
-    juce::String U (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+    juce::String U (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
 
     constexpr double kPrerollSec = 0.2;          // warm-up copied in front of every take
     constexpr double kMaxRate = 384000.0;        // the preroll ring holds 200 ms at this rate

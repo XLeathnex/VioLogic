@@ -23,6 +23,7 @@ AudioHost::AudioHost()
     events.reserve (kEventCapacity);
     silence.assign ((size_t) kChunk, 0.0f);
     outLeft.assign ((size_t) kChunk, 0.0f);
+    for (auto& channel : busAudio) channel.resize (kChunk);
     outRight.assign ((size_t) kChunk, 0.0f);
     for (auto& note : mTriad)
         note.store (-1);
@@ -66,6 +67,7 @@ AudioHost::Meters AudioHost::takeMeters() noexcept
 {
     Meters m;
     m.levelDb = mLevelDb.load();
+    m.inputRms = mInputRms.load();
     m.inputPeak = mInputPeak.exchange (0.0f);
     m.clarity = mClarity.load();
     m.pitch = mPitch.load();
@@ -245,9 +247,10 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
     }
     // Protect both dry paths even if a stale UI update arrived during
     // a restart. Leave the user's other outputs and preset untouched.
+    const auto buses = routing::Matrix::unpack (busCode.load());
     const bool wetOnly = wetRequired();
     std::optional<vm::Settings> wetSettings;
-    if (wetOnly && audioSettings.rendersAudio() && ! audioSettings.dryKill)
+    if (wetOnly && ! buses.enabled && audioSettings.rendersAudio() && ! audioSettings.dryKill)
     {
         wetSettings.emplace (audioSettings);
         wetSettings->dryKill = true;
@@ -322,6 +325,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
     const uint64_t cue = bowCue.load (std::memory_order_acquire);
     const double rate = mSampleRate.load (std::memory_order_relaxed);
 
+    double energy = 0;
     float peak = 0.0f;
     for (int offset = 0; offset < numSamples; offset += kChunk)
     {
@@ -333,6 +337,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
 
         if (input != nullptr)
         {
+            for (int i = 0; i < n; ++i) energy += (double) block[i] * block[i];
             const auto range = juce::FloatVectorOperations::findMinAndMax (block, n);
             peak = std::max (peak, std::max (std::abs (range.getStart()), std::abs (range.getEnd())));
         }
@@ -342,7 +347,21 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
 
         events.clear();
         const double engineStart = juce::Time::getMillisecondCounterHiRes();   // 2.2
-        if (sound)
+        if (sound && buses.enabled)
+        {
+            vm::AudioBuses taps {};
+            const float* src[8];
+            for (size_t j = 0; j < busAudio.size(); ++j)
+            {
+                float* data = busAudio[j].data();
+                std::fill_n (data, n, 0.0f);
+                src[j] = data;
+                (j % 2 == 0 ? taps.left : taps.right)[j / 2] = data;
+            }
+            engine.process (block, n, settings, events, outLeft.data(), outRight.data(), &taps);
+            busMixer.mix (buses, src, outputChannelData, numOutputChannels, offset, n);
+        }
+        else if (sound)
         {
             engine.process (block, n, settings, events, outLeft.data(), outRight.data());
 
@@ -361,7 +380,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
         else
         {
             engine.process (block, n, settings, events);
-            if (! wetOnly && vmpPort.dry.load() && settings.enabled && firstOut != nullptr && input != nullptr && live == nullptr)
+            if (! buses.enabled && ! wetOnly && vmpPort.dry.load() && settings.enabled && firstOut != nullptr && input != nullptr && live == nullptr)
                 for (int i = 0; i < n; ++i)
                 {
                     const float x = std::isfinite (block[i]) ? std::clamp (block[i], -1.0f, 1.0f) : 0.0f;
@@ -403,6 +422,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
     mixOneShot (firstOut, secondOut, numSamples);
     mHasOutput.store (firstOut != nullptr);
 
+    mInputRms.store (std::isfinite (energy) && numSamples > 0 ? (float) std::sqrt (energy / numSamples) : 0);
     if (peak > mInputPeak.load())
         mInputPeak.store (peak);
 
@@ -553,6 +573,8 @@ void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* device)
     if (wetRequired())
         vmpPort.dry.store (false);
     const double sampleRate = device != nullptr ? device->getCurrentSampleRate() : 48000.0;
+    const auto activeMask = device != nullptr ? device->getActiveOutputChannels().getBitRangeAsInt (0, 16) : 0xffff;
+    busMixer.prepare (sampleRate, (uint32_t) activeMask);
     engine.prepare (sampleRate);
     // Room for the worst case of one chunk at this rate, so the list never grows on the audio thread.
     events.clear();

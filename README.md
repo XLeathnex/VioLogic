@@ -18,6 +18,24 @@ Von Version 1.2 bis 1.5 hieß die App Archet, bis 1.1 ViolinMIDI.
 Sie ist einstimmig, auf gestrichene Saiten abgestimmt und für eine 7-saitige Geige mit
 Tonabnehmer ausgelegt (B♭1 bis A7).
 
+## Neu in 3.0
+
+- **Klassisch Pur** lässt Tonhöhe, Pegel, Akkord und die Schalter für Audio und MIDI
+  beim Bearbeiten eines Klangs im Blick. Die sechs Bereiche liegen links unter der
+  Anzeige. Der Schalter **DE** wechselt zu Englisch und **EN** zurück zu Deutsch.
+- Im Bereich **Effekte** bietet der erste Platz den direkten Vergleich
+  **A Original** und **B Neu**. Die vier Plätze darunter lassen sich frei belegen
+  und verschieben. Wähle **Effekt-Preset** für *Geige pur*, *Gitarre clean* oder
+  *Gitarre verzerrt*. Zum Spielen der eigenen Stimme **Audio Solo** einschalten.
+- Das Menü **Einstellungen → Audio** bietet vier Stereo-Busse für bis zu 16
+  Ausgänge. Die Zuordnung gilt für alle Sounds. Für die herkömmliche
+  Stereosumme bleibt der Schalter **Vier Stereo-Busse** aus.
+- **Erkennung** reagiert auf kurze neue Töne bei nachklingenden Leersaiten.
+  In der Grafik und in der Diagnose stehen die Gründe für ausbleibende Ausgaben.
+- [Einstieg und Signalwege](docs/dokumentation/08h-bedienung.md)
+  · [Klangvergleich](docs/dokumentation/08f-klang.md)
+  · [Effektregler und Fachliteratur](docs/dokumentation/08g-effekte.md)
+
 ## Neu in 2.7
 
 - **Gleichzeitig treten und anstreichen.** Wähle **Step** neben „Harmonie halten“.

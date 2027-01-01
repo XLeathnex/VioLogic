@@ -1,3 +1,4 @@
+#include "Language.h"
 #include "TrackingPanel.h"
 
 #include "Brand.h"
@@ -36,7 +37,7 @@ namespace
     constexpr int kSubSliderW = kContentW - kSubNameW - kSubValueW - 2 * kSubGap;    // 170
     constexpr int kSubValueX = kMargin + kContentW - kSubValueW;                    // 308
 
-    juce::String U (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+    juce::String U (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
 }
 
 //==============================================================================
@@ -271,7 +272,7 @@ void TrackingPanel::paint (juce::Graphics& g)
 
     g.setColour (colour::text);
     g.setFont (font (13.0f, true));
-    g.drawText ("Tracking-Filter", juce::Rectangle<int> (kMargin, kHeadingY, kContentW, kHeadingH),
+    g.drawText (lang::tr ("Tracking-Filter"), juce::Rectangle<int> (kMargin, kHeadingY, kContentW, kHeadingH),
                 juce::Justification::centredLeft, false);
 
     for (const int y : { kSep1Y, kSep2Y, kSep3Y, kSep4Y })
@@ -332,7 +333,7 @@ void TrackingPanel::paint (juce::Graphics& g)
     // Jump guard: heading line, then the three sub rows.
     g.setFont (font (12.5f));
     g.setColour (colour::secondary);
-    g.drawText (jumpLocked ? juce::String::fromUTF8 ("Sprungschutz \xe2\x80\x93 gesperrt durch Double-String") : juce::String ("Sprungschutz"),
+    g.drawText (jumpLocked ? U ("Sprungschutz \xe2\x80\x93 gesperrt durch Double-String") : U ("Sprungschutz"),
                 juce::Rectangle<int> (kMargin, kGroup3Y, kContentW, kNameH), juce::Justification::centredLeft, false);
 
     const float alpha = current.jumpOn && ! jumpLocked ? 1.0f : 0.5f;

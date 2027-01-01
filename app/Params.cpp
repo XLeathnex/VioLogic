@@ -1,3 +1,4 @@
+#include "Language.h"
 #include "Params.h"
 
 #include "Scale.h"
@@ -6,7 +7,7 @@
 
 namespace
 {
-    juce::String text (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+    juce::String text (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
 
     using E = vm::Settings;
 

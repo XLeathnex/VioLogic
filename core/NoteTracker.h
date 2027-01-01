@@ -51,6 +51,11 @@
 //     estimate of clarity 0.98 or more, clearly above the start's, bypasses the
 //     octave and the jump guards (an attack that began on an overtone).
 // D5  Settings::doubleString: the jump guard is off.
+// D6  A rise already accepted as a fresh stroke by D3 or B6 is not tested
+//     against the stricter same-pitch tail threshold for a second time.
+// D7  A fast attack crossing In and rapidly decaying above Out may finish
+//     confirmation on its tail. Require a stable pitch and no octave doubt.
+//     "Ganz sicher" retains the full C1 confirmation.
 //
 // 2.3, Response::Certain ("Ganz sicher"), on top of Safe's longer window:
 // C1  A note starts only after 8 hops (and 3 periods) of estimates with clarity
@@ -97,6 +102,7 @@ public:
     void shutdown (int sampleOffset, MidiEventList& out);
 
     bool  isActive() const noexcept      { return active; }
+    Silent silentWhy() const noexcept    { return active ? Silent::none : idleReason; }
     int   note() const noexcept          { return curNote; }
     float trackedPitch() const noexcept  { return lastPitch; }
     float outputPitch() const noexcept   { return outPitch; }
@@ -212,6 +218,10 @@ private:
     int   hopsSinceNoteEnd = 1000000;
     float lastEndedPitch = -100.0f;
     int   deferHops = 0;         // quantized mode: waiting for an unclear start to settle
+    Silent idleReason = Silent::none;
+    bool  reattack = false;       // an explicit D3/B6 retrigger, valid for one short confirmation
+    int   transientHops = 0, transientWindow = 0, transientLookback = 0;
+    float transientPeak = -120.0f;
 
     // step / slide discrimination
     static constexpr int kHistory = 4;
