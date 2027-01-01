@@ -167,6 +167,10 @@ inline cal::Take calRenderTake (const cal::TakeId& id, const cal::Instrument& in
         case cal::Step::runDetache:  run (calRunNotes (open), 1, level - 3.0); break;
         case cal::Step::runStaccato: run (calRunNotes (open), 2, level - 3.0); break;
         case cal::Step::eHigh:       run (calHighNotes(), id.variant, id.variant == 0 ? piano : level - 3.0); break;
+        // The legacy fixture has no third-position or archived double-stop
+        // audio. Dedicated fixtures cover these in test_24e and test_calibration22.
+        case cal::Step::thirdPosition:
+        case cal::Step::doubleStop:  break;
     }
 
     Synth synth (o.fs, seed);

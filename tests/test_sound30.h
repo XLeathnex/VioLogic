@@ -128,8 +128,18 @@ inline void buses()
         b.harmonyLevelCurve = vm::curve::flat (-15.0f);
         const auto noLevel = render (sig, b);
         const auto standard = render (sig, s);
-        check (noLevel.l[1] == standard.l[1] && noLevel.l[2] == standard.l[2] && matching (noLevel, standard),
-               "3.1: string level bypass is unity on both wet paths at %d Hz", hz);
+        check (matching (noLevel, standard), "3.1: string level bypass leaves MIDI unchanged at %d Hz", hz);
+        for (int bus : { 1, 2, 3, 4 })
+            for (int side : { 0, 1 })
+            {
+                const auto& actual = side ? noLevel.r[bus] : noLevel.l[bus];
+                const auto& expected = side ? standard.r[bus] : standard.l[bus];
+                const auto mismatch = std::mismatch (actual.begin(), actual.end(), expected.begin());
+                if (mismatch.first != actual.end())
+                    check (false, "3.1: bypass vs 0 dB at %d Hz on bus %d %c, sample %zu: %.9g vs %.9g",
+                           hz, bus, side ? 'R' : 'L', (size_t) (mismatch.first - actual.begin()),
+                           *mismatch.first, *mismatch.second);
+            }
 
         b = s;
         b.hiCutEnabled = false;

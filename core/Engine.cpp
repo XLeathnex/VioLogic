@@ -232,7 +232,15 @@ Settings Engine::effective (const Settings& s) noexcept
     if (e.audioSoloBlocked())
         e.fxAudioSolo = false;           // suppress the secondary send in old Hall / Grains presets too
     if (e.rendersAudio())
+    {
         e.dryKill = ! e.soloEnabled();   // the 2.7 solo send is still return only
+        // Solo and chords must use the exact same unity path for a flat
+        // 0 dB profile as for bypass. Normalise only this block's copy.
+        if (! e.levelCurveEnabled)
+            e.harmonyLevelCurve = curve::defaultLevel();
+        else if (e.harmonyLevelCurve == curve::defaultLevel())
+            e.levelCurveEnabled = false;
+    }
     return e;
 }
 

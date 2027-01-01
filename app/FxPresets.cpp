@@ -277,11 +277,11 @@ void FxPresets::menu()
     for (const auto& e : entries) popup.addItem (id++, e.label, true, e.file == selected.file);
     juce::Component::SafePointer<FxPresets> safe (this);
     popup.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (choose).withMinimumWidth (choose.getWidth()),
-        [safe, count, entries = std::move (entries), index = slot] (int result)
+        [safe, count, choices = std::move (entries), index = slot] (int result)
         {
             if (! safe || result <= 0 || safe->slot != index) return;
             if (result <= count) safe->loadFactory (result - 1);
-            else if ((size_t) (result - count - 1) < entries.size()) safe->load (entries[(size_t) (result - count - 1)]);
+            else if ((size_t) (result - count - 1) < choices.size()) safe->load (choices[(size_t) (result - count - 1)]);
         });
 }
 

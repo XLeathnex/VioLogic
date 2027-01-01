@@ -37,7 +37,7 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `DiagExport.h` | 420 | 2.3: writes a diagnosis snapshot (DiagRing.h) to a folder. |
 | `DiagRing.h` | 631 | 2.3: the diagnosis recording ("Diagnose-Aufnahme"). |
 | `EffectRack.h/cpp` | 581 | VioLogic 3.0: four freely ordered stereo inserts after the harmonizer. |
-| `Engine.h/cpp` | 1867 | audio in, MIDI out. Engine::process() is real-time safe after prepare(): no allocation, no locks, provided the output list has enough capacity reserved (see … |
+| `Engine.h/cpp` | 1875 | audio in, MIDI out. Engine::process() is real-time safe after prepare(): no allocation, no locks, provided the output list has enough capacity reserved (see … |
 | `Fft.h` | 84 | 2.4: a small in-place radix-2 FFT (complex, power-of-two sizes). |
 | `FxParameters.cpp` | 357 | FxParameters |
 | `GlissDetector.h` | 172 | tells a slide on the string from a finger step (2.2, the glissando lock). |
@@ -152,7 +152,7 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `test_bleed24.h` | 348 | tests for the 2.4 open-string suppression (core/BleedGuard.h: calibrated open strings, strength, decay window, re-trigger sensitivity, sum frequency, diagnosis values). |
 | `test_bow.h` | 440 | tests for the bow hand on the camera side (2.1, app/CameraBow.h): announced windows around the reversals of synthetic strokes at 15 and 30 frames per second, no … |
 | `test_bowcue.h` | 1379 | tests for the engine's 2.1 hooks on the audio thread: the camera's bow cue in the note tracker (rules B1 - B7: a softer dip is a new stroke while the camera announces … |
-| `test_calibration.h` | 1621 | tests for the automatic calibration (2.1, core/Calibration.h, core/CalibrationReport.h): the protocol, the live counter, every derived value on synthetic sessions … |
+| `test_calibration.h` | 1625 | tests for the automatic calibration (2.1, core/Calibration.h, core/CalibrationReport.h): the protocol, the live counter, every derived value on synthetic sessions … |
 | `test_calibration22.h` | 441 | tests for the calibration changes of 2.2: the example synth (core/CalibrationExample.h), the Profimodus double stops in the protocol, the open-string hint and the … |
 | `test_camera.h` | 1192 | tests for the camera's logic (app/CameraLogic.h): the violin hand as a two-axis pad (since 2.0), and nodding / shaking the head. |
 | `test_chord.h` | 1218 | tests for the chords of 2.1 (core/Chord.h, core/ChordTracker.h): the tables, recognition, chord scales and the key context, the pentatonic and the voices, and the … |
@@ -181,7 +181,7 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `test_router30.h` | 186 | test_router30 |
 | `test_settings21.h` | 394 | tests for the shared model of 2.1: the settings table in the core with its scope column, the text form of the settings, the migration of "Ton halten", the preset … |
 | `test_smart26.h` | 343 | R11: exercise the chord palette at the MIDI boundary and at the audio frame. |
-| `test_sound30.h` | 340 | Fixed harmonizer slot, comparison, split outputs and companion controls. |
+| `test_sound30.h` | 350 | Fixed harmonizer slot, comparison, split outputs and companion controls. |
 | `test_stage.h` | 1636 | tests for the output stage: key filter, pentatonic sustain, sliding into the key, triad on a second channel, small bend ranges and the master switch. |
 | `test_stage2.h` | 1572 | tests for the rewritten output stage: voicings, harmony that follows the pitch (R4), harmony settings (R5b), dynamics controllers, MPE (R5d, R6), freeze (R7), the … |
 | `test_stage22.h` | 488 | tests for the output stage of 2.2: the harmony channel is never bent (R4e), the root switch and the double-string voicing filter (R4h), the glissando lock (R4g with … |
