@@ -270,6 +270,17 @@ juce::StringArray MainComponent::freezeSelfTest (const juce::File& folder)
     view.remote.onParam (params::indexOf ("audioChordsWithSolo"), false, 127);
     view.remote.onParam (audioSolo, false, 127);
     expect (! e.soloEnabled() && ! e.audioSolo && e.audioSoloBlocked(), "CC cannot bypass phase guard");
+    const int audioOffsetId = params::indexOf ("audioChordsOffset");
+    const float midiBefore = e.harmonyOffset;
+    for (int controllerValue : { 0, 1, 63, 64, 126, 127 })
+    {
+        view.remote.onParam (audioOffsetId, false, controllerValue);
+        const int percent = juce::roundToInt (50.0 * controllerValue / 127.0) - 50;
+        expect (audioOffset->isEnabled()
+                && juce::approximatelyEqual (audioOffset->getValue(), (double) percent)
+                && juce::approximatelyEqual (view.hostSettings().audioChordsOffset, percent / 100.0f)
+                && juce::approximatelyEqual (midiBefore, e.harmonyOffset), "audio offset CC and independent MIDI value");
+    }
     view.remote.onParam (params::indexOf ("audioChordsWithSolo"), false, 0);
     view.remote.onParam (audioSolo, false, 127);
     expect (e.soloEnabled() && view.freezeMatrix.lanes[0].getToggleState(), "new Audio Solo assignment restores separate monitor");

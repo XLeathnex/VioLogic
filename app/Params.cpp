@@ -107,8 +107,14 @@ namespace
         p.get = [field] (const AppSettings& s) { return (double) (s.engine.*field); };
         p.set = [field, low, high, step] (AppSettings& s, double v)
         {
-            v = juce::jlimit (low, high, v);
-            s.engine.*field = (float) (step > 0.0 ? low + std::round ((v - low) / step) * step : v);
+            // Snap the end steps to the exact limits. On hardware with
+            // fused multiply-add, -0.5 + 50 * 0.01 can be slightly positive.
+            if (step > 0.0 && v > low && v < high)
+            {
+                const double index = std::round ((v - low) / step);
+                v = index <= 0.0 ? low : index >= (high - low) / step ? high : low + index * step;
+            }
+            s.engine.*field = (float) juce::jlimit (low, high, v);
         };
         return p;
     }
@@ -529,7 +535,7 @@ bool applyMidi (const Param& p, AppSettings& settings, bool isNote, int value)
         }
 
         case Param::Kind::Range:
-            p.set (settings, p.low + (p.high - p.low) * (double) value / 127.0);
+            p.set (settings, value == 0 ? p.low : value == 127 ? p.high : p.low + (p.high - p.low) * (double) value / 127.0);
             break;
     }
 

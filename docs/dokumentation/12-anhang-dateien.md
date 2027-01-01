@@ -108,14 +108,14 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `MidiTxPanel.h/cpp` | 342 | MidiTxPanel |
 | `OutputRouting.h/cpp` | 388 | Where the harmonizer's voices go (2.1): the output device and channel pair chosen in the harmonizer window, the clock hint when input and output are different … |
 | `PadHud.h/cpp` | 303 | A small translucent XY display for the camera's scroll pad: a crosshair with a crimson cursor where the two values stand, and their percentages below. |
-| `Params.h/cpp` | 597 | Every setting that can be changed from outside the window, in one list: the MIDI mapping table shows exactly these, in this order. |
+| `Params.h/cpp` | 603 | Every setting that can be changed from outside the window, in one list: the MIDI mapping table shows exactly these, in this order. |
 | `PerformanceView.h/cpp` | 768 | 2.2: the performance view ("Performance-Ansicht"): a calm stage view over the main window. |
 | `PresetBar.h/cpp` | 601 | The preset selector in the header of the main window: previous / name / next, save, save as and a menu for rename, delete and the folder. |
 | `PresetStore.h/cpp` | 412 | Presets as readable JSON files in one folder: one file per preset, slot 1..128 (slot n answers program change n - 1). |
 | `ProfileBar.h/cpp` | 253 | The instrument profile in the main window (2.1, "Eingang" item 1 "Instrument"): a box with the profiles and a "..." menu - new, rename, delete, calibrate, and … |
 | `ProfileStore.h/cpp` | 580 | The instrument profiles in the settings file (2.1): one JSON text under the key "instrumentProfiles", written together with the plain keys in one save, so the two can … |
 | `RackPanel.h/cpp` | 632 | RackPanel |
-| `SelfTest.h/cpp` | 1016 | "ViolinMIDI --selftest": checks on the real machine what cannot be checked anywhere else - that the engine works inside the app binary and that the virtual MIDI port … |
+| `SelfTest.h/cpp` | 1027 | "ViolinMIDI --selftest": checks on the real machine what cannot be checked anywhere else - that the engine works inside the app binary and that the virtual MIDI port … |
 | `SettingsFields.h/cpp` | 374 | The engine settings in the settings file and in the presets. |
 | `SettingsPanel.h/cpp` | 443 | The settings window, four pages: audio input, remote control by MIDI, versions, (2.3) diagnosis. |
 | `SettingsStore.h/cpp` | 333 | Everything the app remembers between runs, in one file shared by all versions: going forward or back keeps the settings. |
