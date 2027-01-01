@@ -449,7 +449,7 @@
 { "Dur-Pentatonik", "Major pentatonic" },
 { "Durchgangstöne (détaché): Median", "Passing notes (détaché), median" },
 { "Dynamik", "Dynamics" },
-{ "Dynamik für 7 und 9", "Dynamics for 7ths and 9ths" },
+{ "Dynamik für 7 und 9", "7th and 9th dynamics" },
 { "Dynamik und Verlauf", "Dynamics and expression" },
 { "Dynamik-Glättung", "Dynamics smoothing" },
 { "Dynamik-Glättung & Ziel-CC: Bestimmt, auf welchen MIDI-Controller der Bogendruck gesendet wird (CC11 Lautstärke, CC1 Filter/Modwheel, CC2 Breath) und glättet schnelle Pegelschwankungen für weiche Streicher-Crescendi ohne Zittern.", "Send bow pressure to a MIDI controller (CC11 expression, CC1 mod wheel or CC2 breath). Smoothing reduces rapid level fluctuations for even crescendos." },
