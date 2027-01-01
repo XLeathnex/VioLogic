@@ -117,7 +117,7 @@ Jede Schätzung wird mit der klingenden Note verglichen:
 | Wächter | Einstellung | Regel |
 |---|---|---|
 | **Oktavsprung-Sperre** | `octaveSustainGuard`, `octaveSustainMs` = 11 ms (0–100) | Ein Oktavsprung in einer klingenden Note muss so lange halten, bevor er geglaubt wird. Eine Schätzung eine oder mehr Oktaven *tiefer*, während die eigene Periode noch deutlich da ist, ist der Detector, der auf ein Vielfaches rutscht – nur geglaubt, wenn sie anhält. |
-| **Sprung-Wächter** („Falsche-Saite-Filter“) | `jumpGuard` (aus), `jumpIntervalSemis` = 7 (5–24), `jumpWindowMs` = 80 (10–200), `jumpLockMs` = 50 (20–150) | Ein weiter Sprung kurz nach dem Beginn einer Note (frisch oder durch Wechsel) kann eine versehentlich berührte Nachbarsaite sein: Er muss `jumpLockMs` halten. Bis dahin wird nichts gesendet, die Note bleibt. Mit Double-String aus (D5). |
+| **Sprung-Wächter** („Falsche-Saite-Filter“) | `jumpGuard` (aus), `jumpIntervalSemis` = 7 (5–24), `jumpWindowMs` = 80 (10–200), `jumpLockMs` = 50 (20–150) | Ein weiter Sprung kurz nach dem Beginn einer Note (frisch oder durch Wechsel) kann eine versehentlich berührte Nachbarsaite sein: Er muss `jumpLockMs` halten. Bis dahin wird nichts gesendet, die Note bleibt. |
 | **Brücke** | `bridgeMs` = 30 (0–200) | Eine Note überlebt so lange ohne erkennbare Tonhöhe, solange der Pegel über der Out-Schwelle bleibt (Bogenwechsel, Kratzer). |
 | **Oktav-Korrektur am Anfang (D4, 2.2)** | immer | Innerhalb von 40 ms nach Beginn wird eine Note, die auf einem Oberton begann, sofort eine Oktave nach unten korrigiert, wenn die tiefere Schätzung Klarheit ≥ 0,98 hat und deutlich klarer ist als die am Beginn. Nach oben bleiben die Wächter: Ein Sprung nach oben früh in einer Note ist genau das Pfeifen, gegen das sie da sind. |
 
@@ -224,9 +224,9 @@ ist bei Harmonien und Streicher-Pads richtig, wo ein falscher Ton viel stärker 
 kurzes Aussetzen, bei einer Solostimme meist nicht.
 :::
 
-### Die Detection-Fixes von 2.2 im Überblick (D1–D5)
+### Erkennung in Version 2.2 im Rückblick
 
-Die Regeln D1–D5 sind immer aktiv und wurden an 46 Aufnahmen der 7-saitigen Geige abgestimmt
+Die folgenden Regeln wurden an 46 Aufnahmen der 7-saitigen Geige abgestimmt
 (Einmessen vom 30.11.2026). Ergebnis laut CHANGELOG 2.2: falsche Töne 176 → 78, Geisternoten
 59 → 13, Oktavfehler 90 → 58.
 
@@ -236,4 +236,3 @@ Die Regeln D1–D5 sind immer aktiv und wurden an 46 Aufnahmen der 7-saitigen Ge
 | D2 | „Halbtöne“ sprang bei unklaren Hops zwischen Nachbarn. | Halbtonwechsel braucht Klarheit ≥ 0,8 oder 40 ms. |
 | D3 | Ein neuer Strich aus einem langsamen Abfall wurde nicht erkannt. | zweite Einbruch-Regel gegen die eigene Spitze, steiler Anstieg. |
 | D4 | Ein Anschlag, der auf dem Oberton begann, blieb wegen der Wächter in der falschen Oktave. | Korrektur nach unten in den ersten 40 ms bei Klarheit ≥ 0,98. |
-| D5 | Der Sprung-Wächter verschluckte bei Doppelgriffen den zweiten Ton. | Mit Double-String aus. |

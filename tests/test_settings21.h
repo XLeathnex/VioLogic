@@ -93,7 +93,8 @@ inline void settingsTable21()
     const size_t added26 = 1 + 4 + 16 + 2 + 7;   // Step, gate, effects, MPE, voicing
     const size_t added27 = 6 + 9;   // FX routing, ducking, Step window, Smart Voicing
     const size_t added30 = 7 + 7 + 3 * vm::scale::kMaxVoices + 1 + 4 * 15; // prefilter, harmonizer, voices, rack
-    const size_t expectedRows = n + 4 + 6 + 3 + added24 + added26 + added27 + added30;
+    const size_t added31 = 2 + 3 + 3 - 2;   // Solo Step, chord channels, curve switches, retire Double
+    const size_t expectedRows = n + 4 + 6 + 3 + added24 + added26 + added27 + added30 + added31;
     check (table.size() == expectedRows, "table: %d rows, expected %d", (int) table.size(), (int) expectedRows);
     for (size_t i = 0; i < n && i < table.size(); ++i)
     {

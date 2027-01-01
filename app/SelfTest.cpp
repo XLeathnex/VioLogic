@@ -5,6 +5,8 @@
 #include "DiagExport.h"          // 2.3
 #include "Engine.h"
 #include "FxPresets.h"
+#include "RackPanel.h"
+#include "CurveEditor.h"
 #include "LayoutCheck.h"
 #include "MainComponent.h"
 #include "PresetStore.h"
@@ -140,14 +142,26 @@ juce::StringArray MainComponent::freezeSelfTest (const juce::File& folder)
         if (! ok)
             failures.add (juce::String ("freeze: ") + message);
     };
-    view.offsetSlider.setValue (-50, juce::sendNotificationSync);
-    expect (view.offsetSlider.isEnabled() && juce::approximatelyEqual (e.harmonyOffset, -0.5f) && juce::approximatelyEqual (view.hostSettings().harmonyOffset, -0.5f),
-            "the offset slider reaches the audio and MIDI engine");
+    auto* studio = view.findChildWithID ("studio");
+    auto* midiOffset = dynamic_cast<juce::Slider*> (studio ? studio->findChildWithID ("midiOffset") : nullptr);
+    auto* audioOffset = dynamic_cast<juce::Slider*> (studio ? studio->findChildWithID ("audioOffset") : nullptr);
+    if (! midiOffset || ! audioOffset)
+    {
+        failures.add ("chord offsets missing");
+        return failures;
+    }
+    const auto oldAudio = e.triad && e.audioHarmony && e.audioIncludesSolo();
+    const float previousOffset = e.harmonyOffset;
+    midiOffset->setValue (-50, juce::sendNotificationSync);
+    expect (midiOffset->isEnabled() && juce::approximatelyEqual (e.harmonyOffset, -0.5f) && juce::approximatelyEqual (view.hostSettings().harmonyOffset, -0.5f),
+            "the MIDI offset slider reaches the engine");
+    expect (e.splitChordChannels && e.audioIncludesSolo() == oldAudio
+            && juce::approximatelyEqual (e.audioChordsOffset, previousOffset), "MIDI leaves audio offset untouched");
     const int offset = params::indexOf ("harmonyOffset");
     view.remote.onParam (offset, false, 127);
-    expect (juce::approximatelyEqual (view.offsetSlider.getValue(), 0.0) && juce::approximatelyEqual (view.hostSettings().harmonyOffset, 0.0f), "offset CC reaches unity");
+    expect (juce::approximatelyEqual (midiOffset->getValue(), 0.0) && juce::approximatelyEqual (view.hostSettings().harmonyOffset, 0.0f), "offset CC reaches unity");
     view.remote.onParam (offset, false, 0);
-    expect (juce::approximatelyEqual (view.offsetSlider.getValue(), -50.0) && juce::approximatelyEqual (view.hostSettings().harmonyOffset, -0.5f), "offset CC reaches half amplitude");
+    expect (juce::approximatelyEqual (midiOffset->getValue(), -50.0) && juce::approximatelyEqual (view.hostSettings().harmonyOffset, -0.5f), "offset CC reaches half amplitude");
     view.remote.onParam (params::indexOf ("freezeGraceMs"), false, 127);
     expect (juce::approximatelyEqual (view.hostSettings().freezeGraceMs, 300.0f), "Step window can be set by MIDI");
 
@@ -157,7 +171,7 @@ juce::StringArray MainComponent::freezeSelfTest (const juce::File& folder)
     const auto cc = [&] (int value) { view.remote.onParam (pedal, false, value); };
     view.remote.setBinding (pedal, { MidiRemote::Binding::Type::Controller, 1, 25 });
     cc (126);
-    expect (! e.freezeHarmony && view.freezeModeButton.getButtonText() == "Hold", "CC25 waits for 127");
+    expect (! e.freezeHarmony && view.freezeMatrix.modes[1][0].getToggleState(), "CC25 waits for 127");
     cc (127);
     cc (127);
     cc (0);
@@ -165,8 +179,8 @@ juce::StringArray MainComponent::freezeSelfTest (const juce::File& folder)
     cc (127);
     cc (0);
     expect (! e.freezeHarmony, "second CC25 press releases Hold");
-    view.freezeModeButton.onClick();
-    expect (e.freezeStepMode && view.freezeModeButton.getButtonText() == "Step", "mode switch selects Step");
+    view.freezeMatrix.modes[1][1].onClick();
+    expect (e.freezeStepMode && view.freezeMatrix.modes[1][1].getToggleState(), "mode switch selects Step");
     cc (127);
     cc (1);
     cc (127);
@@ -188,19 +202,77 @@ juce::StringArray MainComponent::freezeSelfTest (const juce::File& folder)
     view.remote.onParam (button, true, 12);
     view.remote.onParam (button, true, 0);
     expect (e.freezeHarmony, "a bound note still works as a momentary button");
+    view.freezeMatrix.modes[0][1].onClick();
+    expect (e.freezeSoloStepMode && ! e.freezeSolo && ! e.freezeStepMode, "solo mode selection is independent");
+    view.freezeMatrix.modes[0][1].onClick();
+    expect (e.freezeSolo && e.freezeSoloStep == 1 && e.freezeHarmony, "selected Step captures solo only");
+    const int solo = params::indexOf ("freezeSolo");
+    view.remote.setBinding (solo, { MidiRemote::Binding::Type::Controller, 1, 66 });
+    view.remote.onParam (solo, false, 127);
+    view.remote.onParam (solo, false, 127);
+    view.remote.onParam (solo, false, 0);
+    expect (e.freezeSoloStep == 2 && e.freezeHarmonyStep == 3, "independent solo and chord pedals");
+    view.remote.onParam (params::indexOf ("freezeSoloGraceMs"), false, 0);
+    expect (juce::approximatelyEqual (e.freezeSoloGraceMs, 0.0f) && juce::approximatelyEqual (e.freezeGraceMs, 300.0f), "separate grace periods reach both lanes");
+    view.freezeMatrix.modes[0][0].onClick();
+    view.freezeMatrix.modes[0][0].onClick();
+    expect (! e.freezeSolo && e.freezeHarmony, "releasing solo does not release the chord");
+    e.triad = e.midiHarmony = e.soloExplicit = e.audioSolo = e.dryKill = e.splitChordChannels = false;
+    e.audioHarmony = true;
+    view.applySettingsToControls();
+    view.triadChannelBox.setSelectedId (12, juce::sendNotificationSync);
+    expect (e.triad && e.midiHarmony && e.triadChannel == 12 && ! e.audioHarmony && e.soloEnabled(),
+            "selecting a chord channel in Settings preserves the old implicit solo monitor");
     e.triad = false;
     e.audioHarmony = false;
+    e.splitChordChannels = false;
     e.soloExplicit = false;
     e.audioSolo = false;
     e.dryKill = false;
+    e.midiMain = false;
     e.midiHarmony = true;
     view.applySettingsToControls();
+    expect (! view.midiOutputsOn() && ! view.freezeMatrix.lanes[3].getToggleState(), "inactive legacy chord assignment stays off");
     view.toggleLane (1);
     expect (e.audioHarmony && e.triad && ! e.soloEnabled() && ! e.midiHarmony, "AH does not enable another lane");
     view.toggleLane (0);
     view.toggleLane (3);
     view.toggleLane (1);
     expect (e.soloEnabled() && ! e.audioHarmony && e.midiHarmony, "independent lane switching");
+    e.audioHarmony = e.audioChordsWithSolo = true;
+    view.applySettingsToControls();
+    view.toggleLane (0);
+    expect (! e.soloEnabled() && ! view.freezeMatrix.lanes[0].isEnabled() && ! view.freezeMatrix.lanes[0].getToggleState(),
+            "combined chords protect the solo output");
+    e.audioHarmony = e.audioSolo = e.splitChordChannels = false;
+    e.rootInHarmony = e.soloExplicit = true;
+    view.applySettingsToControls();
+    view.toggleLane (0);
+    expect (e.soloEnabled() && ! e.audioHarmony && ! e.audioIncludesSolo(), "old sound with both lanes off can enable solo");
+    const int audioSolo = params::indexOf ("audioSolo");
+    view.remote.onParam (audioSolo, false, 0);
+    e.splitChordChannels = false;
+    view.remote.onParam (params::indexOf ("midiMain"), false, e.midiMain ? 0 : 127);
+    view.remote.onParam (audioSolo, false, 127);
+    expect (e.soloEnabled() && ! e.audioSoloBlocked(), "MIDI lane edits leave old solo monitor accessible");
+    for (auto key : { "harmonyOffset", "rootInHarmony" })
+    {
+        e.audioHarmony = e.audioSolo = e.splitChordChannels = false;
+        e.rootInHarmony = e.soloExplicit = true;
+        view.remote.onParam (params::indexOf (key), false, 64);
+        expect (e.splitChordChannels && ! e.audioSoloBlocked(), "a MIDI edit cannot lock a dormant old solo lane");
+    }
+    e.splitChordChannels = e.soloExplicit = e.audioSolo = false;
+    e.audioHarmony = true;
+    view.remote.onParam (params::indexOf ("midiHarmony"), false, e.midiHarmony ? 0 : 127);
+    expect (e.soloEnabled() && e.audioHarmony && view.freezeMatrix.lanes[0].getToggleState(),
+            "old implicit solo monitor survives MIDI chord switching");
+    view.remote.onParam (params::indexOf ("audioChordsWithSolo"), false, 127);
+    view.remote.onParam (audioSolo, false, 127);
+    expect (! e.soloEnabled() && ! e.audioSolo && e.audioSoloBlocked(), "CC cannot bypass phase guard");
+    view.remote.onParam (params::indexOf ("audioChordsWithSolo"), false, 0);
+    view.remote.onParam (audioSolo, false, 127);
+    expect (e.soloEnabled() && view.freezeMatrix.lanes[0].getToggleState(), "new Audio Solo assignment restores separate monitor");
     view.showPage (5);
     auto* studioPanel = view.findChildWithID ("studio");
     auto* rackPanel = studioPanel ? studioPanel->findChildWithID ("rack") : nullptr;
@@ -218,7 +290,7 @@ juce::StringArray MainComponent::freezeSelfTest (const juce::File& folder)
             }
         }
         view.showPage (2);
-        expect (! rackPanel->isVisible() && view.display.isVisible() && view.lanes[1].isVisible(), "persistent controls");
+        expect (! rackPanel->isVisible() && view.display.isVisible() && view.freezeMatrix.lanes[1].isVisible(), "persistent controls");
     }
     return failures;
 }
@@ -291,29 +363,62 @@ namespace
         };
 
         {
-            AudioPanel::Values v;
-            v.effects.fxMidiSolo = true;
-            AudioPanel effects (v, {});
-            effects.showPage (AudioPanel::Page::hall);
-            const auto checkSliders = [&] (int disabled)
+            vm::Settings s;
+            RackPanel rack (s, folder, [] {}, [] {});
+            rack.setSize (976, 340);
+            rack.select (0);
+            auto* sound = dynamic_cast<AudioPanel*> (rack.findChildWithID ("harmonizerSound"));
+            expect (sound && sound->isVisible(), "slot 1 exposes sound controls");
+            if (sound)
             {
-                int count = 0, dimmed = 0;
-                for (auto* child : effects.getChildren())
-                    if (auto* slider = dynamic_cast<juce::Slider*> (child); slider != nullptr && slider->isVisible())
-                    {
-                        ++count;
-                        if (! slider->isEnabled())
+                const bool vm::Settings::* enabled[] = { &vm::Settings::formantEnabled, &vm::Settings::hiCutEnabled,
+                                                        &vm::Settings::levelCurveEnabled };
+                const vm::Curve vm::Settings::* curves[] = { &vm::Settings::formantCurve, &vm::Settings::hiCutCurve,
+                                                           &vm::Settings::harmonyLevelCurve };
+                for (int i = 0; i < 3; ++i)
+                {
+                    auto* toggle = dynamic_cast<juce::TextButton*> (sound->findChildWithID ("curveEnabled" + juce::String (i)));
+                    const auto previous = s.*curves[i];
+                    expect (toggle && toggle->onClick && toggle->getToggleState(), "old sounds start with all three curves enabled");
+                    if (! toggle || ! toggle->onClick) continue;
+                    toggle->onClick();
+                    expect (! (s.*enabled[i]) && s.*curves[i] == previous, "curve bypass preserves the points");
+                    auto editor = sound->makeEditor (i);
+                    bool edited = false;
+                    for (auto* child : editor->getChildren())
+                        if (auto* graph = dynamic_cast<CurveEditor*> (child))
+                        {
+                            auto c = graph->getCurve();
+                            c.y[0] = i == 0 ? 0.37f : i == 1 ? 4200.0f : -4.0f;
+                            graph->onChange (c);
+                            edited = s.*curves[i] == c && ! (s.*enabled[i]);
+                        }
+                    expect (edited, "editing a bypassed curve keeps it bypassed");
+                    toggle->onClick();
+                }
+            }
+            for (auto type : { vm::FxType::Hall, vm::FxType::Grains })
+            {
+                vm::fx::assign (s, 0, type);
+                for (bool audio : { false, true })
+                {
+                    auto slot = vm::fx::slot (s, 0);
+                    slot.ms = true;
+                    slot.as = audio;
+                    slot.ah = false;
+                    vm::fx::setSlot (s, 0, slot);
+                    rack.select (1);
+                    int dimmed = 0;
+                    for (auto* child : rack.getChildren())
+                        if (auto* slider = dynamic_cast<juce::Slider*> (child); slider && slider->isVisible()
+                            && ! slider->isEnabled() && ! slider->getComponentID().startsWith ("mix"))
                         {
                             ++dimmed;
-                            expect (slider->getTooltip().contains ("nur auf Audio"), "inactive FX controls explain the audio route");
+                            expect (slider->getTooltip().containsIgnoreCase ("audio"), "inactive FX controls explain the audio route");
                         }
-                    }
-                expect (count == 13 && dimmed == disabled, "audio-only controls follow the selected targets");
-            };
-            checkSliders (7);
-            v.effects.fxAudioSolo = true;
-            effects.setValues (v);
-            checkSliders (0);
+                    expect (dimmed == (audio ? 0 : type == vm::FxType::Hall ? 6 : 1), "audio-only controls follow the selected targets");
+                }
+            }
         }
         {
             SmartVoicingPanel panel (wanted);

@@ -2,6 +2,8 @@
 #include "LayoutCheck.h"
 
 #include "AudioPanel.h"
+#include "BusPanel.h"
+#include "RackPanel.h"
 #include "AutoScalePanel.h"   // 2.4
 #include "CalibrationSession.h"
 #include "CalibrationWizard.h"
@@ -125,7 +127,7 @@ namespace
         }
         else if (dynamic_cast<const LiveDisplay*> (&c) != nullptr)        what = "live display";
         else if (dynamic_cast<const CameraPanel*> (&c) != nullptr)        what = "camera panel";
-        else if (dynamic_cast<const AudioPanel*> (&c) != nullptr)         what = "harmonizer window";
+        else if (dynamic_cast<const AudioPanel*> (&c) != nullptr)         what = "harmonizer slot";
         else if (dynamic_cast<const CalibrationWizard*> (&c) != nullptr)  what = "calibration wizard";
         else if (dynamic_cast<const PresetBar*> (&c) != nullptr)          what = "preset bar";
         else if (dynamic_cast<const ProfileBar*> (&c) != nullptr)         what = "profile bar";
@@ -386,7 +388,8 @@ namespace
                 if (display != nullptr && overlaps (r, displayArea))
                 {
                     const bool badge = dynamic_cast<FreezeBadge*> (c) != nullptr, hud = dynamic_cast<PadHud*> (c) != nullptr;
-                    const bool noteSwitch = dynamic_cast<juce::Button*> (c) != nullptr && r.getRight() <= displayArea.getX() + kNoteWidth;
+                    const bool noteSwitch = (dynamic_cast<juce::Button*> (c) != nullptr || dynamic_cast<FreezeMatrix*> (c) != nullptr)
+                                         && r.getRight() <= displayArea.getX() + kNoteWidth;
                     const bool tune = dynamic_cast<IntonationMeter*> (c) != nullptr && r.getRight() <= displayArea.getX() + kNoteWidth;
                     if (! (badge || hud || noteSwitch || tune))
                         fail (describe (*c) + " lies on the live display");
@@ -642,71 +645,52 @@ namespace
         const layout::Plan plan;
     };
 
-    /** The harmonizer window (2.1: 760 x 642 with the routing band) in the states its band can have. */
-    void checkHarmonizerWindow (juce::Array<Problem>& problems)
+    void checkRack (juce::Array<Problem>& problems)
     {
-        const auto text = [] (const char* utf8) { return juce::String::fromUTF8 (utf8); };
+        vm::Settings s;
+        const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory);
+        RackPanel rack (s, folder, [] {}, [] {});
+        rack.setSize (976, layout::kColumnsBand); // Narrowest studio, including a docked camera.
+        rack.select (0);
+        rack.meters (64, true, 55, 1, true);
+        TreeRules ("rack / harmonizer", problems, nullptr).checkTree (rack, 1);
+        auto* sound = dynamic_cast<AudioPanel*> (rack.findChildWithID ("harmonizerSound"));
+        if (! sound) problems.add ({ "rack", "missing harmonizer controls" });
+        else
+            for (int low : { 34, 55 })
+            {
+                s.lowestNote = low;
+                for (int i = 0; i < 3; ++i)
+                {
+                    auto editor = sound->makeEditor (i);
+                    if (editor) TreeRules ("harmonizer / curve " + juce::String (i), problems, nullptr).checkTree (*editor, 1);
+                    else problems.add ({ "rack", "missing curve editor" });
+                }
+            }
+        for (int i = 0; i < (int) vm::FxType::Count; ++i)
+        {
+            vm::fx::assign (s, 0, (vm::FxType) i);
+            rack.select (1);
+            TreeRules ("rack / insert " + juce::String (i), problems, nullptr).checkTree (rack, 1);
+        }
 
-        AudioPanel::Values values;
-        values.on = true;
-        values.dryKill = true;
-        AudioPanel panel (values, text ("Vorschau ohne Audio."));
-        if (panel.getWidth() != AudioPanel::kWidth || panel.getHeight() != AudioPanel::kHeight)
-            problems.add ({ "harmonizer window", "the window is " + rectText (panel.getBounds()) + ", not 760 x 642" });
-        TreeRules ("harmonizer window, preview without audio", problems, nullptr).checkTree (panel, 1);
-
-        values.effects.artifactGate = values.effects.hallEnabled = values.effects.crazyGrains = true;
-        panel.setValues (values);
-        panel.showPage (AudioPanel::Page::hall);
-        TreeRules ("harmonizer window, Hall / Crazy-Grains", problems, nullptr).checkTree (panel, 1);
-        panel.showPage (AudioPanel::Page::filter);
-        panel.setArtifactReduction (0.75f);
-        TreeRules ("harmonizer window, artifact filter", problems, nullptr).checkTree (panel, 1);
-        panel.showPage (AudioPanel::Page::sound);
-
+        // Output selection is now exclusively in the Audio settings.
         AudioPanel::Output routed;
-        routed.devices = { text ("MacBook Pro-Lautsprecher"), text ("BlackHole 2ch"), text ("Scarlett 18i20 USB (zweites Ger\xc3\xa4t im Rack)") };
+        routed.devices = { "BlackHole 2ch", "Scarlett 18i20 USB" };
         routed.systemDefault = routed.devices[0];
-        routed.chosen = routed.devices[2];
+        routed.chosen = routed.outputDevice = routed.devices[1];
+        routed.available = 9;
         routed.pairs = { "Out 1/2", "Out 3/4", "Out 5/6", "Out 7/8", "Out 9 (mono)" };
-        routed.pairDetails = { text ("Monitor L \xc2\xb7 Monitor R"), text ("Line 3 \xc2\xb7 Line 4"), juce::String(), juce::String(), juce::String() };
         routed.pair = 4;
-        routed.inputDevice = text ("Fireface UCX II (23456789) \xc2\xb7 Eing\xc3\xa4nge 1\xe2\x80\x93" "8");
-        routed.outputDevice = routed.chosen;
-        routed.clocksDiffer = true;
-        panel.setOutput (routed);
-        TreeRules ("harmonizer window, an interface on Out 9 with the clock hint", problems, nullptr).checkTree (panel, 1);
-
-        // BlackHole overrides dry playback only for the current route.
-        auto blackHole = routed;
-        blackHole.chosen = blackHole.outputDevice = "BlackHole 2ch";
-        blackHole.wetRequired = true;
-        values.dryKill = false;
-        panel.setOutput (blackHole);
-        panel.setValues (values);
-        auto* wet = panel.findChildWithID ("wetOnly");
-        auto* on = wet ? dynamic_cast<juce::Button*> (wet->findChildWithID ("wetOn")) : nullptr;
-        if (! on || wet->isEnabled() || ! on->getToggleState() || panel.values().dryKill)
-            problems.add ({ "BlackHole", "wet only must be locked on without modifying the saved preference" });
-        panel.setOutput (routed);
-        if (! on || ! wet->isEnabled() || on->getToggleState())
-            problems.add ({ "BlackHole", "regular output must restore the original wet-only switch" });
-
-        auto missing = routed;
-        missing.chosen = text ("BlackHole 16ch");
-        missing.chosenMissing = true;
-        missing.pairs.clear();
-        missing.pairDetails.clear();
-        missing.pair = 1;
-        missing.outputDevice.clear();
-        missing.clocksDiffer = false;
-        panel.setOutput (missing);
-        TreeRules ("harmonizer window, the chosen device not connected", problems, nullptr).checkTree (panel, 1);
-
-        values.on = false;
-        panel.setValues (values);
-        panel.setOutput ({});
-        TreeRules ("harmonizer window, off, Automatisch", problems, nullptr).checkTree (panel, 1);
+        for (int i = 0; i < 3; ++i)
+        {
+            routed.matrix.enabled = i > 0;
+            routed.chosenMissing = i == 2;
+            if (routed.chosenMissing) routed.available = 0;
+            BusPanel output ([&] { return routed; }, [] (const juce::String&, int, const routing::Matrix&) {});
+            output.setSize (610, 245);
+            TreeRules ("settings / output " + juce::String (i), problems, nullptr).checkTree (output, 1);
+        }
     }
 
     /** Only the getters: the canned pages of the calibration wizard ask nothing else (showDemo). */
@@ -766,12 +750,6 @@ namespace
 
     void checkPerformanceControls (juce::Array<Problem>& problems)
     {
-        TrackingPanel::Values values;
-        values.bleedOn = values.jumpOn = true;
-        values.freezeGraceMs = 300;
-        TrackingPanel tracking (values);
-        TreeRules ("tracking filters with Step tolerance", problems, nullptr).checkTree (tracking, 1);
-
         vm::Settings settings;
         settings.smartVoicing = settings.smartDynamics = true;
         settings.smartRole = vm::SmartRole::Automatic;
@@ -861,7 +839,7 @@ juce::Array<Problem> run()
         folder.deleteRecursively();
     }
 
-    checkHarmonizerWindow (problems);
+    checkRack (problems);
     checkPerformanceControls (problems);
     checkCalibrationWizard (problems);
     checkAutoScalePanel (problems);   // 2.4

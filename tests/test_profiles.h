@@ -534,12 +534,12 @@ void profilesStrings22()
     for (std::string line; std::getline (lines, line);)
     {
         const auto key = line.substr (0, line.find ('='));
-        if (key != "rootInHarmony" && key != "glissLock" && key != "harmonyTrimDb" && key != "doubleString" && key != "harmonyLevelCurve")
+        if (key != "rootInHarmony" && key != "glissLock" && key != "harmonyTrimDb" && key != "harmonyLevelCurve")
             without += line + "\n";
     }
     vm::Settings fresh;
     check (vm::settingsfile::fromText (without, fresh), "2.1's settings text reads");
-    check (fresh.rootInHarmony && ! fresh.glissLock && ! fresh.doubleString && near (fresh.harmonyTrimDb, 0.0)
+    check (fresh.rootInHarmony && ! fresh.glissLock && near (fresh.harmonyTrimDb, 0.0)
                && fresh.harmonyLevelCurve == vm::curve::defaultLevel() && near (fresh.inputGainDb, 7.0) && fresh.lowestNote == 41,
            "2.1's settings: the 2.2 values are the defaults, the rest is kept");
 
@@ -547,12 +547,11 @@ void profilesStrings22()
     vm::Settings now;
     now.rootInHarmony = false;
     now.glissLock = true;
-    now.doubleString = true;
     now.harmonyTrimDb = -6.5f;
     now.harmonyLevelCurve = vm::curve::make ({ { 41.0f, -4.0f }, { 55.0f, 1.5f }, { 76.0f, -2.0f } });
     vm::Settings back;
     check (vm::settingsfile::fromText (vm::settingsfile::toText (now), back), "2.2's settings text reads");
-    check (! back.rootInHarmony && back.glissLock && back.doubleString && near (back.harmonyTrimDb, -6.5)
+    check (! back.rootInHarmony && back.glissLock && near (back.harmonyTrimDb, -6.5)
                && vm::sameProfileValues (vm::ProfileValues::of (back, 0.06f), vm::ProfileValues::of (now, 0.06f)),
            "2.2's settings text: the switches, the trim and the level per string come back");
 

@@ -143,12 +143,11 @@ void smartSettings26()
                              "smartThresholdDb", "smartDrop2" })
         check (file::find (key) && file::find (key)->scope == file::Field::Scope::preset, "R11: %s belongs to sound", key);
 
-    for (int path = 0; path < 3; ++path)
+    for (int path : { 0, 2 })
     {
         StageRig a ("reference"), b ("R11 bypass");
         a.s.triad = true;
-        a.s.doubleString = path == 1;
-        a.s.voicing = path == 1 ? 7 : 1;
+        a.s.voicing = 1;
         if (path == 2)
             a.s.harmonySource = vm::HarmonySource::ExternalChords;
         b.s = a.s;

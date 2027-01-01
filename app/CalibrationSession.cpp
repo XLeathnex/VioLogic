@@ -100,7 +100,7 @@ void CalibrationSession::setMode (Mode m)
     if (current != State::intro || m == chosenMode)
         return;
     chosenMode = m;
-    takes = calib::protocol (strings, chosenMode == Mode::professional);   // 2.2: Profimodus adds the double stops
+    takes = calib::protocol (strings, chosenMode == Mode::professional);
     if (onChange)
         onChange();
 }

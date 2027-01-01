@@ -1,9 +1,9 @@
 // Tests for the 2.3 Chord Freeze step mode (spec point 7): Settings::freezeHarmonyStep makes the
 // output stage replace the frozen harmony with the one played now (R7f: note-offs of the old
-// frozen chord, note-ons of the new), and the audio voices (Harmonizer, OctaveShifter) follow it
+// frozen chord, note-ons of the new), and the audio voices (Harmonizer A and B) follow it
 // without a click; the button logic (core/ChordFreeze.h) turns rising edges into those settings.
 //
-// Included by test_main.cpp after test_octavefreeze22.h (StageRig helpers, int22Run, ofRms, hz* helpers);
+// Included by test_main.cpp after test_audio_metrics.h (StageRig helpers, int22Run, ofRms, hz* helpers);
 // core/ChordFreeze.h is included at the top of test_main.cpp.
 #pragma once
 
@@ -250,12 +250,12 @@ inline void silentStep26()
     const double fs = 48000.0;
     Synth synth (fs, 26);
     const auto sig = synth.render ({ rest (0.3), tone (60.0, 1.2), rest (1.3), tone (65.0, 0.9), rest (0.6) }, Timbre());
-    for (bool octaves : { false, true })
+    for (bool revised : { false, true })
     {
         vm::Settings s = int22Settings();
         s.voicing = 10;
         s.voicingVoices = vm::scale::presetMask (10);
-        s.doubleString = octaves;
+        s.harmonizerB = revised;
         s.freezeStepMode = true;
         vm::ChordFreeze pedal;
         std::vector<float> audio;
@@ -265,12 +265,12 @@ inline void silentStep26()
         }, &audio, &engine);
         const auto& m = engine.meter();
         check (m.harmonyStep == 2 && ! m.harmonyFrozen && m.triadCount == 0,
-               "R7g: the second press reports a released harmony (octaves %d)", (int) octaves);
+               "R7g: the second press reports a released harmony (B %d)", (int) revised);
         const double held = ofRms (audio, fs, 1.7, 1.95), off = ofRms (audio, fs, 2.2, 2.7);
         const double next = ofRms (audio, fs, 3.1, 3.5), tail = ofRms (audio, fs, 4.0, 4.25);
-        info ("R7g octaves %d: held %.5f, after release %.5f, next %.5f, tail %.5f", (int) octaves, held, off, next, tail);
+        info ("R7g B %d: held %.5f, after release %.5f, next %.5f, tail %.5f", (int) revised, held, off, next, tail);
         check (held > 1.0e-3 && off < 1.0e-4 && next > 1.0e-3 && tail < 1.0e-4,
-               "R7g: silence stops the loop and the next note releases normally (octaves %d)", (int) octaves);
+               "R7g: silence stops the loop and the next note releases normally (B %d)", (int) revised);
     }
 }
 
@@ -319,45 +319,6 @@ inline void harmonizerStepInLeadIn()
     check (tailG > 4.0 * tailE, "the loop is G5 (G5 %.4f, E5 %.4f)", tailG, tailE);
 }
 
-// Double-string mode: the octave shifter takes its loop anew at a step.
-inline void octaveStepFreeze()
-{
-    const double fs = 48000.0;
-    Synth synth (fs, 29);
-    const Signal sig = synth.render ({ rest (0.3), tone (57.0, 1.3, -20, 0.02), tone (62.0, 1.3, -20, 0.02), rest (1.2) }, Timbre());
-    vm::Settings s = int22Settings();
-    s.doubleString = true;
-    s.voicing = vm::scale::kFreeVoicing;
-    s.freeVoicing = vm::scale::maskBit (12);
-    const double a4 = noteToHz (69.0), d5 = noteToHz (74.0);
-    const long long tailA = (long long) (3.3 * fs), tailB = (long long) (3.9 * fs);
-
-    std::vector<float> ref, stepped;
-    const auto run = [&] (bool doStep, std::vector<float>& out) {
-        int22Run (sig, s, [doStep] (vm::Engine&, double t, vm::Settings& cur) {
-            cur.freezeHarmony = t >= 0.9;
-            cur.freezeHarmonyStep = doStep && t >= 2.3 ? 1u : 0u;
-        }, &out);
-    };
-    run (false, ref);
-    run (true, stepped);
-    const double refA = hzAmplitude (ref, tailA, tailB, fs, a4), refD = hzAmplitude (ref, tailA, tailB, fs, d5);
-    const double stA = hzAmplitude (stepped, tailA, tailB, fs, a4), stD = hzAmplitude (stepped, tailA, tailB, fs, d5);
-    info ("octave shifter: tail A4 %.4f / D5 %.4f without a step, %.4f / %.4f with", refA, refD, stA, stD);
-    check (refA > 4.0 * refD, "without a step the A4 loop stays (A4 %.4f, D5 %.4f)", refA, refD);
-    check (stD > 4.0 * stA, "after the step the loop is D5 (A4 %.4f, D5 %.4f)", stA, stD);
-
-    const double clickSteady = hzJumpRatio (stepped, (long long) (1.9 * fs), (long long) (2.25 * fs), fs, 1.0e-4);
-    const double click = hzJumpRatio (stepped, (long long) (2.28 * fs), (long long) (2.5 * fs), fs, 1.0e-4);
-    const auto swing = ofSwing (stepped, fs, 2.3, 2.5, 10.0);
-    const double level = ofRms (stepped, fs, 2.0, 2.28);
-    info ("octave step: click %.2f (steady %.2f), 10 ms level %.4f .. %.4f (before %.4f)", click, clickSteady, swing.first,
-          swing.second, level);
-    check (click < 1.5 * clickSteady + 0.2, "a click at the octave step (%.2f, steady %.2f)", click, clickSteady);
-    check (swing.first > 0.4 * level, "a hole at the octave step (%.4f, before %.4f)", swing.first, level);
-}
-
-//==============================================================================
 // Momentary hardware, including duplicate controller values and long presses.
 inline void chordFreezeButton()
 {

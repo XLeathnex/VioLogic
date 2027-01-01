@@ -387,11 +387,6 @@ void autoScaleEngine()
         std::vector<float> silence (128, 0.0f);
         const auto quiet = [&] (int hops) { for (int i = 0; i < hops; ++i) { out.clear(); engine.process (silence.data(), 128, d, out); } };
         quiet (20);
-        d.doubleString = true;
-        quiet (20);
-        check (engine.meter().autoRoot < 0, "double-string mode: Auto-Scale paused");
-        d.doubleString = false;
-        quiet (20);
         check (engine.autoScale().root() == 7 && engine.meter().autoLocked, "the locked G-Dur survives double-string mode (%s, locked %d)",
                asKey (engine.autoScale().root(), engine.autoScale().mode()).c_str(), (int) engine.meter().autoLocked);
         // another source and back starts again from the fixed key
@@ -520,10 +515,6 @@ void autoScaleSettings()
     const auto cfg = vm::AutoScale::configFor (c);
     check (cfg.notes == 16 && cfg.confidence <= 0.95f, "configFor clamps");
 
-    // double-string mode plays the fixed key (DoubleString::restrict)
-    vm::Settings d = e;
-    d.doubleString = true;
-    check (vm::DoubleString::restrict (d).harmonySource == vm::HarmonySource::FixedKey, "double-string mode: the fixed key");
 }
 
 //==============================================================================

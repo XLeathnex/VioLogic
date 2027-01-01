@@ -1,10 +1,10 @@
-// The callout of "Auto-Scale" (2.4, the "..." next to "Harmonie-Quelle" while
+// The callout of "Auto-Scale" (2.4, the "..." next to "Akkordquelle" while
 // Auto-Scale is chosen): the confidence threshold, the analysis window, "Lock
 // Scale" and the key found right now. Like ChordPanel it changes nothing itself:
 // every change goes out through onChange, live data comes in through setLive.
 //
 // Also the names of a key as the window shows them (autoscale::keyName, the
-// value next to "Harmonie-Quelle", the performance view).
+// value next to "Akkordquelle", the performance view).
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -19,7 +19,7 @@ namespace autoscale
     juce::String keyName (int root, int mode);
     /** The short form for narrow places: "D-Dur", "f♯-Moll", "D dor.", "G mix.", "a harm.", "a mel." */
     juce::String shortName (int root, int mode);
-    /** The texts for the value next to "Harmonie-Quelle", longest first: the caller takes the first
+    /** The texts for the value next to "Akkordquelle", longest first: the caller takes the first
         that fits ("D-Dur · 82 %", "D-Dur 82 %", "D-Dur"; locked "D-Dur · Lock", "D-Dur Lock"). */
     juce::StringArray valueTexts (int root, int mode, float confidence, bool locked);
     /** "D-Dur · 82 %" or "D-Dur · Lock" (the performance view, the callout). */

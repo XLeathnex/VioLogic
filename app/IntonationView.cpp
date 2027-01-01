@@ -21,7 +21,7 @@ namespace
         "Mittelwert der Tonh\xc3\xb6he ohne das Vibrato; das helle Band um sie ist die Breite des Vibratos. Innerhalb "
         "\xc2\xb1" "5 Cent leuchtet sie ruhig gr\xc3\xbcn, dar\xc3\xbc" "ber oder darunter zeigen \xe2\x96\xb2 zu hoch und "
         "\xe2\x96\xbc zu tief die Richtung. Bezug Temperiert: gleichstufig vom Kammerton aus. Bezug Rein (Tonart): jede Stufe "
-        "der aktiven Tonart rein \xc3\xbc" "ber ihrem Grundton (gro\xc3\x9f" "e Terz 5/4, Quinte 3/2 ...), mit externen Chords "
+        "der aktiven Tonart rein \xc3\xbc" "ber ihrem Grundton (gro\xc3\x9f" "e Terz 5/4, Quinte 3/2 ...), mit externen Akkorden "
         "\xc3\xbc" "ber dem Grundton der Skala des Akkords; T\xc3\xb6ne au\xc3\x9f" "erhalb der Tonart temperiert. "
         "Ein Klick w\xc3\xa4hlt den Bezug oder blendet die Anzeige aus.";
 

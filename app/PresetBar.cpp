@@ -44,7 +44,7 @@ PresetBar::PresetBar (PresetStore& s)
     saveAsButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
 
     // 2.1: the instrument profile's values stay when a preset is loaded. 2.2: the two levels are named.
-    const auto tip = U ("Sound-Preset: alle musikalischen Einstellungen \xe2\x80\x93 Tonart, Harmonie, Voicings, MIDI-Kan\xc3\xa4le, "
+    const auto tip = U ("Sound-Preset: alle musikalischen Einstellungen \xe2\x80\x93 Tonart, Akkorde, Voicings, MIDI-Kan\xc3\xa4le, "
                         "Kamera-Zuordnungen und der Audio-Harmonizer mit Formant- und High-Cut-Kurve. Wechselt mit dem Song; "
                         "das Geigen-Preset (Saiten, Verst\xc3\xa4rkung, Schwellen, Sprungschutz, Einmess-Werte) bleibt. "
                         "Kann auf der B\xc3\xbchne direkt per MIDI-Fu\xc3\x9f" "schalter (Program Change oder CC) umgeschaltet werden.");

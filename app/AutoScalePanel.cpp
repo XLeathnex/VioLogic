@@ -25,14 +25,14 @@ namespace
     juce::String U (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
 
     const char* const kConfidenceTip =
-        "So sicher muss die Erkennung sein, bevor die Harmonie einer neuen Tonart folgt. H\xc3\xb6her: ruhiger, wechselt erst bei "
+        "So sicher muss die Erkennung sein, bevor die Akkorde einer neuen Tonart folgen. H\xc3\xb6her: ruhiger, wechselt erst bei "
         "deutlicher Modulation. Niedriger: folgt schneller. Standard: 60 %.";
     const char* const kNotesTip =
         "Wie viele der zuletzt gespielten T\xc3\xb6ne die Tonart bestimmen (nach Dauer und Betonung gewichtet). Weniger: folgt "
         "Modulationen schneller. Mehr: ruhiger. Standard: 12 T\xc3\xb6ne.";
     const char* const kLockTip =
-        "Rastet die gerade erkannte Tonart ein: Die Harmonie bleibt in ihr, bis Lock Scale wieder aus ist. "
-        "Auch per Klick auf die Tonart neben \xe2\x80\x9eHarmonie-Quelle\xe2\x80\x9c oder per MIDI-Zuweisung.";
+        "Rastet die gerade erkannte Tonart ein: Die Akkorde bleiben in ihr, bis Lock Scale wieder aus ist. "
+        "Auch per Klick auf die Tonart neben \xe2\x80\x9e" "Akkordquelle\xe2\x80\x9c oder per MIDI-Zuweisung.";
 
     const char* const kModeNames[vm::scale::kScaleCount] = {
         "Dur", "Dorisch", "Phrygisch", "Lydisch", "Mixolydisch", "Moll", "Lokrisch", "Moll harmonisch", "Moll melodisch",
@@ -227,7 +227,7 @@ void AutoScalePanel::paint (juce::Graphics& g)
 
     g.setFont (font (12.0f));
     g.setColour (colour::secondary);
-    g.drawFittedText (U ("Die Harmonie (MIDI und Audio) folgt der Tonart der zuletzt gespielten T\xc3\xb6ne. Start ist die eingestellte "
+    g.drawFittedText (U ("Die Akkorde (MIDI und Audio) folgen der Tonart der zuletzt gespielten T\xc3\xb6ne. Start ist die eingestellte "
                          "Tonart / Skala; eine neue Wahl dort startet die Erkennung neu. Kurze Durchgangs- und Chromatik-T\xc3\xb6ne "
                          "wechseln die Tonart nicht."),
                       juce::Rectangle<int> (kPad, kHintY, kContentW, kHintH), juce::Justification::topLeft, 4, 1.0f);

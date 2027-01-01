@@ -14,7 +14,6 @@
 #include "VmpPanel.h"
 #include "MidiTxPanel.h"
 #include "Theme.h"
-#include "TrackingPanel.h"
 #include "OutputRouting.h"
 #include "ProfileStore.h"
 #include "Updater.h"
@@ -43,46 +42,11 @@ namespace
     constexpr int kMpeItem = 17;
     constexpr int kLowerZoneItem = 19, kLowerZoneYItem = 20;
     constexpr int kMidiOffItem = 18;   // 2.2: "Aus" in both channel boxes (Settings::midiMain / midiHarmony off)
-    constexpr int kDoubleOnMainItem = 19;   // 2.3: "Hauptkanal" in the Double-String channel box (Settings::doubleChannel 0)
     // 2.3: the voicing menu after the types (ids 1 .. 13): its commands and the own voicings
     constexpr int kSmartVoicingItem = 89, kVoicingSaveItem = 90, kVoicingRenameItem = 91, kVoicingDeleteItem = 92;
     constexpr int kOwnVoicingFirst = 101;
     constexpr int kEmblemSize = 30, kBrandGap = 8, kBrandWidth = 104;   // the emblem and word mark at the left of the header
     constexpr float kWordMarkHeight = 17.0f;
-
-    /** What the tracking filter callout shows for these settings. */
-    TrackingPanel::Values trackingValues (const vm::Settings& e)
-    {
-        TrackingPanel::Values values;
-        values.attackOn = e.octaveAttackGuard;
-        values.attackMs = e.octaveAttackMs;
-        values.sustainOn = e.octaveSustainGuard;
-        values.sustainMs = e.octaveSustainMs;
-        values.jumpOn = e.jumpGuard;
-        values.jumpInterval = e.jumpIntervalSemis;
-        values.jumpWindowMs = e.jumpWindowMs;
-        values.jumpLockMs = e.jumpLockMs;
-        values.bridgeMs = e.bridgeMs;
-        values.freezeGraceMs = e.freezeGraceMs;
-        values.bleedOn = e.bleedSuppression;   // 2.3
-        values.bleedStrength = e.bleedStrength;   // 2.4
-        values.bleedWindowMs = e.bleedWindowMs;
-        values.bleedRetrigger = e.bleedRetrigger;
-        return values;
-    }
-
-    bool sameTracking (const TrackingPanel::Values& a, const TrackingPanel::Values& b)
-    {
-        return a.attackOn == b.attackOn && juce::approximatelyEqual (a.attackMs, b.attackMs)
-            && a.sustainOn == b.sustainOn && juce::approximatelyEqual (a.sustainMs, b.sustainMs)
-            && a.jumpOn == b.jumpOn && a.jumpInterval == b.jumpInterval
-            && juce::approximatelyEqual (a.jumpWindowMs, b.jumpWindowMs) && juce::approximatelyEqual (a.jumpLockMs, b.jumpLockMs)
-            && juce::approximatelyEqual (a.bridgeMs, b.bridgeMs)
-            && juce::approximatelyEqual (a.freezeGraceMs, b.freezeGraceMs)
-            && a.bleedOn == b.bleedOn   // 2.3
-            && juce::approximatelyEqual (a.bleedStrength, b.bleedStrength)   // 2.4
-            && juce::approximatelyEqual (a.bleedWindowMs, b.bleedWindowMs) && a.bleedRetrigger == b.bleedRetrigger;
-    }
 
     juce::String decimalComma (double value, int places)
     {
@@ -131,41 +95,6 @@ namespace
         return tip + U (" Geh\xc3\xb6rt zum Geigen-Preset.");
     }
 
-    // 2.2: why the jump guard is locked while Double-String is on
-    juce::String jumpLockedTip()
-    {
-        return U ("Gesperrt: Die Double-String-Erkennung (Beta) ist an, so lange ist der Sprungschutz aus. "
-                  "Ausschalten stellt ihn wie im Geigen-Preset wieder her.");
-    }
-
-    // 2.2: why the harmony settings that Double-String overrides are locked (DoubleString::restrict)
-    juce::String doubleStringLockedTip()
-    {
-        return U ("Gesperrt: Die Double-String-Erkennung (Beta) ist an. So lange erklingen als Harmonie nur Oktav-Stimmen "
-                  "(\xe2\x88\x92" "24, \xe2\x88\x92" "12, +12, +24) und der gespielte Ton selbst, aus der festen Tonart; Harmonie-Modus, "
-                  "Externe Chords und die anderen Voicings gelten wieder, wenn sie aus ist.");
-    }
-
-    // 2.2: why the glissando lock is locked while Double-String is on
-    juce::String glissLockedTip()
-    {
-        return U ("Gesperrt: Die Double-String-Erkennung (Beta) ist an, so lange ist die Glissando-Sperre aus: Die Oktaven folgen "
-                  "beiden T\xc3\xb6nen, MIDI und Audio. Ausschalten stellt sie wieder her.");
-    }
-
-    /** 2.2: a control locked by Double-String says why in its tooltip; unlocked it gets its own back. */
-    void lockTip (juce::Component& c, bool locked, const juce::String& why = {})
-    {
-        if (auto* client = dynamic_cast<juce::SettableTooltipClient*> (&c))
-        {
-            auto& props = c.getProperties();
-            if (! props.contains ("ownTip"))
-                props.set ("ownTip", client->getTooltip());
-            const auto own = props["ownTip"].toString();
-            client->setTooltip (locked ? (why.isNotEmpty() ? why : doubleStringLockedTip()) + U ("\n\n") + own : own);
-        }
-    }
-
     struct Described { int index; const char* name; const char* description; };
 
     // In the order of the menu; `index` is what the engine and the files use.
@@ -188,7 +117,7 @@ namespace
     // The closed box shows the name; the steps stand in front of the description.
     // "Total Free Voicing" comes first (spec 2.0); `index` keeps the files' numbering.
     const Described kVoicingMenu[] = {
-        { 12, "Total Free Voicing",     "Frei von \xe2\x88\x92" "24 bis +24 Halbt\xc3\xb6nen: bis zu 10 eigene Harmoniestimmen in der Matrix kombinieren und im Preset speichern." },
+        { 12, "Total Free Voicing",     "Frei von \xe2\x88\x92" "24 bis +24 Halbt\xc3\xb6nen: bis zu 10 eigene Akkordstimmen in der Matrix kombinieren und im Preset speichern." },
         { 0,  "Enger Dreiklang",        "1 \xe2\x80\x93 3 \xe2\x80\x93 5 \xc2\xb7 Kompakter, klassischer Chor- oder Streichersatz (diatonisch Dur/Moll je nach Tonstufe); funktioniert gut in mittleren bis hohen Lagen." },
         { 1,  "Vierklang / Septakkord", "1 \xe2\x80\x93 3 \xe2\x80\x93 5 \xe2\x80\x93 7 \xc2\xb7 Voller, jazzig-warmer 4-stimmiger Akkord (inkl. Septime); erzeugt automatisch Major-7-, Moll-7- und Dominant-7-Akkorde passend zur Tonart." },
         { 2,  "Open / Drop-2",          "1 \xe2\x80\x93 5 \xe2\x80\x93 10 \xc2\xb7 Sehr weiter, luftiger und monumentaler Klang; ideal f\xc3\xbcr schwebende Ambient-Pads und breite Synth-Teppiche ohne Frequenz-Mulm." },
@@ -212,16 +141,6 @@ namespace
         return {};
     }
 }
-
-//==============================================================================
-// 2.3: the press and release of "Harmonie halten" (Chord Freeze, see chordFreezePress)
-struct MainComponent::PressListener final : public juce::MouseListener
-{
-    explicit PressListener (MainComponent& o) : owner (o) {}
-    void mouseDown (const juce::MouseEvent&) override { owner.chordFreezePress(); }
-    void mouseUp (const juce::MouseEvent&) override   { owner.chordFreezeRelease(); }
-    MainComponent& owner;
-};
 
 //==============================================================================
 MainComponent::MainComponent (const Options& o) : options (o)
@@ -285,13 +204,6 @@ MainComponent::MainComponent (const Options& o) : options (o)
     calibrateButton.onClick = [this] { showCalibration(); };
     addAndMakeVisible (calibrateButton);
 
-    audioButton.setButtonText (U ("Audio-Harmonizer \xe2\x80\xa6"));
-    audioButton.setTooltip (U ("Spielt die Harmoniestimmen mit dem eigenen Klang der Geige \xc3\xbc" "ber den Audio-Ausgang. "
-                               "Der Punkt zeigt, ob er an (gr\xc3\xbcn) oder aus (rot) ist. Ein Klick \xc3\xb6" "ffnet sein Fenster mit Kurven und Reglern."));
-    audioButton.setWantsKeyboardFocus (false);
-    audioButton.onClick = [this] { showAudioPanel(); };
-    addAndMakeVisible (audioButton);
-
     cameraButton.setButtonText (U ("Kamera \xe2\x80\xa6"));
     // (its tooltip follows the window or fullscreen: setPlan)
     cameraButton.setWantsKeyboardFocus (false);
@@ -347,6 +259,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
     };
     padHud.setInterceptsMouseClicks (false, false);
     addChildComponent (padHud);        // while the camera runs (placeOverlays)
+    addChildComponent (soloFreezeBadge);
     addChildComponent (freezeBadge);   // shown while the harmony is frozen
 
     // 2.4: the intonation display over the display's tuning band (off: transparent, a click switches
@@ -381,24 +294,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
     setupLatch (masterButton, {}, U ("Hauptschalter der Tonh\xc3\xb6henerkennung: gr\xc3\xbcn an, rot aus. Aus beendet sofort alle Noten "
                                      "und sendet nichts mehr. Leertaste."));
     setSwitchStyle (masterButton, SwitchStyle::status);
-    const auto freezeTip = U ("Freeze (Halten): Friert den aktuell gespielten Ton bzw. Akkord als endlos stehenden Klangteppich (Drone) ein, "
-                              "w\xc3\xa4hrend du auf der anderen Spur frei weiterspielen kannst. Klingt gerade nichts, wird der n\xc3\xa4" "chste Ton eingefroren.");
-    setupLatch (freezeSoloButton, "Solo", freezeTip);
-    setupLatch (freezeHarmonyButton, "Harmonie", freezeTip);
-    setSwitchStyle (freezeSoloButton, SwitchStyle::latch);
-    setSwitchStyle (freezeHarmonyButton, SwitchStyle::latch);
-    freezeHarmonyButton.setClickingTogglesState (false);
-    freezeHarmonyButton.onClick = nullptr;
-    freezeHarmonyButton.setTitle ("Harmonie halten");
-    freezeHarmonyButton.setTooltip (U ("Harmonie halten · Hold friert ein und gibt beim nächsten Druck frei. "
-                                       "Step übernimmt bei jedem Druck den aktuellen Akkord. Bleibt es nach der Mute-Toleranz still, endet er."));
-    setupLatch (freezeModeButton, "Hold", U ("Hold oder Step wählen. Der Modus gehört zum Sound-Preset. "
-                                            "Für ChordsMidi „Freeze Harmonie“ auf Kanal 1, CC 25 legen. Nur 127 löst aus. Mute-Toleranz unter Tracking-Filter einstellen."));
-    freezeModeButton.setClickingTogglesState (false);
-    freezeModeButton.onClick = [this] { chordFreezeStepMode (! settings.engine.freezeStepMode); };
-    freezePressListener = std::make_unique<PressListener> (*this);
-    freezeHarmonyButton.addMouseListener (freezePressListener.get(), false);
-    setupLatch (midiButton, "MIDI an", U ("Schaltet beide MIDI-Ausg\xc3\xa4nge zusammen: MIDI-Hauptstimme und MIDI-Harmonien. Aus merkt sich, "
+    setupLatch (midiButton, "MIDI an", U ("Schaltet beide MIDI-Ausg\xc3\xa4nge zusammen: MIDI-Hauptstimme und MIDI-Akkorde. Aus merkt sich, "
                                           "welche an waren, An stellt genau die wieder her (beide, wenn keiner an war). Der Audio-Harmonizer "
                                           "spielt weiter. Einzeln: \xe2\x80\x9e" "Aus\xe2\x80\x9c in den Kanal-Men\xc3\xbcs oder in der Performance-Ansicht."));
     setSwitchStyle (midiButton, SwitchStyle::status);
@@ -458,7 +354,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
                      U ("Wartet, bis die Tonh\xc3\xb6he eindeutig ist. Hilft auf den tiefen Saiten."),
                      U ("Ganz sicher: Ein Ton (MIDI und Audio-Harmonizer) beginnt erst, wenn die Tonh\xc3\xb6he mit sehr hoher "
                         "Sicherheit stabil erkannt ist. Bei Zweifel (Bogenwechsel, Rauschen, Oktav-Unsicherheit) bleiben die "
-                        "Harmoniestimmen still, statt falsch zu klingen; MIDI wechselt nie auf eine unsichere Tonh\xc3\xb6he. "
+                        "Akkordstimmen still, statt falsch zu klingen; MIDI wechselt nie auf eine unsichere Tonh\xc3\xb6he. "
                         "Etwas mehr Verz\xc3\xb6gerung als \xe2\x80\x9eSicher\xe2\x80\x9c.") });
     addItem (responseName, responseRow);
 
@@ -496,15 +392,6 @@ MainComponent::MainComponent (const Options& o) : options (o)
     tuningSlider.setTooltip (U ("Kammerton A: der Bezugston, nach dem die T\xc3\xb6ne den MIDI-Noten zugeordnet werden. "
                                 "Auf die Stimmung der Band oder des Orchesters stellen. Doppelklick: 440 Hz."));
     addItem (tuningName, tuningSlider, &tuningValue);
-
-    setupName (octaveName, "Tracking-Filter");
-    octaveButton.setTooltip (profileTip (U ("Schutz gegen falsche T\xc3\xb6ne: Anstreich-Schutz und Oktavsprung-Sperre gegen Oktavfehler, der Sprungschutz gegen "
-                                            "versehentlich angerissene Nachbarsaiten und die \xc3\x9c" "berbr\xc3\xbc" "ckung f\xc3\xbcr Bogenwechsel. Ein Klick \xc3\xb6" "ffnet die Einstellungen.")));
-    octaveTip = octaveButton.getTooltip();   // 2.2: locked by Double-String, see pushSettings()
-    octaveButton.setWantsKeyboardFocus (false);
-    octaveButton.onClick = [this] { showTrackingPanel(); };
-    addAndMakeVisible (octaveButton);
-    addItem (octaveName, octaveButton);
 
     setupName (articulationName, "Artikulation (Pizzicato/Legato)");
     {
@@ -546,37 +433,21 @@ MainComponent::MainComponent (const Options& o) : options (o)
     smoothingSlider.setTooltip (U ("Wie stark Vibrato in der Bewegung \xe2\x80\x9eGegl\xc3\xa4ttet\xe2\x80\x9c herausgefiltert wird. Doppelklick: 50 %."));
     addItem (smoothingName, smoothingSlider, &smoothingValue);
 
-    setupName (artifactName, U ("Geräuschfilter"));
-    artifactButton.setButtonText (U ("Krächz-Filter …"));
-    artifactButton.setTooltip (U ("Kratzen und Rumpeln nur vor dem Audio-Harmonizer dämpfen."));
-    artifactButton.setWantsKeyboardFocus (false);
-    artifactButton.onClick = [this] { showAudioPanel (AudioPanel::Page::filter); };
-    addAndMakeVisible (artifactButton);
-    addItem (artifactName, artifactButton);
-
-    setupName (hallName, U ("Effekte für Audio und MIDI"));
-    hallButton.setButtonText (U ("Hall / Crazy-Grains …"));
-    hallButton.setTooltip (U ("Hall und Crazy-Grains für Solo und Begleitstimmen. Ziele für Audio und MIDI im Sound-Preset wählen."));
-    hallButton.setWantsKeyboardFocus (false);
-    hallButton.onClick = [this] { showAudioPanel (AudioPanel::Page::hall); };
-    addAndMakeVisible (hallButton);
-    addItem (hallName, hallButton);
-
     // --- key
     addColumn ("Tonart");
 
     // 2.1: the harmony follows the key set here, or the chords of a MIDI keyboard
     const auto externalChordsTip = U ("Empf\xc3\xa4ngt live die gespielten Akkorde eines externen Keyboards \xc3\xbc" "ber macOS Network MIDI (Ethernet empfohlen). "
                                       "Wertet physisch gehaltene Tasten und das Sustain-Pedal (CC 64) gemeinsam aus.");
-    setupName (sourceName, "Harmonie-Quelle");
+    setupName (sourceName, "Akkordquelle");
     setupValue (sourceValue);
-    addDescribedItem (sourceBox, 1, "Feste Tonart", U ("Die Harmonie folgt der eingestellten Tonart und Skala, z. B. wenn der Keyboarder Gitarre spielt."));
-    addDescribedItem (sourceBox, 2, "Externe Chords", U ("Die Harmonie folgt den Akkorden, die \xc3\xbc" "ber MIDI ankommen; jeder Akkord bekommt sofort seine passende Skala."));
-    addDescribedItem (sourceBox, 3, "Auto-Scale", U ("Die Harmonie folgt der Tonart, die live aus den zuletzt gespielten T\xc3\xb6nen erkannt wird, "
+    addDescribedItem (sourceBox, 1, "Feste Tonart", U ("Die Akkorde folgen der eingestellten Tonart und Skala, z. B. wenn der Keyboarder Gitarre spielt."));
+    addDescribedItem (sourceBox, 2, "Externe Akkorde", U ("Die Akkorde folgen den Akkorden, die \xc3\xbc" "ber MIDI ankommen; jeder Akkord bekommt sofort seine passende Skala."));
+    addDescribedItem (sourceBox, 3, "Auto-Scale", U ("Die Akkorde folgen der Tonart, die live aus den zuletzt gespielten T\xc3\xb6nen erkannt wird, "
                                                      "auch bei Modulationen."));
     setupBox (sourceBox, externalChordsTip);
     sourceMoreButton.setButtonText (U ("\xe2\x80\xa6"));
-    sourceMoreButton.setTooltip (U ("Externe Chords: MIDI-Eingang, Akkordbereich (Trenn-Note), Akkord halten, Einrasten in Hybrid B "
+    sourceMoreButton.setTooltip (U ("Externe Akkorde: MIDI-Eingang, Akkordbereich (Trenn-Note), Akkord halten, Einrasten in Hybrid B "
                                     "und was gerade erkannt wird. Auto-Scale: Confidence-Schwelle, Analysefenster und Lock Scale."));
     sourceMoreButton.setWantsKeyboardFocus (false);
     sourceMoreButton.onClick = [this]   // 2.4: the callout of the source chosen
@@ -604,11 +475,11 @@ MainComponent::MainComponent (const Options& o) : options (o)
         rootBox.addItem (U (roots[i]), i + 1);
     for (const auto& entry : kScaleMenu)
         addDescribedItem (scaleBox, entry.index + 1, U (entry.name), U (entry.description));
-    const auto startKeyTip = U (" Bei externen Chords: die Tonart, mit der die Erkennung beginnt, bis die ersten Akkorde da sind. "
+    const auto startKeyTip = U (" Bei externen Akkorden: die Tonart, mit der die Erkennung beginnt, bis die ersten Akkorde da sind. "
                                 "Bei Auto-Scale: die Start-Tonart, bis genug T\xc3\xb6ne gespielt sind. "   // 2.4
                                 "Eine neue Wahl setzt die erkannte Tonart zur\xc3\xbc" "ck.");
     setupBox (rootBox, U ("Grundton der Tonart.") + startKeyTip);
-    setupBox (scaleBox, U ("Die Skala. Sie bestimmt, welche T\xc3\xb6ne zur Tonart geh\xc3\xb6ren und welche Akkorde die Harmonie bildet. "
+    setupBox (scaleBox, U ("Die Skala. Sie bestimmt, welche T\xc3\xb6ne zur Tonart geh\xc3\xb6ren und welche Akkorde VioLogic bildet. "
                            "In der Liste steht unter jedem Namen, wof\xc3\xbcr die Skala typisch ist.") + startKeyTip);
     keyRow.set (rootBox, scaleBox, 58);
     addAndMakeVisible (keyRow);
@@ -617,7 +488,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
     setupName (filterName, U ("Nur T\xc3\xb6ne der Tonart"));
     setupSegments (filterButtons, filterRow, 3, { "Aus", "An" },
                    { U ("Jeder gespielte Ton wird gesendet."),
-                     U ("Nur die T\xc3\xb6ne der gew\xc3\xa4hlten Skala werden angeschlagen \xe2\x80\x93 bei externen Chords die der Skala des aktuellen Akkords, "
+                     U ("Nur die T\xc3\xb6ne der gew\xc3\xa4hlten Skala werden angeschlagen \xe2\x80\x93 bei externen Akkorden die der Skala des aktuellen Akkords, "
                         "bei Auto-Scale die der erkannten Tonart. "
                         "Ein fremder Ton beendet die Note.") });
     setSwitchStyle (filterRow, SwitchStyle::status);
@@ -625,7 +496,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
 
     setupName (pentaName, U ("Nur Pentatonik-T\xc3\xb6ne"));
     {
-        const auto tip = U ("L\xc3\xa4sst nur die f\xc3\xbcnf T\xc3\xb6ne der Pentatonik durch \xe2\x80\x93 bei fester Tonart die der Skala, bei externen Chords "
+        const auto tip = U ("L\xc3\xa4sst nur die f\xc3\xbcnf T\xc3\xb6ne der Pentatonik durch \xe2\x80\x93 bei fester Tonart die der Skala, bei externen Akkorden "
                             "die zum aktuellen Akkord passende. Ein fremder Ton beendet die Note; mit \xe2\x80\x9aTon halten\xe2\x80\x98 klingt der letzte g\xc3\xbcltige weiter.");
         setupSegments (pentaButtons, pentaRow, 8, { "Aus", "An" }, { tip, tip });
     }
@@ -641,32 +512,14 @@ MainComponent::MainComponent (const Options& o) : options (o)
     addItem (holdName, holdRow);
 
     // --- harmony
-    addColumn ("Harmonie");
-    // 2.2: Harmonie | Grundton in Harmonien
-    setupName (harmonyRootName, "Harmonie");
-    harmonyRootName.setSecond ("Grundton", 86);
-    setupSegments (triadButtons, triadRow, 5, { "Aus", "An" },
-                   { U ("Keine Harmoniestimmen."),
-                     U ("Zu jedem Ton erklingen die Stimmen des gew\xc3\xa4hlten Voicings auf dem Harmonie-Kanal. "
-                        "Ob der gespielte Ton selbst mitklingt, legt \xe2\x80\x9eGrundton\xe2\x80\x9c rechts daneben fest.") });
-    setSwitchStyle (triadRow, SwitchStyle::status);
-    setupSegments (rootButtons, rootRow, 22, { "Aus", "An" },
-                   { U ("Grundton in Harmonien aus: Auf dem Harmonie-Kanal und im Audio-Harmonizer erklingen nur die echten Intervalle, "
-                        "ohne den gespielten Ton (0 Halbt\xc3\xb6ne). Gut, wenn die Geige selbst schon den Grundton tr\xc3\xa4gt."),
-                     U ("Grundton in Harmonien an: Der gespielte Ton (0 Halbt\xc3\xb6ne) erklingt auf dem Harmonie-Kanal mit, im Audio-Harmonizer "
-                        "klingt die Geige in den Stimmen mit \xe2\x80\x93 so wie bis Version 2.1.") });
-    setSwitchStyle (rootRow, SwitchStyle::status);
-    harmonyRootRow.set (triadRow, rootRow, 86, true);
-    addAndMakeVisible (harmonyRootRow);
-    addItem (harmonyRootName, harmonyRootRow);
-
+    addColumn ("Akkorde");
     setupName (voicingName, "Voicing");
     ownVoicings = ownvoicings::fromJson (settings.ownVoicingsJson);   // 2.3
     selectedOwn = ownvoicings::indexOf (ownVoicings, settings.ownVoicingChosen);
     rebuildVoicingMenu();
-    voicingBox.setTooltip (U ("Welche Stimmen die Harmonie bildet. In der Liste steht unter jedem Namen die Klangwirkung. "
+    voicingBox.setTooltip (U ("Welche Stimmen VioLogic bildet. In der Liste steht unter jedem Namen die Klangwirkung. "
                               "Nach der Wahl öffnet sich die Intervall-Matrix oder bei Smart Voicing die Akkordauswahl. "
-                              "\xe2\x80\x9e" "FV\xe2\x80\x9c hinter dem Namen zeigt, dass die Harmonieart so ver\xc3\xa4ndert wurde."));
+                              "\xe2\x80\x9e" "FV\xe2\x80\x9c hinter dem Namen zeigt, dass die Akkordart so ver\xc3\xa4ndert wurde."));
     voicingBox.onChange = [this]
     {
         if (voicingMenuCommand())   // 2.3: an own voicing or a command
@@ -683,7 +536,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
     addAndMakeVisible (voicingRow);
     addItem (voicingName, voicingRow);
 
-    setupName (harmonyModeName, "Harmonie-Modus");
+    setupName (harmonyModeName, "Akkordmodus");
     setupSegments (harmonyModeButtons, harmonyModeRow, 6, { "Diatonisch", "Chromatisch" },
                    { U ("Diatonisch (Empfohlen): Passt Akkorde automatisch an die gew\xc3\xa4hlte Tonart an \xe2\x80\x93 spielt je nach Tonstufe automatisch "
                         "Dur-, Moll- oder 7er-Akkorde, sodass kein Ton schief klingt."),
@@ -698,7 +551,7 @@ MainComponent::MainComponent (const Options& o) : options (o)
                       U ("Akkordton gespielt: Stimmen auf Akkordt\xc3\xb6nen, sonst in der Skala. Entscheidet beim Tonanfang, kein Umspringen."));
     addDescribedItem (chordModeBox, 4, "Hybrid B", U ("Hybrid B \xe2\x80\x93 Halteton rastet ein"),
                       U ("Wie A; ein gehaltener Nicht-Akkordton springt nach etwa einer Drittelsekunde auf Akkordt\xc3\xb6ne. F\xc3\xbcr lange T\xc3\xb6ne."));
-    setupBox (chordModeBox, U ("Legt fest, welchen T\xc3\xb6nen die Harmoniestimmen \xc3\xbc" "ber den Akkorden des Keyboards folgen.\n\n"
+    setupBox (chordModeBox, U ("Legt fest, welchen T\xc3\xb6nen die Akkordstimmen \xc3\xbc" "ber den Akkorden des Keyboards folgen.\n\n"
                                "Nur Pentatonik: nur die f\xc3\xbcnf T\xc3\xb6ne der zum Akkord passenden Pentatonik \xe2\x80\x93 offen und ohne "
                                "Reibungst\xc3\xb6ne. Gut f\xc3\xbcr Improvisation, schnelle L\xc3\xa4ufe und wenn nichts schief klingen darf.\n\n"
                                "T\xc3\xb6ne der Tonart halten (Diatonisch): die Stimmen bleiben streng in der Skala des aktuellen Akkords "
@@ -713,78 +566,57 @@ MainComponent::MainComponent (const Options& o) : options (o)
     addAndMakeVisible (harmonyModeSlot);
     addItem (harmonyModeName, harmonyModeSlot);
 
-    // 2.2: Glissando-Sperre | Double-String-Erkennung (Beta); the harmony channel moved to the MIDI column
     for (int channel = 1; channel <= 16; ++channel)
         triadChannelBox.addItem ("Kanal " + juce::String (channel), channel);
     triadChannelBox.addSeparator();   // 2.2: MIDI-Harmonien aus
     addDescribedItem (triadChannelBox, kLowerZoneItem, "MPE", "MPE Lower Zone",
-                      U ("Jede Harmoniestimme erhält einen freien Kanal zwischen 2 und 16."));
-    addDescribedItem (triadChannelBox, kMidiOffItem, "Aus", U ("Aus (keine MIDI-Harmonien)"),
-                      U ("Auf dem Harmonie-Kanal geht nichts hinaus. Der Audio-Harmonizer spielt seine Stimmen weiter."));
-    setupBox (triadChannelBox, U ("Auf diesem Kanal erklingt die Harmonie, zum Beispiel mit einem Pad oder Streichern. "
-                                  "Aus: keine MIDI-Harmonien (MIDI-Harmonien aus), der Audio-Harmonizer spielt weiter."));
+                      U ("Jede Akkordstimme erhält einen freien Kanal zwischen 2 und 16."));
+    addDescribedItem (triadChannelBox, kMidiOffItem, "Aus", U ("Aus (keine MIDI-Akkorde)"),
+                      U ("Auf dem Akkordkanal geht nichts hinaus. Der Audio-Harmonizer spielt seine Stimmen weiter."));
+    setupBox (triadChannelBox, U ("Auf diesem Kanal erklingen die Akkorde, zum Beispiel mit einem Pad oder Streichern. "
+                                  "Aus: keine MIDI-Akkorde (MIDI-Akkorde aus), der Audio-Harmonizer spielt weiter."));
 
-    setupName (glissDoubleName, "Glissando-Sperre");
-    glissDoubleName.setSecond ("Double (Beta)", 76);
+    setupName (glissName, "Glissando-Sperre");
     setupSegments (glissButtons, glissRow, 23, { "Aus", "An" },
-                   { U ("Glissando-Sperre aus: Die Harmonie folgt jeder Tonh\xc3\xb6hen\xc3\xa4nderung, auch beim Rutschen."),
-                     U ("Glissando-Sperre an: Rutscht der Finger ohne neuen Bogenstrich (Glissando), bleibt die Harmonie auf dem zuletzt "
+                   { U ("Glissando-Sperre aus: Die Akkorde folgen jeder Tonh\xc3\xb6hen\xc3\xa4nderung, auch beim Rutschen."),
+                     U ("Glissando-Sperre an: Rutscht der Finger ohne neuen Bogenstrich (Glissando), bleiben die Akkorde auf dem zuletzt "
                         "angestrichenen Ton. Ein sauberer, schneller Fingerwechsel nimmt sie sofort mit; Vibrato folgt weiter \xc3\xbc" "ber die "
-                        "Vibrato-Kopplung. Gilt f\xc3\xbcr den Harmonie-Kanal und den Audio-Harmonizer.") });
+                        "Vibrato-Kopplung. Gilt f\xc3\xbcr den Akkordkanal und den Audio-Harmonizer.") });
     setSwitchStyle (glissRow, SwitchStyle::status);
-    setupSegments (doubleButtons, doubleRow, 24, { "Aus", "An" },
-                   { U ("Double-String-Erkennung aus: ein Ton zur Zeit, wie bisher. Kostet keine Rechenzeit."),
-                     U ("Double-String-Erkennung (Beta, experimentell): erkennt bis zu zwei gleichzeitig gestrichene Saiten. Solange sie an ist, "
-                        "sind Sprungschutz und Glissando-Sperre aus (gesperrt) und nur Oktav-Stimmen (\xe2\x88\x92" "24, \xe2\x88\x92" "12, +12, +24) sind w\xc3\xa4hlbar. "
-                        "Ausschalten stellt den Sprungschutz des Geigen-Presets wieder her.") });
-    setSwitchStyle (doubleRow, SwitchStyle::status);
-    glissDoubleRow.set (glissRow, doubleRow, 76, true);
-    addAndMakeVisible (glissDoubleRow);
-    addItem (glissDoubleName, glissDoubleRow);
-
-    setupName (offsetName, "Harmonie-Offset");
-    setupValue (offsetValue);
-    setupSlider (offsetSlider, -50.0, 0.0, 1.0);
-    offsetSlider.setDoubleClickReturnValue (true, 0.0);
-    offsetSlider.setTooltip (U ("Senkt die Lautstärke der Begleitstimmen in MIDI und Audio. Der gespielte Ton behält seinen Pegel. "
-                                "Ein Doppelklick stellt 0 % ein."));
-    addItem (offsetName, offsetSlider, &offsetValue);
+    addItem (glissName, glissRow);
 
     // --- MIDI
     addColumn ("MIDI");
-    // 2.2: MIDI-Kanal | Harmonie-Kanal in one row
-    setupName (channelsName, "MIDI-Kanal");
-    channelsName.setSecond ("Harmonie-Kanal", 99);
+    // The Settings panel displays both MIDI channels on one row.
     for (int channel = 1; channel <= 16; ++channel)
         channelBox.addItem ("Kanal " + juce::String (channel), channel);
     channelBox.addSeparator();
     addDescribedItem (channelBox, kLowerZoneItem, "MPE", "MPE Lower Zone",
-                      U ("Melodie und Harmonien auf eigenen Kanälen von 2 bis 16. ±48 Halbtöne und Druck aus dem Eingangspegel."));
+                      U ("Melodie und Akkorde auf eigenen Kanälen von 2 bis 16. ±48 Halbtöne und Druck aus dem Eingangspegel."));
     addDescribedItem (channelBox, kLowerZoneYItem, "MPE + Y", "MPE Lower Zone + CC 74",
                       U ("Zusätzlich steuert die Klanghelligkeit jeder Note die Y-Achse über CC 74."));
     addDescribedItem (channelBox, kMpeItem, "MPE alt", "MPE (bis 2.5)",
-                      U ("Nur die Melodie wechselt den Kanal. Alle Harmonien behalten ihren festen Kanal."));
+                      U ("Nur die Melodie wechselt den Kanal. Alle Akkorde behalten ihren festen Kanal."));
     addDescribedItem (channelBox, kMidiOffItem, "Aus", U ("Aus (keine MIDI-Hauptstimme)"),   // 2.2
-                      U ("Die Hauptstimme sendet kein MIDI (Noten, Pitch Bend, Controller). Erkennung, MIDI-Harmonien und "
+                      U ("Die Hauptstimme sendet kein MIDI (Noten, Pitch Bend, Controller). Erkennung, MIDI-Akkorde und "
                          "Audio-Harmonizer laufen weiter \xe2\x80\x93 z. B. um nur den Audio-Harmonizer zu testen."));
     setupBox (channelBox, U ("Ein eigener Kanal h\xc3\xa4lt die Geige in MainStage von anderen MIDI-Ger\xc3\xa4ten getrennt. "
                              "MPE-Modus (MIDI Polyphonic Expression): Sendet jede Note auf einem eigenen MIDI-Kanal (2\xe2\x80\x93" "16) mit \xc2\xb1" "48 Halbt\xc3\xb6nen Pitch-Bend. "
                              "Verhindert Tonh\xc3\xb6henspr\xc3\xbcnge bei \xc3\xbc" "berlappenden Legato-B\xc3\xb6gen und erm\xc3\xb6glicht unabh\xc3\xa4ngiges Vibrato sowie Glissandi pro Stimme "
                              "in MPE-f\xc3\xa4higen Synthesizern. Aus: keine MIDI-Hauptstimme, alles andere l\xc3\xa4uft weiter."));
-    channelsRow.set (channelBox, triadChannelBox, 99, true);   // 2.2
-    addAndMakeVisible (channelsRow);
-    addItem (channelsName, channelsRow);
-
-    // 2.3: Double-String: where the second note goes (a mono patch on the main channel plays only one of two notes)
-    setupName (doubleChannelName, U ("Double: 2. Ton"));
-    doubleChannelBox.addItem ("Hauptkanal", kDoubleOnMainItem);
-    for (int channel = 1; channel <= 16; ++channel)
-        doubleChannelBox.addItem ("Kanal " + juce::String (channel), channel);
-    setupBox (doubleChannelBox, U ("Double-String-Erkennung (Beta): Kanal f\xc3\xbcr den zweiten Ton eines Doppelgriffs. Hauptkanal: beide T\xc3\xb6ne "
-                                   "auf dem MIDI-Kanal der Hauptstimme \xe2\x80\x93 das braucht dort einen mehrstimmigen Klang; ein einstimmiger "
-                                   "(Mono/Legato) Klang spielt nur einen der beiden T\xc3\xb6ne. Ein eigener Kanal (z. B. mit einer zweiten Instanz "
-                                   "des Solo-Klangs in MainStage) oder der Harmonie-Kanal macht den zweiten Ton sicher h\xc3\xb6rbar."));
-    addItem (doubleChannelName, doubleChannelBox);
+    // The main component owns the channel choices across settings-dialog lifetimes.
+    channelBox.setVisible (false);
+    triadChannelBox.setVisible (false);
+    triadChannelBox.onChange = [this]
+    {
+        auto& e = settings.engine;
+        // Enabling a previously muted MIDI lane from Settings must keep
+        // the implicit solo monitor of an older sound, just like the matrix.
+        const bool on = triadChannelBox.getSelectedId() != kMidiOffItem;
+        if (on != (e.triad && e.midiHarmony))
+            params::all()[(size_t) params::indexOf ("midiHarmony")].set (settings, on ? 1.0 : 0.0);
+        pushSettings();
+    };
 
     setupName (dynamicsName, "Dynamik");
     dynamicsBox.addItem ("Anschlag und Verlauf", 1);
@@ -816,7 +648,6 @@ MainComponent::MainComponent (const Options& o) : options (o)
     setupSlider (velocitySlider, 1.0, 127.0, 1.0);
     velocitySlider.setTooltip (U ("Die Anschlagst\xc3\xa4rke (Velocity) jeder Note bei \xe2\x80\x9e" "Dynamik: Feste St\xc3\xa4rke\xe2\x80\x9c, 1 bis 127."));
     // 2.3: Dynamik-Gl\xc3\xa4ttung (only with "Anschlag und Verlauf") and Anschlagst\xc3\xa4rke (only with "Feste St\xc3\xa4rke")
-    // share one slot, so the column has room for "Double: 2. Ton". The slot's name and value labels are
     // dynSmoothingName/-Value; they show the velocity while "Feste St\xc3\xa4rke" is chosen.
     dynamicsSlot.set (dynSmoothingSlider, velocitySlider);
     addAndMakeVisible (dynamicsSlot);
@@ -865,29 +696,12 @@ MainComponent::MainComponent (const Options& o) : options (o)
     diagnosisButton.onClick = [this] { host.diagnosis().save (this); };
     addAndMakeVisible (diagnosisButton);
 
+    addAndMakeVisible (freezeMatrix);
     for (int i = 0; i < 4; ++i)
-    {
-        auto& b = lanes[i];
-        addAndMakeVisible (b);
-        b.setWantsKeyboardFocus (false);
-        b.onClick = [this, i] { toggleLane (i); };
-        const auto tone = (i % 2 == 0 ? colour::emerald : colour::problem);
-        b.setColour (juce::TextButton::buttonOnColourId, colour::display.interpolatedWith (tone, 0.22f));
-        b.setColour (juce::TextButton::textColourOnId, tone.brighter (0.32f));
-        b.setColour (juce::TextButton::textColourOffId, colour::secondary);
-    }
-    for (auto* b : { &freezeSoloButton, &freezeHarmonyButton, &freezeLabel })
-    {
-        setSwitchStyle (*b, SwitchStyle::plain);
-        b->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff23556c));
-        b->setColour (juce::TextButton::textColourOnId, juce::Colour (0xffa4e6ff));
-    }
-    addAndMakeVisible (freezeLabel);
-    freezeLabel.onClick = [this]
-    {
-        settings.engine.freezeSolo = settings.engine.freezeHarmony = false;
-        applySettingsToControls();
-    };
+        freezeMatrix.lanes[i].onClick = [this, i] { toggleLane (i); };
+    for (int i = 0; i < 2; ++i)
+        for (int j = 0; j < 2; ++j)
+            freezeMatrix.modes[i][j].onClick = [this, i, j] { chooseFreeze (i == 0, j != 0); };
     addAndMakeVisible (languageButton);
     languageButton.onClick = [this]
     {
@@ -963,8 +777,8 @@ MainComponent::MainComponent (const Options& o) : options (o)
                 return;
             if (safeThis->options.showSettingsAtStart) safeThis->showSettings();
             if (safeThis->options.showVoicingAtStart)  safeThis->showVoicingPanel();
-            if (safeThis->options.showPanelAtStart == 1) safeThis->showTrackingPanel();
-            if (safeThis->options.showPanelAtStart == 2) safeThis->showAudioPanel();
+            if (safeThis->options.showPanelAtStart == 1) safeThis->showPage (2);
+            if (safeThis->options.showPanelAtStart == 2) safeThis->showPage (5);
             if (safeThis->options.showPanelAtStart == 3) safeThis->showCamera();
             if (safeThis->options.showPanelAtStart >= 4 && safeThis->options.showPanelAtStart <= 6)
                 safeThis->showCalibration (safeThis->options.showPanelAtStart - 4);   // intro, step, result
@@ -1081,8 +895,6 @@ MainComponent::~MainComponent()
     if (cameraDialog != nullptr)
         delete cameraDialog.getComponent();
     cameraPanel = nullptr;
-    if (audioDialog != nullptr)
-        delete audioDialog.getComponent();
     if (settingsDialog != nullptr)
         delete settingsDialog.getComponent();
 
@@ -1200,19 +1012,14 @@ void MainComponent::applySettingsToControls()
     const auto quiet = juce::dontSendNotification;
 
     masterButton.setToggleState (e.enabled, quiet);
-    freezeSoloButton.setToggleState (e.freezeSolo, quiet);
-    freezeHarmonyButton.setToggleState (e.freezeHarmony, quiet);
     modeButtons[juce::jlimit (0, 2, (int) e.bendMode)].setToggleState (true, quiet);
     responseButtons[juce::jlimit (0, 3, (int) e.response)].setToggleState (true, quiet);   // 2.3: 4 segments
     articulationButtons[juce::jlimit (0, 2, (int) e.articulation)].setToggleState (true, quiet);
     filterButtons[e.keyFilter ? 1 : 0].setToggleState (true, quiet);
     holdButtons[e.pentaSustain ? 1 : 0].setToggleState (true, quiet);
-    triadButtons[e.triad ? 1 : 0].setToggleState (true, quiet);
     harmonyModeButtons[e.harmonyMode == vm::HarmonyMode::Chromatic ? 1 : 0].setToggleState (true, quiet);
     pentaButtons[e.pentaFilter ? 1 : 0].setToggleState (true, quiet);
-    rootButtons[e.rootInHarmony ? 1 : 0].setToggleState (true, quiet);   // 2.2
     glissButtons[e.glissLock ? 1 : 0].setToggleState (true, quiet);
-    doubleButtons[e.doubleString ? 1 : 0].setToggleState (true, quiet);
     sourceBox.setSelectedId (e.harmonySource == vm::HarmonySource::ExternalChords ? 2 : (e.harmonySource == vm::HarmonySource::AutoScale ? 3 : 1), quiet);   // 2.4
     if (auto* panel = autoScalePanel.getComponent())   // 2.4: a preset or a foot switch changed it
         panel->setValues (autoScalePanelValues());
@@ -1225,7 +1032,6 @@ void MainComponent::applySettingsToControls()
     channelBox.setSelectedId (! e.midiMain ? kMidiOffItem : ! e.mpe ? e.midiChannel
                               : ! e.mpeLower ? kMpeItem : e.mpeTimbre ? kLowerZoneYItem : kLowerZoneItem, quiet);
     triadChannelBox.setSelectedId (! e.midiHarmony ? kMidiOffItem : e.lowerZone() ? kLowerZoneItem : e.triadChannel, quiet);
-    doubleChannelBox.setSelectedId (e.doubleChannel >= 1 && e.doubleChannel <= 16 ? e.doubleChannel : kDoubleOnMainItem, quiet);   // 2.3
     rootBox.setSelectedId (e.keyRoot + 1, quiet);
     scaleBox.setSelectedId (vm::scale::clampMode (e.scaleMode) + 1, quiet);
     voicingBox.setSelectedId (vm::scale::clampVoicing (e.voicing) + 1, quiet);
@@ -1237,7 +1043,6 @@ void MainComponent::applySettingsToControls()
     tuningSlider.setValue (e.a4Hz, quiet);
     smoothingSlider.setValue (e.vibratoSmoothing, quiet);
     dynSmoothingSlider.setValue (e.dynamicsSmoothingMs, quiet);
-    offsetSlider.setValue (e.harmonyOffset * 100.0f, quiet);
     applyIntonation();   // 2.4
 
     loading = false;
@@ -1263,12 +1068,7 @@ void MainComponent::pushSettings()
 
     // Switching the detection off ends everything, frozen notes included.
     if (! e.enabled)
-    {
-        freezeSoloButton.setToggleState (false, quiet);
-        freezeHarmonyButton.setToggleState (false, quiet);
-    }
-    e.freezeSolo = freezeSoloButton.getToggleState();
-    e.freezeHarmony = freezeHarmonyButton.getToggleState();
+        e.freezeSolo = e.freezeHarmony = false;
 
     e.bendMode = (vm::BendMode) selectedSegment (modeButtons, 3);
     e.response = (vm::Response) selectedSegment (responseButtons, 4);   // 2.3: 4 segments
@@ -1276,12 +1076,9 @@ void MainComponent::pushSettings()
     e.keyFilter = selectedSegment (filterButtons, 2) == 1;
     e.pentatonic = false;   // the pentatonic scales are in the list of scales
     e.pentaSustain = selectedSegment (holdButtons, 2) == 1;
-    e.triad = selectedSegment (triadButtons, 2) == 1;
     e.harmonyMode = selectedSegment (harmonyModeButtons, 2) == 1 ? vm::HarmonyMode::Chromatic : vm::HarmonyMode::Diatonic;
     e.pentaFilter = selectedSegment (pentaButtons, 2) == 1;
-    e.rootInHarmony = selectedSegment (rootButtons, 2) == 1;   // 2.2
     e.glissLock = selectedSegment (glissButtons, 2) == 1;
-    e.doubleString = selectedSegment (doubleButtons, 2) == 1;
     e.harmonySource = sourceBox.getSelectedId() == 2 ? vm::HarmonySource::ExternalChords
                     : sourceBox.getSelectedId() == 3 ? vm::HarmonySource::AutoScale : vm::HarmonySource::FixedKey;   // 2.4
     e.chordMode = (vm::ChordMode) juce::jlimit (0, 3, chordModeBox.getSelectedId() - 1);
@@ -1314,10 +1111,6 @@ void MainComponent::pushSettings()
         triadChannelBox.setItemEnabled (channel, ! e.lowerZone());
     triadChannelBox.setItemEnabled (kLowerZoneItem, e.lowerZone());
     triadChannelBox.setSelectedId (! e.midiHarmony ? kMidiOffItem : e.lowerZone() ? kLowerZoneItem : e.triadChannel, quiet);
-    {
-        const int id = doubleChannelBox.getSelectedId();   // 2.3
-        e.doubleChannel = id >= 1 && id <= 16 ? id : 0;
-    }
     e.keyRoot = juce::jlimit (0, 11, rootBox.getSelectedId() - 1);
     e.scaleMode = vm::scale::clampMode (scaleBox.getSelectedId() - 1);
 
@@ -1358,24 +1151,11 @@ void MainComponent::pushSettings()
             box->dismiss();
     }
 
-    // The same for the tracking filter callout: a preset, a foot switch or a MIDI
-    // controller that changes its values closes it, so it cannot write the old ones back.
-    if (auto* openTracking = trackingPanel.getComponent())
-        if (! sameTracking (openTracking->values(), trackingValues (e)))
-            if (auto* box = openTracking->findParentComponentOfClass<juce::CallOutBox>())
-                box->dismiss();
-
-    // 2.2: Double-String locks the jump guard (overridden in hostSettings(), the setting stays) and the voicing to octaves
-    if (auto* openTracking = trackingPanel.getComponent())
-        openTracking->setJumpLocked (e.doubleString, jumpLockedTip());
-    if (auto* openPanel = voicingPanel.getComponent())
-        openPanel->setOctavesOnly (e.doubleString);
     e.inputGainDb = (float) gainSlider.getValue();
     e.fixedVelocity = juce::roundToInt (velocitySlider.getValue());
     e.a4Hz = (float) tuningSlider.getValue();
     e.vibratoSmoothing = (float) smoothingSlider.getValue();
     e.dynamicsSmoothingMs = (float) dynSmoothingSlider.getValue();
-    e.harmonyOffset = (float) (offsetSlider.getValue() / 100.0);
 
     // Out never above In: whichever slider moves, Out gives way.
     e.gateDb = (float) gateSlider.getValue();
@@ -1415,69 +1195,21 @@ void MainComponent::pushSettings()
     dim (e.bendMode == vm::BendMode::Smoothed, smoothingSlider, smoothingName, &smoothingValue);
     dim (e.keyFilter || e.pentaFilter, holdRow, holdName);   // 2.1: "Ton halten" works with every filter
     dim (e.triad, voicingRow, voicingName);
-    dim (e.triad && ! e.doubleString && ! vm::smartActive (e), harmonyModeSlot, harmonyModeName);
-    // 2.2: the right halves of the paired rows
-    const bool harmonyOn = e.triad || e.audioHarmony;
-    for (auto* row : { &rootRow, &glissRow })
-    {
-        row->setEnabled (harmonyOn);
-        for (auto* child : row->getChildren())
-            child->setEnabled (harmonyOn);
-    }
-    harmonyRootName.setSecondAlpha (harmonyOn ? 1.0f : 0.5f);
-    glissDoubleName.setFirstAlpha (harmonyOn && ! e.doubleString ? 1.0f : 0.5f);
-    for (auto& b : glissButtons)   // 2.2: Double-String turns the glissando lock off (DoubleString::restrict)
-    {
-        b.setEnabled (harmonyOn && ! e.doubleString);
-        lockTip (b, e.doubleString, glissLockedTip());
-    }
-    triadChannelBox.setEnabled (e.triad);
-    channelsName.setSecondAlpha (e.triad ? 1.0f : 0.5f);
-    doubleChannelBox.setEnabled (e.doubleString && ! e.mpe);   // 2.3: only Double-String sends a second note
-    doubleChannelName.setAlpha (e.doubleString && ! e.mpe ? 1.0f : 0.5f);
-    // 2.2: Double-String: only the octave voicings, from the fixed key (DoubleString::restrict); the rest is locked
-    for (const auto& entry : kVoicingMenu)
-        voicingBox.setItemEnabled (entry.index + 1, ! e.doubleString || entry.index == vm::scale::kFreeVoicing
-                                                        || (vm::scale::presetMask (entry.index) & ~vm::DoubleString::kOctaveBits) == 0);
-    sourceBox.setEnabled (! e.doubleString);
-    for (juce::Component* c : { static_cast<juce::Component*> (&voicingBox), static_cast<juce::Component*> (&sourceBox),
-                                static_cast<juce::Component*> (&chordModeBox), static_cast<juce::Component*> (&harmonyModeButtons[0]),
-                                static_cast<juce::Component*> (&harmonyModeButtons[1]) })
-        lockTip (*c, e.doubleString);
-    dim (e.triad, offsetSlider, offsetName, &offsetValue);
+    dim (e.triad && ! vm::smartActive (e), harmonyModeSlot, harmonyModeName);
+    dim (e.triad, glissRow, glissName);
     voicingEditButton.setEnabled (e.triad);
-    freezeSoloButton.setEnabled (e.enabled);
-    freezeHarmonyButton.setEnabled (e.enabled && e.triad);
 
     masterButton.setButtonText (e.enabled ? "Erkennung an" : "Erkennung aus");
     midiButton.setToggleState (midiOutputsOn(), quiet);   // 2.3
     midiButton.setButtonText (midiOutputsOn() ? "MIDI an" : "MIDI aus");
-    refreshFreezeButton();
     syncLanes();
     if (studio != nullptr) studio->sync();
-    octaveButton.setButtonText (juce::String (e.jumpGuard ? "Sprungschutz an" : "Sprungschutz aus") + U (" \xc2\xb7 ")
-                                + milliseconds (e.bridgeMs) + U (" \xe2\x80\xa6"));
-    if (e.doubleString)   // 2.2
-        octaveButton.setButtonText (U ("Sprungschutz gesperrt \xe2\x80\xa6"));
-    octaveButton.setTooltip (e.doubleString ? octaveTip + U (" ") + jumpLockedTip() : octaveTip);
-    setStatusDot (audioButton, e.audioHarmony);
     setStatusDot (cameraButton, cameraSettings.enabled);
     updateValueLabels();
     refreshVoicingLabel();
 
     if (presetBar->currentSlot() > 0)
         presetBar->setModified (presetChanged());   // 2.2: with the camera assignments
-
-    // The harmonizer's window shows what a preset or a foot switch changed, too,
-    // including the output line (switching it on may have just opened an output).
-    if (audioDialog != nullptr)
-        if (auto* panel = audioPanelIn (audioDialog->getContentComponent()))
-        {
-            panel->setValues (audioPanelValues());
-            bool problem = false;
-            const auto info = audioOutputInfo (problem);
-            panel->setOutputInfo (info, problem);
-        }
 
     // 2.4: leaving Auto-Scale releases Lock Scale (chosen again, it starts from the fixed key and follows
     // the music); the same path as the MIDI control, so its status goes out as well
@@ -1499,12 +1231,6 @@ void MainComponent::updateValueLabels()
     smoothingValue.setText (juce::String (juce::roundToInt (e.vibratoSmoothing * 100.0f)) + " %", quiet);
     dynSmoothingValue.setText (e.dynamics == vm::DynamicsMode::Fixed ? juce::String (e.fixedVelocity)   // 2.3: shared slot
                                                                      : milliseconds (e.dynamicsSmoothingMs), quiet);
-    setStatusDot (artifactButton, e.artifactGate && e.rendersAudio());
-    const bool fxTarget = e.fxAudioSolo || (e.fxAudioHarmony && e.audioHarmony && e.triad)
-                       || (e.fxMidiSolo && e.midiMain) || (e.fxMidiHarmony && e.midiHarmony && e.triad);
-    setStatusDot (hallButton, (e.hallEnabled || e.crazyGrains) && fxTarget);
-    const int percent = juce::roundToInt (e.harmonyOffset * 100.0f);
-    offsetValue.setText ((percent < 0 ? U ("\xe2\x88\x92") : juce::String()) + juce::String (std::abs (percent)) + " %", quiet);
 }
 
 void MainComponent::refreshVoicingLabel()
@@ -1522,7 +1248,7 @@ void MainComponent::refreshVoicingLabel()
 
     // 2.3: an own voicing the settings play shows its name; renaming and deleting need one
     const bool smart = vm::smartActive (e);
-    voicingBox.setItemEnabled (kSmartVoicingItem, ! e.doubleString && e.harmonySource != vm::HarmonySource::ExternalChords);
+    voicingBox.setItemEnabled (kSmartVoicingItem, e.harmonySource != vm::HarmonySource::ExternalChords);
     voicingBox.setItemEnabled (kVoicingSaveItem, ! smart);
     const int own = smart ? -1 : currentOwnVoicing();
     voicingBox.setItemEnabled (kVoicingRenameItem, own >= 0);
@@ -1542,9 +1268,9 @@ void MainComponent::setMode (int index)
 void MainComponent::allNotesOff()
 {
     chordFreeze.release();
-    pedalFreeze.release();
-    freezeSoloButton.setToggleState (false, juce::dontSendNotification);
-    freezeHarmonyButton.setToggleState (false, juce::dontSendNotification);
+    soloPedal.edge.release();
+    chordPedal.edge.release();
+    settings.engine.freezeSolo = settings.engine.freezeHarmony = false;
     pushSettings();
     host.requestAllNotesOff();
 }
@@ -1572,20 +1298,23 @@ void MainComponent::remoteControl (int paramIndex, bool isNote, int value)
 
     if (param.momentary)
     {
+        const bool solo = param.id == "freezeSolo";
+        auto& pedal = solo ? soloPedal : chordPedal;
         const auto from = remote.binding (paramIndex);
-        if (from != freezeSwitchFrom)
-            pedalFreeze.release();
-        freezeSwitchFrom = from;
+        if (from != pedal.source)
+            pedal.edge.release();
+        pedal.source = from;
         auto& e = settings.engine;
-        if (! e.enabled || ! e.triad)
+        if (! e.enabled || (! solo && ! e.triad))
         {
-            pedalFreeze.release();
+            pedal.edge.release();
             return;
         }
 
-        // Keep the 2.2 latching CC mapping in Hold. A release from a
-        // previous Step still belongs to that press, even after a mode change.
-        if (! isNote && from.number != 25 && param.id == "freezeHarmony" && ! e.freezeStepMode && ! pedalFreeze.held())
+        // Latching CC assignments still set Hold directly. A release from
+        // a Step belongs to that press even if the mode has since changed.
+        const bool step = solo ? e.freezeSoloStepMode : e.freezeStepMode;
+        if (! isNote && from.number != 25 && (solo || param.id == "freezeHarmony") && ! step && ! pedal.edge.held())
         {
             if (params::applyMidi (param, settings, false, value))
             {
@@ -1595,12 +1324,12 @@ void MainComponent::remoteControl (int paramIndex, bool isNote, int value)
             return;
         }
 
-        const bool before = e.freezeHarmony;
+        const bool before = solo ? e.freezeSolo : e.freezeHarmony;
         const int edge = isNote ? (value > 0 ? 127 : 0)
                                : (from.number == 25 ? value : (value >= 64 ? 127 : 0));
-        if (pedalFreeze.controller (edge, e))
+        if (pedal.edge.controller (edge, e, solo))
         {
-            freezeStateAtPress = before ? 1.0 : 0.0;
+            pedal.stateAtPress = before ? 1.0 : 0.0;
             applySettingsToControls();
             performance.refreshSwitches();
         }
@@ -1670,8 +1399,12 @@ std::optional<double> MainComponent::feedbackState (int paramIndex) const
     const auto& param = list[(size_t) paramIndex];
 
     // Publish feedback only after the release so the echo guard cannot swallow it.
-    if (param.momentary && pedalFreeze.held())
-        return freezeStateAtPress;
+    if (param.momentary)
+    {
+        const auto& pedal = param.id == "freezeSolo" ? soloPedal : chordPedal;
+        if (pedal.edge.held())
+            return pedal.stateAtPress;
+    }
 
     if (param.kind != Param::Kind::Trigger)
         return param.get (settings);
@@ -1787,7 +1520,7 @@ void MainComponent::showSettings()
                 host.setBuses (m);
                 applyHarmonizerOutput (name, pair);
                 pushSettings();
-            })));
+            }), &channelBox, &triadChannelBox));
     options.settingsPage = 0;
     launch.dialogTitle = "Einstellungen";
     launch.dialogBackgroundColour = colour::window;
@@ -1856,40 +1589,9 @@ void MainComponent::showVoicingPanel()
         engine.voicingVoices = vm::scale::presetMask (voicing);
         safeThis->pushSettings();
     };
-    panel->setOctavesOnly (e.doubleString);   // 2.2
     voicingPanel = panel.get();
     voicingPanelType = voicing;
     launchCallout (std::move (panel), voicingRow);
-}
-
-void MainComponent::showTrackingPanel()
-{
-    auto panel = std::make_unique<TrackingPanel> (trackingValues (settings.engine));
-    juce::Component::SafePointer<MainComponent> safeThis (this);
-    panel->onChange = [safeThis] (const TrackingPanel::Values& v)
-    {
-        if (safeThis == nullptr)
-            return;
-        auto& engine = safeThis->settings.engine;
-        engine.octaveAttackGuard = v.attackOn;
-        engine.octaveAttackMs = v.attackMs;
-        engine.octaveSustainGuard = v.sustainOn;
-        engine.octaveSustainMs = v.sustainMs;
-        engine.jumpGuard = v.jumpOn;
-        engine.jumpIntervalSemis = v.jumpInterval;
-        engine.jumpWindowMs = v.jumpWindowMs;
-        engine.jumpLockMs = v.jumpLockMs;
-        engine.bridgeMs = v.bridgeMs;
-        engine.freezeGraceMs = v.freezeGraceMs;
-        engine.bleedSuppression = v.bleedOn;   // 2.3: Leersaiten-Daempfung (Geigen-Preset)
-        engine.bleedStrength = v.bleedStrength;   // 2.4
-        engine.bleedWindowMs = v.bleedWindowMs;
-        engine.bleedRetrigger = v.bleedRetrigger;
-        safeThis->pushSettings();
-    };
-    panel->setJumpLocked (settings.engine.doubleString, jumpLockedTip());   // 2.2
-    trackingPanel = panel.get();
-    launchCallout (std::move (panel), octaveButton);
 }
 
 //==============================================================================
@@ -2057,7 +1759,7 @@ void MainComponent::showChord (const AudioHost::Meters& m, LiveFrame& f)
         symbol = vm::chord::symbol (c, vm::chord::usesFlats (m.keyTonic));
     }
 
-    // the display's note panel names it ("Harmonie Am7: ..."), cut at a character boundary if ever needed
+    // the display's note panel names it ("Akkorde Am7: ..."), cut at a character boundary if ever needed
     if (chords && ! symbol.empty())
     {
         size_t length = juce::jmin (symbol.size(), sizeof (f.chord) - 1);
@@ -2067,7 +1769,7 @@ void MainComponent::showChord (const AudioHost::Meters& m, LiveFrame& f)
         f.chord[length] = 0;
     }
 
-    // the value of "Harmonie-Quelle": the chord, or what keeps it from coming
+    // the value of "Akkordquelle": the chord, or what keeps it from coming
     juce::String text;
     bool problem = false;
     if (chords)
@@ -2111,174 +1813,6 @@ void MainComponent::showChord (const AudioHost::Meters& m, LiveFrame& f)
         chordInput.learnNextKey (nullptr);
         chordLearning = false;
     }
-}
-
-juce::String MainComponent::audioOutputInfo (bool& isProblem) const
-{
-    // Shown only until the window has the routing (with audio it gets it at once).
-    isProblem = false;
-    if (! options.openAudio)
-        return U ("Vorschau ohne Audio.");
-
-    if (auto* device = deviceManager.getCurrentAudioDevice(); device != nullptr && device->getActiveOutputChannels().countNumberOfSetBits() > 0)
-        return U ("Ausgang: ") + deviceManager.getAudioDeviceSetup().outputDeviceName;
-
-    isProblem = settings.engine.rendersAudio();
-    return U ("Kein Audio-Ausgang. Oben ein Ausgabeger\xc3\xa4t w\xc3\xa4hlen.");
-}
-
-AudioPanel::Values MainComponent::audioPanelValues() const
-{
-    const auto& e = settings.engine;
-    AudioPanel::Values values;
-    values.effects = e;
-    values.on = e.audioHarmony;
-    values.formant = e.formantCurve;
-    values.hiCut = e.hiCutCurve;
-    values.dropVoicing = e.dropVoicing;
-    values.ensemble = e.ensemble;
-    values.vibratoCoupling = e.vibratoCoupling;
-    values.stereoSpread = e.stereoSpread;
-    values.harmonyGainDb = e.harmonyGainDb;
-    values.dryKill = e.dryKill;
-    // 2.2
-    values.harmonyTrimDb = e.harmonyTrimDb;
-    values.level = e.harmonyLevelCurve;
-    values.lowestNote = e.lowestNote;
-    values.pitchSmoothing = e.harmonyPitchSmoothing;   // 2.3
-    values.piezoTame = e.piezoTame;                    // 2.4
-    values.lowPresenceDb = e.lowPresenceDb;
-    return values;
-}
-
-// 2.4: the harmonizer window grew to 772 px. On a short screen (1280 x 800 with the Dock at the
-// bottom) the dialog would be cut off at the bottom, where the piezo EQ sits, so there the panel is
-// shown scaled down to fit.
-namespace
-{
-    class FitHolder : public juce::Component
-    {
-    public:
-        FitHolder (juce::Component* inner, float scale)
-        {
-            content.reset (inner);
-            addAndMakeVisible (*content);
-            content->setTransform (juce::AffineTransform::scale (scale));
-            setSize (juce::roundToInt ((float) content->getWidth() * scale), juce::roundToInt ((float) content->getHeight() * scale));
-        }
-        juce::Component* inner() const noexcept   { return content.get(); }
-
-    private:
-        std::unique_ptr<juce::Component> content;
-    };
-}
-
-AudioPanel* MainComponent::audioPanelIn (juce::Component* content)
-{
-    if (auto* holder = dynamic_cast<FitHolder*> (content))
-        content = holder->inner();
-    return dynamic_cast<AudioPanel*> (content);
-}
-
-float MainComponent::audioPanelFit() const
-{
-    const auto* screen = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds());
-    if (screen == nullptr)
-        return 1.0f;
-    const float view = juce::Component::getApproximateScaleFactorForComponent (this);   // fullscreen scales the dialog too
-    const float need = (float) AudioPanel::kHeight * view;
-    const float room = (float) screen->userArea.getHeight() - 52.0f;   // the title bar and the 12 px JUCE keeps free around it
-    return need > room && room > 300.0f ? room / need : 1.0f;
-}
-
-void MainComponent::showAudioPanel (AudioPanel::Page pageToShow)
-{
-    if (audioDialog != nullptr)
-    {
-        if (auto* open = audioPanelIn (audioDialog->getContentComponent()))
-            open->showPage (pageToShow);
-        audioDialog->toFront (true);
-        return;
-    }
-
-    const auto values = audioPanelValues();
-
-    bool problem = false;
-    const auto info = audioOutputInfo (problem);
-    auto* panel = new AudioPanel (values, info);
-    panel->showPage (pageToShow);
-    panel->setOutputInfo (info, problem);
-    if (options.openAudio)
-        panel->setOutput (harmonizerOutput());   // from now on the info line says where the voices go
-
-    juce::Component::SafePointer<MainComponent> safeThis (this);
-    juce::Component::SafePointer<AudioPanel> safePanel (panel);
-    panel->onChange = [safeThis, safePanel] (const AudioPanel::Values& v)
-    {
-        if (safeThis == nullptr)
-            return;
-        auto& engine = safeThis->settings.engine;
-        const bool startHarmony = v.on && ! engine.audioHarmony && ! engine.triad;
-        if (startHarmony)
-        {
-            engine.midiHarmony = false;
-            engine.triad = true;
-        }
-        engine.audioHarmony = v.on;
-        engine.formantCurve = v.formant;
-        engine.hiCutCurve = v.hiCut;
-        engine.dropVoicing = v.dropVoicing;
-        engine.ensemble = v.ensemble;
-        engine.vibratoCoupling = v.vibratoCoupling;
-        engine.stereoSpread = v.stereoSpread;
-        engine.harmonyGainDb = v.harmonyGainDb;
-        if (engine.dryKill != v.dryKill)
-        {
-            engine.soloExplicit = true;
-            engine.audioSolo = ! v.dryKill;
-        }
-        engine.dryKill = v.dryKill;
-        engine.harmonyTrimDb = v.harmonyTrimDb;      // 2.2
-        engine.harmonyLevelCurve = v.level;          // 2.2: the profile's, saved with it
-        engine.harmonyPitchSmoothing = v.pitchSmoothing;   // 2.3
-        engine.piezoTame = v.piezoTame;                    // 2.4
-        engine.lowPresenceDb = v.lowPresenceDb;
-        v.applyEffects (engine);
-        if (startHarmony) safeThis->applySettingsToControls();
-        else safeThis->pushSettings();
-
-        if (safePanel != nullptr)
-        {
-            bool isProblem = false;
-            const auto text = safeThis->audioOutputInfo (isProblem);
-            safePanel->setOutputInfo (text, isProblem);
-        }
-        safeThis->refreshAudioPanelOutput();
-    };
-    panel->onOutputChange = [safeThis] (const juce::String& device, int pair)
-    {
-        if (safeThis != nullptr)
-            safeThis->applyHarmonizerOutput (device, pair);
-    };
-    panel->onApplyToAllPresets = [safeThis]
-    {
-        if (safeThis != nullptr)
-            safeThis->askApplySoundToAllPresets();
-    };
-
-    juce::DialogWindow::LaunchOptions launch;
-    const float fit = audioPanelFit();
-    if (fit < 1.0f)
-        launch.content.setOwned (new FitHolder (panel, fit));
-    else
-        launch.content.setOwned (panel);
-    launch.dialogTitle = "Audio-Harmonizer";
-    launch.dialogBackgroundColour = colour::window;
-    launch.componentToCentreAround = this;   // over the main window, and scaled with it in fullscreen
-    launch.escapeKeyTriggersCloseButton = true;
-    launch.useNativeTitleBar = true;
-    launch.resizable = false;
-    audioDialog = launch.launchAsync();
 }
 
 //==============================================================================
@@ -2545,7 +2079,6 @@ void MainComponent::reconcileLater()
             return;
         safeThis->reconcileQueued = false;
         safeThis->reconcileAudio();
-        safeThis->refreshAudioPanelOutput();
     });
 }
 
@@ -2563,7 +2096,6 @@ void MainComponent::applyHarmonizerOutput (const juce::String& device, int pair)
 
     // Explicit, automatic and hot-plug routes share the same timing check.
     reconcileAudio();
-    refreshAudioPanelOutput();
 }
 
 AudioPanel::Output MainComponent::harmonizerOutput() const
@@ -2605,14 +2137,6 @@ AudioPanel::Output MainComponent::harmonizerOutput() const
     return o;
 }
 
-void MainComponent::refreshAudioPanelOutput()
-{
-    if (! options.openAudio || audioDialog == nullptr)
-        return;
-    if (auto* panel = audioPanelIn (audioDialog->getContentComponent()))
-        panel->setOutput (harmonizerOutput());
-}
-
 void MainComponent::askApplySoundToAllPresets()
 {
     presets->refresh();
@@ -2626,13 +2150,13 @@ void MainComponent::askApplySoundToAllPresets()
     const auto& e = settings.engine;
     const auto level = e.harmonyGainDb <= -59.95f ? U ("\xe2\x88\x92\xe2\x88\x9e dB") : signedDb (e.harmonyGainDb);
     const auto where = count == 1 ? U ("in das gespeicherte Preset") : U ("in alle ") + juce::String (count) + U (" Presets");
-    juce::Component* associated = audioDialog != nullptr ? audioDialog->getContentComponent() : static_cast<juce::Component*> (this);
+    juce::Component* associated = this;
 
     juce::Component::SafePointer<MainComponent> safeThis (this);
     juce::AlertWindow::showAsync (juce::MessageBoxOptions()
                                       .withIconType (juce::MessageBoxIconType::NoIcon)
                                       .withTitle (U ("Auf alle Presets anwenden?"))
-                                      .withMessage (U ("Formant- und High-Cut-Kurve, der Harmonie-Pegel (") + level
+                                      .withMessage (U ("Formant- und High-Cut-Kurve, der Akkordpegel (") + level
                                                     + U (") und der Harmonizer-Eingang (Trim ") + signedDb (e.harmonyTrimDb) + U (") werden ") + where   // 2.2
                                                     + U (" \xc3\xbc" "bernommen. Alles andere in den Presets bleibt."))
                                       .withButton (U ("\xc3\x9c" "bernehmen"), 1)
@@ -2836,8 +2360,7 @@ void MainComponent::showCalibration (int demo)
     }
 
     // an open callout goes first (it would show values the draft changes)
-    for (juce::Component* open : { static_cast<juce::Component*> (trackingPanel.getComponent()),
-                                   static_cast<juce::Component*> (voicingPanel.getComponent()),
+    for (juce::Component* open : { static_cast<juce::Component*> (voicingPanel.getComponent()),
                                    static_cast<juce::Component*> (smartPanel.getComponent()),
                                    static_cast<juce::Component*> (chordPanel.getComponent()) })
         if (open != nullptr)
@@ -2943,7 +2466,6 @@ void MainComponent::setCalibrating (bool on)
     }
     if (auto state = deviceManager.createStateXml())
         store->saveAudioState (*state);   // the input-only setup, also for the next start
-    refreshAudioPanelOutput();
 }
 
 // --- the draft: live, never on disk (calibration.md 5.2, critique 2.7 and 2.8)
@@ -3238,16 +2760,13 @@ vm::Settings MainComponent::hostSettings() const
     e.bowAssist = cameraSettings.enabled && cameraSettings.bowOn;
     e.bowCueDipDb = cameraSettings.bowDipDb;
 
-    // 2.2: Double-String switches the jump guard off without touching the Geigen-Preset's setting,
-    // so switching it off brings the guard back as it was.
-    if (e.doubleString)
-        e.jumpGuard = false;
-
-    // "Harmonie-Mix" from the camera: an axis of the pad fades the harmony
+    // The camera mix: an axis of the pad fades the harmony
     // between half as loud (0 %) and the level that is set (100 %).
     if (cameraSettings.enabled && (cameraSettings.xTarget == CameraSettings::targetHarmonyMix
                                    || cameraSettings.yTarget == CameraSettings::targetHarmonyMix))
     {
+        if (e.splitChordChannels && e.audioChordsWithSolo)
+            e.audioChordsOffset = -0.5f + cameraMix * (e.audioChordsOffset + 0.5f);
         e.harmonyOffset = -0.5f + cameraMix * (e.harmonyOffset + 0.5f);
         e.harmonyGainDb -= 24.0f * (1.0f - cameraMix);
     }
@@ -3257,7 +2776,7 @@ vm::Settings MainComponent::hostSettings() const
 juce::String MainComponent::padTargetName (int target)
 {
     if (target == CameraSettings::targetHarmonyMix)
-        return "Harmonie-Mix";
+        return "Akkord-Mix";
     if (target >= 0 && target <= 127)
         return "CC " + juce::String (target);
     return "aus";
@@ -3282,7 +2801,7 @@ void MainComponent::applyCameraSettings (const CameraSettings& next)
     if (cameraSettings.xTarget != CameraSettings::targetHarmonyMix && cameraSettings.yTarget != CameraSettings::targetHarmonyMix)
         cameraMix = 1.0f;
 
-    // An axis on "Harmonie-Mix" starts where the mix is (full the first time), so the
+    // An axis on "Akkord-Mix" starts where the mix is (full the first time), so the
     // harmony does not jump at the first movement and the window shows what is applied.
     if (cameraSettings.enabled && (! wasOn || targetsChanged))
     {
@@ -3482,7 +3001,7 @@ void MainComponent::cameraFlick (cam::PadTracker::Flick flick)
     if (! e.enabled || ! e.triad)
     {
         if (cameraPanel != nullptr)
-            cameraPanel->showEvent (e.enabled ? U ("Chord Freeze: die Harmonie ist aus") : U ("Chord Freeze: die Erkennung ist aus"), true);
+            cameraPanel->showEvent (e.enabled ? U ("Chord Freeze: die Akkorde sind aus") : U ("Chord Freeze: die Erkennung ist aus"), true);
         return;
     }
 
@@ -3611,7 +3130,7 @@ void MainComponent::cameraAction (int action)
     switch (action)
     {
         case CameraSettings::actionHarmony:        e.triad = ! e.triad; break;
-        case CameraSettings::actionFreezeSolo:     e.freezeSolo = ! e.freezeSolo; break;
+        case CameraSettings::actionFreezeSolo:     chooseFreeze (true, e.freezeSoloStepMode); return;
         case CameraSettings::actionFreezeHarmony:  chordFreezeTap(); return;   // 2.3: a nod is a short press
         case CameraSettings::actionDetection:      e.enabled = ! e.enabled; break;
         case CameraSettings::actionPresetNext:     if (! calibrating) presetBar->step (1); return;
@@ -3874,7 +3393,6 @@ void MainComponent::changeListenerCallback (juce::ChangeBroadcaster* source)
             if (auto state = deviceManager.createStateXml())
                 store->saveAudioState (*state);
 
-        refreshAudioPanelOutput();
         reconcileLater();   // devices come and go: the chosen ones again where they are back
     }
     else if (source == &chordInput)
@@ -3922,9 +3440,8 @@ AudioHost::Meters MainComponent::demoMeters()
     m.sampleRate = 48000.0;
     m.blockSize = 128;
     const auto& step = steps[index];
-    // 2.2: the settings as the engine plays them (Double-String: octaves from the fixed key) and the voices
-    // it sends (Grundton in Harmonien, Double-String: OutputStage::harmonyMask)
-    const vm::Settings e = settings.engine.doubleString ? vm::DoubleString::restrict (settings.engine) : settings.engine;
+    // Show the same voicing that the engine sends.
+    const vm::Settings e = settings.engine;
     const uint64_t harmonyMask = vm::OutputStage::harmonyMask (e);
 
     // no chord keyboard in the demo: the start key, as the engine reports it before the first chord
@@ -3982,16 +3499,11 @@ AudioHost::Meters MainComponent::demoMeters()
     m.levelMaxDb = m.levelDb + 1.0f;
     m.midiMessages = ++demoMessages;
 
-    // 2.2: what the timeline shows besides: the audio harmonizer's voices, a second string, an
+    // 2.2: what the timeline shows besides: the audio harmonizer's voices, an
     // outlier the jump guard keeps back and the glissando lock on the slide (after the harmony)
     const auto extras = [&]
     {
-        if (e.doubleString && (index == 3 || index == 8))
-        {
-            m.note2 = step.note - 7;   // a fifth on the next string (an octave has no partials of its own)
-            m.pitch2 = (float) (pitch - 7.0);
-        }
-        if (e.jumpGuard && ! e.doubleString && index == 6 && t < 0.15)
+        if (e.jumpGuard && index == 6 && t < 0.15)
         {
             m.pitch = (float) (step.note + 12) + 0.1f;
             m.note = steps[5].note;
@@ -4000,15 +3512,7 @@ AudioHost::Meters MainComponent::demoMeters()
         }
         if (e.glissLock && step.slide && t < 0.22)
             m.glissHeld = true;
-        if (e.audioHarmony && e.triad && e.doubleString)   // 2.2: octaves of both notes (Engine::doubleHop)
-        {
-            for (const double played : { pitch, m.note2 >= 0 ? (double) m.pitch2 : -1.0 })
-                for (const int shift : { -24, -12, 0, 12, 24 })
-                    if (played > 0.0 && (harmonyMask & vm::scale::maskBit (shift)) != 0 && (shift != 0 || e.dryKill)
-                        && m.audioVoiceCount < vm::scale::kMaxVoices)
-                        m.audioVoice[m.audioVoiceCount++] = (float) (played + shift);
-        }
-        else if (e.audioHarmony && e.triad)   // 2.2: the root (Grundton in Harmonien) is the violin itself
+        if (e.audioHarmony && e.triad)   // 2.2: the root (Grundton in Harmonien) is the violin itself
             for (int i = 0; i < m.triadCount && m.audioVoiceCount < vm::scale::kMaxVoices; ++i)
                 m.audioVoice[m.audioVoiceCount++] = m.triad[i] == m.note ? (float) pitch
                                                                           : (float) m.triad[i] + (float) (pitch - std::round (pitch)) * 0.3f;
@@ -4106,8 +3610,6 @@ void MainComponent::timerCallback()
         f.triad[i] = m.triad[i];
 
     // 2.2: the timeline's fields and the chord the sounding notes form
-    f.note2 = f.active ? m.note2 : -1;
-    f.pitch2 = m.pitch2;
     f.audioVoiceCount = e.enabled && e.audioHarmony ? juce::jlimit (0, vm::scale::kMaxVoices, m.audioVoiceCount) : 0;
     for (int i = 0; i < f.audioVoiceCount; ++i)
         f.audioVoice[i] = m.audioVoice[i];
@@ -4151,15 +3653,20 @@ void MainComponent::timerCallback()
     // 2.1: Chord Freeze, whatever switched it, and the bow tab's counters
     // Only the audio thread knows whether this Step found a live chord.
     // Wait for that exact command, ignoring older snapshots.
-    if (e.freezeStepMode && e.freezeHarmony && m.running
-        && m.harmonyStepState == ((uint64_t) e.freezeHarmonyStep << 1))
+    const bool soloExpired = e.freezeSoloStepMode && e.freezeSolo && m.running
+                             && m.soloStepState == ((uint64_t) e.freezeSoloStep << 1);
+    const bool chordExpired = e.freezeStepMode && e.freezeHarmony && m.running
+                              && m.harmonyStepState == ((uint64_t) e.freezeHarmonyStep << 1);
+    if (soloExpired || chordExpired)
     {
-        settings.engine.freezeHarmony = false;
+        if (soloExpired) settings.engine.freezeSolo = false;
+        if (chordExpired) settings.engine.freezeHarmony = false;
         applySettingsToControls();
         performance.refreshSwitches();
     }
     const bool frozen = e.enabled && e.triad && e.freezeHarmony;
     freezeBadge.setOn (frozen, false);
+    soloFreezeBadge.setOn (e.enabled && e.freezeSolo && m.frozenNote >= 0, false);
     bowStrokesNow = m.bowStrokes;
     if (cameraPanel != nullptr)
     {
@@ -4177,19 +3684,9 @@ void MainComponent::timerCallback()
         camera.setTracking (trackingFor (cameraSettings));
     }
 
-    // The harmonizer's curves show where the played pitch is on them.
-    // 2.2: at half the rate (15 per second), and only while that window can be seen
-    if (audioDialog != nullptr && audioDialog->isShowing())
-        if (auto* panel = audioPanelIn (audioDialog->getContentComponent()))
-        {
-            // the pitch the curves are keyed on: what is heard, or while a note rings on
-            // without a detected pitch (bow change, bridged gap) the note that sounds
-            if ((uiTicks & 1u) == 0)
-                panel->setPlayhead (f.heard ? f.pitch : (f.active ? f.outputPitch : -1.0f));
-            panel->setArtifactReduction (m.artifactReduction);
-            panel->setClip (m.harmonyClip);   // 2.2: the trim's clip lamp, every tick (takeMeters() clears the flag)
-            panel->setStringEstimate (f.toneOpen, f.tonePosition, f.toneSpectral);   // 2.4: string / position of the piezo EQ
-        }
+    if (studio != nullptr && mainShown)
+        studio->soundMeters (f.heard ? f.pitch : (f.active ? f.outputPitch : -1.0f), m.harmonyClip,
+                             f.toneOpen, f.tonePosition, f.toneSpectral, m.artifactReduction);
 
     // the level as a number; a change of a whole dB is enough to read it
     if (mainShown && std::abs (f.levelDb - lastLevelDb) >= 1.0f)   // 2.2: mainShown
@@ -4224,9 +3721,9 @@ void MainComponent::updateStatus (const AudioHost::Meters& m)
         auto* device = deviceManager.getCurrentAudioDevice();
         const auto& chosen = settings.harmonizerOutputDevice;
         if (chosen.isNotEmpty() && type != nullptr && ! type->getDeviceNames (false).contains (chosen))
-            outputProblem = U ("Harmonizer-Ausgang ") + quoted (chosen) + U (" nicht verbunden \xe2\x80\x93 die Harmoniestimmen sind stumm.");
+            outputProblem = U ("Harmonizer-Ausgang ") + quoted (chosen) + U (" nicht verbunden \xe2\x80\x93 die Akkordstimmen sind stumm.");
         else if (device == nullptr || device->getActiveOutputChannels().countNumberOfSetBits() == 0)
-            outputProblem = U ("Kein Audio-Ausgang f\xc3\xbcr den Harmonizer. Im Fenster \xe2\x80\x9e" "Audio-Harmonizer\xe2\x80\x9c einen Ausgang w\xc3\xa4hlen.");
+            outputProblem = U ("Kein Audio-Ausgang für den Harmonizer. Unter Einstellungen einen Ausgang wählen.");
     }
 
     if (options.openAudio && ! audioReady)
@@ -4246,10 +3743,10 @@ void MainComponent::updateStatus (const AudioHost::Meters& m)
     else if (options.openAudio && ! midiPortOk)
         text = U ("Der MIDI-Ausgang lie\xc3\x9f sich nicht anlegen.");
     else if (options.openAudio && e.harmonySource == vm::HarmonySource::ExternalChords && settings.chordInputName.isEmpty())
-        text = U ("Externe Chords: Kein MIDI-Eingang gew\xc3\xa4hlt \xe2\x80\x93 die Harmonie folgt der Start-Tonart.");
+        text = U ("Externe Akkorde: Kein MIDI-Eingang gew\xc3\xa4hlt \xe2\x80\x93 die Akkorde folgen der Start-Tonart.");
     else if (options.openAudio && e.harmonySource == vm::HarmonySource::ExternalChords && ! chordInput.isInputOpen())
-        text = U ("Externe Chords: MIDI-Eingang ") + quoted (settings.chordInputName)
-             + U (" nicht verbunden \xe2\x80\x93 Harmonie folgt der Start-Tonart.");
+        text = U ("Externe Akkorde: MIDI-Eingang ") + quoted (settings.chordInputName)
+             + U (" nicht verbunden \xe2\x80\x93 Akkorde folgen der Start-Tonart.");
     else
         problem = false;
 
@@ -4301,9 +3798,9 @@ void MainComponent::updateStatus (const AudioHost::Meters& m)
             text = input + U ("   \xe2\x86\x92   MIDI-Ausgang \xe2\x80\x9e") + settings.midiPortName + U ("\xe2\x80\x9c, ")
                  + (e.mpe ? U ("MPE auf Kanal 2\xe2\x80\x93" "16") : (lang::english() ? "Channel " : "Kanal ") + juce::String (e.midiChannel));
             if (e.triad && e.midiHarmony && e.lowerZone())
-                text << (lang::english() ? ", MPE harmony" : ", Harmonie MPE");
+                text << (lang::english() ? ", MPE chords" : ", Akkorde MPE");
             else if (e.triad && e.midiHarmony)
-                text << (lang::english() ? ", harmony on channel " : ", Harmonie auf Kanal ") << e.triadChannel;
+                text << (lang::english() ? ", chords on channel " : ", Akkorde auf Kanal ") << e.triadChannel;
         }
     }
 
@@ -4400,8 +3897,6 @@ void MainComponent::layoutHeader (juce::Rectangle<int> header)
     headerRow.removeFromRight (8);
     cameraButton.setBounds (headerRow.removeFromRight (102));
     headerRow.removeFromRight (8);
-    audioButton.setBounds (headerRow.removeFromRight (176));
-    headerRow.removeFromRight (8);
     calibrateButton.setBounds (headerRow.removeFromRight (116));
     headerRow.removeFromRight (24);
     presetBar->setBounds (headerRow.withWidth (juce::jmin (640, headerRow.getWidth())));
@@ -4444,51 +3939,20 @@ void MainComponent::layoutDisplay (juce::Rectangle<int> displayArea)
     tuneMeter.setBounds (display.tuningArea().translated (displayArea.getX(), displayArea.getY()));   // 2.4
     placeOverlays();
 
-    auto row = juce::Rectangle<int> (displayArea.getX() + 12, displayArea.getBottom() - 101, LiveDisplay::kNoteWidth - 24, 21);
-    for (int i = 0; i < 3; ++i)
-    {
-        (i == 0 ? masterButton : lanes[2*i-2]).setBounds (row.withWidth (110));
-        (i == 0 ? midiButton : lanes[2*i-1]).setBounds (row.withTrimmedLeft (115));
-        row.translate (0, 24);
-    }
-    freezeLabel.setBounds (row.removeFromLeft (68));
-    row.removeFromLeft (3);
-    freezeSoloButton.setBounds (row.removeFromLeft (40));
-    row.removeFromLeft (3);
-    freezeModeButton.setBounds (row.removeFromRight (43));
-    row.removeFromRight (3);
-    freezeHarmonyButton.setBounds (row);
+    const int height = juce::jlimit (88, 112, displayArea.getHeight() - 212);
+    const auto area = juce::Rectangle<int> (displayArea.getX() + 10, displayArea.getBottom() - height - 4,
+                                            LiveDisplay::kNoteWidth - 20, height);
+    freezeMatrix.setBounds (area);
+    auto row = area.withHeight (20).translated (0, -23);
+    masterButton.setBounds (row.removeFromLeft (113));
+    midiButton.setBounds (row.withTrimmedLeft (4));
 }
 
 void MainComponent::toggleLane (int i)
 {
-    auto& e = settings.engine;
-    if (i == 0)
-    {
-        e.audioSolo = ! e.soloEnabled();
-        e.soloExplicit = true;
-        if (e.audioSolo) e.dryKill = false;
-    }
-    if (i == 1)
-    {
-        e.audioSolo = e.soloEnabled();
-        e.soloExplicit = true;
-        if (! e.triad) e.midiHarmony = false;
-        e.audioHarmony = ! (e.triad && e.audioHarmony);
-        if (e.audioHarmony) e.triad = true;
-    }
-    if (i == 2) e.midiMain = ! e.midiMain;
-    if (i == 3)
-    {
-        if (! e.triad)
-        {
-            e.audioSolo = e.soloEnabled();
-            e.soloExplicit = true;
-            e.audioHarmony = false;
-        }
-        e.midiHarmony = ! (e.triad && e.midiHarmony);
-        if (e.midiHarmony) e.triad = true;
-    }
+    static constexpr const char* ids[] = { "audioSolo", "audioHarmony", "midiMain", "midiHarmony" };
+    const auto& lane = params::all()[(size_t) params::indexOf (ids[i])];
+    lane.set (settings, lane.get (settings) >= 0.5 ? 0.0 : 1.0);
     applySettingsToControls();
 }
 
@@ -4496,21 +3960,10 @@ void MainComponent::syncLanes()
 {
     const auto& e = settings.engine;
     const bool states[] = { e.soloEnabled(), e.triad && e.audioHarmony, e.midiMain, e.triad && e.midiHarmony };
-    const char* names[] = { "Audio Solo", "Audio Harmonie", "MIDI Solo", "MIDI Harmonie" };
-    const char* tips[] = { "Originalstimme auf die Audioausgänge legen. Der Mix der einzelnen Effekte bleibt erhalten.",
-                           "Harmoniestimmen als Audio ausgeben. Aktiviert bei Bedarf die Harmonie.",
-                           "Die gespielte Note auf dem MIDI-Hauptkanal ausgeben.",
-                           "Harmoniestimmen per MIDI ausgeben. Aktiviert bei Bedarf die Harmonie." };
-    for (int i = 0; i < 4; ++i)
-    {
-        lanes[i].setButtonText (U (states[i] ? "●  " : "○  ") + lang::tr (names[i]));
-        lanes[i].setToggleState (states[i], juce::dontSendNotification);
-        lanes[i].setTooltip (lang::tr (U (tips[i])));
-    }
-    const bool frozen = e.freezeSolo || e.freezeHarmony;
-    freezeLabel.setToggleState (frozen, juce::dontSendNotification);
-    freezeLabel.setButtonText (lang::tr (frozen ? "Freeze an" : "Freeze aus"));
-    freezeLabel.setTooltip (lang::tr (U ("Beide gehaltenen Stimmen freigeben. Solo und Harmonie lassen sich einzeln halten.")));
+    freezeMatrix.update (states, e.audioSoloBlocked() || (! e.splitChordChannels && states[1] && e.audioIncludesSolo()),
+                         e.freezeSoloStepMode, e.freezeStepMode);
+    freezeBadge.updateLanguage();
+    soloFreezeBadge.updateLanguage();
     languageButton.setButtonText (settings.english ? "EN" : "DE");
     languageButton.setTooltip (settings.english ? "Language · Switch to German" : U ("Sprache · Auf Englisch umschalten"));
     styleButton.setButtonText (lang::tr (settings.classicPure ? "Klassisch Pur" : "Klassisch"));
@@ -4526,6 +3979,7 @@ void MainComponent::placeOverlays()
     padHud.setBounds (overlay);
     padHud.setVisible (hudShown);
     freezeBadge.setTopLeftPosition (hudShown ? overlay.getRight() + 8 : overlay.getX(), overlay.getY());
+    soloFreezeBadge.setTopLeftPosition (freezeBadge.getX(), freezeBadge.getBottom() + 4);
 }
 
 void MainComponent::layoutColumns (juce::Rectangle<int> band)
@@ -4705,29 +4159,25 @@ void MainComponent::setupPerformance()
 
     std::vector<PerformanceView::Switch> list;
     list.push_back ({ "Erkennung", U ("Hauptschalter der Tonh\xc3\xb6henerkennung. Aus beendet sofort alle Noten: "
-                                     "MIDI-Hauptstimme, MIDI-Harmonien und Audio-Harmonizer (wie die Leertaste)."),
+                                     "MIDI-Hauptstimme, MIDI-Akkorde und Audio-Harmonizer (wie die Leertaste)."),
                       state ("enabled"), toggle ("enabled"), nullptr });
     // 2.2: the MIDI outputs on their own (decision 9: the audio harmonizer alone, MIDI off)
     list.push_back ({ "MIDI-Hauptstimme", U ("Die Hauptstimme als MIDI (Noten, Pitch Bend, Controller auf dem MIDI-Kanal). Aus: es geht kein MIDI "
-                                            "der Hauptstimme hinaus, klingende Noten enden; Erkennung, MIDI-Harmonien und Audio-Harmonizer laufen weiter."),
+                                            "der Hauptstimme hinaus, klingende Noten enden; Erkennung, MIDI-Akkorde und Audio-Harmonizer laufen weiter."),
                       state ("midiMain"), toggle ("midiMain"), [&e] { return e.enabled; } });
-    list.push_back ({ "MIDI-Harmonien", U ("Die Harmoniestimmen als MIDI auf dem Harmonie-Kanal. Aus: nur das MIDI schweigt, der Audio-Harmonizer "
-                                          "spielt seine Stimmen weiter. Ob \xc3\xbc" "berhaupt Harmonien gebildet werden, legt \xe2\x80\x9eHarmonie\xe2\x80\x9c "
-                                          "im Hauptfenster fest."),
-                      state ("midiHarmony"), toggle ("midiHarmony"), [&e] { return e.enabled && e.triad; } });
-    list.push_back ({ "Audio-Harmonizer", U ("Spielt die Harmoniestimmen mit dem eigenen Klang der Geige \xc3\xbc" "ber den Audio-Ausgang."),
+    list.push_back ({ "MIDI-Akkorde", U ("Schaltet die Akkordstimmen auf dem MIDI-Akkordkanal. Die Audioausgabe bleibt unverändert."),
+                      state ("midiHarmony"), toggle ("midiHarmony"), [&e] { return e.enabled; } });
+    list.push_back ({ "Audio-Harmonizer", U ("Spielt die Akkordstimmen mit dem eigenen Klang der Geige \xc3\xbc" "ber den Audio-Ausgang."),
                       state ("audioHarmony"), toggle ("audioHarmony"), nullptr });
-    list.push_back ({ "Grundton in Harmonien", U ("Ob der unver\xc3\xa4nderte Ton (0 Halbt\xc3\xb6ne) in den Harmonien mitklingt: auf dem Harmonie-Kanal "
-                                                 "und im Audio-Harmonizer. Aus: nur die echten Intervalle."),
+    list.push_back ({ "MIDI · Solo + Akkorde", U ("Spielt den Soloton auch auf dem MIDI-Akkordkanal."),
                       state ("rootInHarmony"), toggle ("rootInHarmony"), nullptr });
-    list.push_back ({ "Glissando-Sperre", U ("Gleitest du ohne neuen Bogenstrich, bleibt die Harmonie (MIDI und Audio) auf der zuletzt angestrichenen "
+    list.push_back ({ "Audio · Solo + Akkorde", U ("Der Akkordkanal enthält den Soloton. Audio Solo bleibt dazu stumm."),
+                      state ("audioChordsWithSolo"), toggle ("audioChordsWithSolo"), nullptr });
+    list.push_back ({ "Glissando-Sperre", U ("Gleitest du ohne neuen Bogenstrich, bleiben die Akkorde (MIDI und Audio) auf der zuletzt angestrichenen "
                                             "Note. Ein sauberer Griffwechsel nimmt sie sofort mit, Vibrato bleibt."),
-                      state ("glissLock"), toggle ("glissLock"), [&e] { return ! e.doubleString; } });   // 2.2: off with Double-String
-    list.push_back ({ "Harmonie halten", freezeHarmonyButton.getTooltip(),
+                      state ("glissLock"), toggle ("glissLock"), nullptr });
+    list.push_back ({ "Akkorde halten", freezeMatrix.modes[1][0].getTooltip(),
                       state ("freezeHarmony"), nullptr, [&e] { return e.enabled && e.triad; } });
-    list.push_back ({ "Double-String (Beta)", U ("Erkennt zwei gleichzeitig gestrichene Saiten (Doppelgriffe). Der Sprungschutz ist dann aus, "
-                                                "als Harmonien gehen nur Oktaven."),
-                      state ("doubleString"), toggle ("doubleString"), nullptr });
     list.push_back ({ "Kopfgesten", U ("Kopfnicken und Kopfsch\xc3\xbctteln der Kamera-Steuerung an oder aus (beide zusammen; einzeln im Kamera-Fenster)."),
                       [this] { return gestureOn (true) || gestureOn (false); },
                       [this]
@@ -4743,7 +4193,7 @@ void MainComponent::setupPerformance()
                       nullptr });
     list.push_back ({ "Alle Noten aus", panicButton.getTooltip(), nullptr, toggle ("panic"), nullptr });
     performance.setSwitches (std::move (list));
-    performance.setHold ("Harmonie halten", { [this] { chordFreezePress(); }, [this] { chordFreezeRelease(); },
+    performance.setHold ("Akkorde halten", { [this] { chordFreezePress(); }, [this] { chordFreezeRelease(); },
                                               [this] { return freezeStateText(); } });   // 2.3
     performance.onClose = [this] { showPerformance (false); };
     addChildComponent (performance);
@@ -4804,7 +4254,7 @@ void MainComponent::updatePerformance (const AudioHost::Meters& m, const LiveFra
                        : external.problem ? U ("MIDI-Eingang getrennt: ") + settings.chordInputName
                                           : U ("MIDI-Eingang: ") + settings.chordInputName;
     }
-    if (e.harmonySource == vm::HarmonySource::AutoScale)   // 2.4: "Harmonie-Quelle: Auto-Scale \xc2\xb7 D-Dur \xc2\xb7 82 %"
+    if (e.harmonySource == vm::HarmonySource::AutoScale)   // 2.4: "Akkordquelle: Auto-Scale \xc2\xb7 D-Dur \xc2\xb7 82 %"
         external.autoScale = m.autoRoot >= 0 ? autoscale::stateText (m.autoRoot, m.autoMode, m.autoConfidence, m.autoLocked)
                                              : U ("\xe2\x80\x93");
     performance.update (f, e, external);
@@ -4843,7 +4293,6 @@ void MainComponent::chordFreezeRelease()
     if (! chordFreeze.held())
         return;
     chordFreeze.release();
-    refreshFreezeButton();
     performance.refreshSwitches();
 }
 
@@ -4858,12 +4307,27 @@ void MainComponent::chordFreezeStepMode (bool on)
     settings.engine.freezeStepMode = on;
     applySettingsToControls();
     performance.refreshSwitches();
-    showNotice (U (on ? "Harmonie halten · Step" : "Harmonie halten · Hold"), 3);
+    showNotice (U (on ? "Akkorde halten · Step" : "Akkorde halten · Hold"), 3);
 }
 
-void MainComponent::refreshFreezeButton()
+void MainComponent::chooseFreeze (bool solo, bool step)
 {
-    freezeModeButton.setButtonText (settings.engine.freezeStepMode ? "Step" : "Hold");
+    auto& e = settings.engine;
+    bool& mode = solo ? e.freezeSoloStepMode : e.freezeStepMode;
+    if (mode != step)
+    {
+        // Selecting a mode never captures a note. Tap the selected segment
+        // again to perform the same action as the assigned footswitch.
+        mode = step;
+    }
+    else
+    {
+        if (! e.enabled || (! solo && ! e.triad)) return;
+        vm::ChordFreeze tap;
+        tap.press (e, solo);
+    }
+    applySettingsToControls();
+    performance.refreshSwitches();
 }
 
 juce::String MainComponent::freezeStateText() const
@@ -4879,7 +4343,8 @@ juce::String MainComponent::freezeStateText() const
 
 bool MainComponent::midiOutputsOn() const
 {
-    return settings.engine.midiMain || settings.engine.midiHarmony;
+    const auto& e = settings.engine;
+    return e.midiMain || (e.triad && e.midiHarmony);
 }
 
 void MainComponent::setMidiOutputs (bool on)
@@ -4896,7 +4361,7 @@ void MainComponent::setMidiOutputs (bool on)
     }
     else
     {
-        const bool none = ! settings.midiMainBefore && ! settings.midiHarmonyBefore;
+        const bool none = ! settings.midiMainBefore && (! e.triad || ! settings.midiHarmonyBefore);
         e.midiMain = settings.midiMainBefore || none;
         e.midiHarmony = settings.midiHarmonyBefore || none;
     }
@@ -4997,7 +4462,7 @@ void MainComponent::storeOwnVoicings()
                               ? ownVoicings[(size_t) selectedOwn].name : juce::String();   // also after a rename
     rebuildVoicingMenu();
     refreshVoicingLabel();   // the selection first: pushSettings reads the voicing from the box
-    pushSettings();          // the double-string locks of the menu, and the settings file
+    pushSettings();
 }
 
 namespace

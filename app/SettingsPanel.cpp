@@ -41,11 +41,12 @@ namespace
 }
 
 SettingsPanel::SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateManager& updateManager, MidiRemote& remote, int firstPage,
-                              DiagnosisRecorder* diagnosis, juce::Component* vmp, juce::Component* midiMonitor, BusPanel* buses)
+                              DiagnosisRecorder* diagnosis, juce::Component* vmp, juce::Component* midiMonitor, BusPanel* buses,
+                              juce::ComboBox* soloChannel, juce::ComboBox* chordsChannel)
     : updates (updateManager),
       // Global output selection belongs to BusPanel.
       selector (deviceManager, 1, 1, 0, 0, false, false, false, false),
-      router (buses), mapping (remote)
+      router (buses), mapping (remote), channels { soloChannel, chordsChannel }
 {
     static const char* names[] = { "Audio", "MIDI-Steuerung", "Version", "Diagnose", "VMP", "MIDI-Monitor" };
     for (int i = 0; i < kPages; ++i)
@@ -87,6 +88,14 @@ SettingsPanel::SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateMan
     devices.setScrollBarsShown (true, false);
     addChildComponent (devices);
     if (router) addChildComponent (*router);
+    for (int i = 0; i < 2; ++i)
+        if (channels[i])
+        {
+            addChildComponent (channels[i]);
+            addChildComponent (channelNames[i]);
+            channelNames[i].setText (text (i == 0 ? "MIDI · Solo-Kanal" : "MIDI · Akkordkanal"), juce::dontSendNotification);
+            channelNames[i].setTooltip (channels[i]->getTooltip());
+        }
     addChildComponent (mapping);
 
     runningLabel.setJustificationType (juce::Justification::centredLeft);
@@ -165,6 +174,12 @@ void SettingsPanel::showPage (int index)
     devices.setVisible (page == 0);
     if (router) router->setVisible (page == 0);
     mapping.setVisible (page == 1);
+    for (int i = 0; i < 2; ++i)
+        if (channels[i])
+        {
+            channels[i]->setVisible (page == 1);
+            channelNames[i].setVisible (page == 1);
+        }
     if (diagnosisPage != nullptr)   // 2.3
         diagnosisPage->setVisible (page == 3);
     for (juce::Component* c : { (juce::Component*) &runningLabel, (juce::Component*) &versionBox, (juce::Component*) &useButton,
@@ -314,7 +329,7 @@ void SettingsPanel::resized()
 {
     auto area = getLocalBounds();
     pageRow.setBounds (area.removeFromTop (kMargin + kPageBarHeight).withTrimmedTop (kMargin)
-                           .withSizeKeepingCentre (diagnosisPage != nullptr ? 525 : 330, kPageBarHeight));   // 2.3: four pages
+                           .withSizeKeepingCentre (diagnosisPage != nullptr ? 615 : 330, kPageBarHeight));   // 2.3: four pages
     area.removeFromTop (kMargin);
     if (diagnosisPage != nullptr)   // 2.3
         diagnosisPage->setBounds (area);
@@ -325,7 +340,20 @@ void SettingsPanel::resized()
     if (router) router->setBounds (sound.removeFromBottom (245));
     devices.setBounds (sound.withTrimmedBottom (8));
     selector.setBounds (0, 0, devices.getWidth() - devices.getScrollBarThickness(), devices.getHeight());
-    mapping.setBounds (area.withTrimmedTop (kMargin));
+    auto midi = area.withTrimmedTop (kMargin);
+    if (channels[0] && channels[1])
+    {
+        auto stripe = midi.removeFromTop (40).reduced (kMargin, 0);
+        const int half = stripe.getWidth() / 2;
+        for (int i = 0; i < 2; ++i)
+        {
+            auto line = stripe.removeFromLeft (half).removeFromTop (27);
+            if (i == 1) line.removeFromLeft (12);
+            channelNames[i].setBounds (line.removeFromLeft (144));
+            channels[i]->setBounds (line.withTrimmedRight (i == 0 ? 12 : 0));
+        }
+    }
+    mapping.setBounds (midi);
 
     area = area.reduced (kMargin, 0);
     area.removeFromTop (kMargin);

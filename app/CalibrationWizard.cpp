@@ -86,7 +86,7 @@ namespace
         "Fenster offen ist.";
     const char* const kSaveTip =
         "\xc3\x9c" "bernimmt die neuen Werte: Erkennung, Kamera-Totzone und Pegel je Saite ins Geigen-Preset, "
-        "Harmonizer-Kurven und Harmonie-Pegel ins aktuelle Sound-Preset.";
+        "Harmonizer-Kurven und Akkordpegel ins aktuelle Sound-Preset.";
     const char* const kDoneTip =
         "Schlie\xc3\x9ft das Fenster. Die gespeicherten Werte bleiben.";
     const char* const kAllPresetsTip =
@@ -173,7 +173,7 @@ namespace
     juce::String measuredWith (const vm::Settings& s)
     {
         if (! s.triad)
-            return U ("Enger Dreiklang \xe2\x80\x93 Referenz, im Preset ist die Harmonie aus");
+            return U ("Enger Dreiklang \xe2\x80\x93 Referenz, im Preset sind die Akkorde aus");
         return pick (kVoicingNames, s.voicing) + ", " + pick (kRootNames, s.keyRoot) + " " + pick (kScaleNames, s.scaleMode);
     }
 
@@ -989,7 +989,7 @@ void CalibrationWizard::rebuildTable()
             value (U (c.label), kiloHertz (c.before), kiloHertz (c.after), c.changed, { &c }, kiloHertz (c.wanted));
     {
         const auto* c = change ("harmonyGainDb");
-        value (U ("Harmonie-Pegel"), decibel (r->soundBefore.harmonyGainDb, true), decibel (r->soundAfter.harmonyGainDb, true),
+        value (U ("Akkordpegel"), decibel (r->soundBefore.harmonyGainDb, true), decibel (r->soundAfter.harmonyGainDb, true),
                differs (r->soundBefore.harmonyGainDb, r->soundAfter.harmonyGainDb), { c },
                c != nullptr ? decibel (c->wanted, true) : juce::String());
     }
@@ -1141,8 +1141,7 @@ void CalibrationWizard::paintHeader (juce::Graphics& g, Page p)
         case Page::intro:
             title = U ("Automatisch einmessen");
             // 2.4: + the 3rd position (about a minute)
-            right = session.stepCount() > 8 ? U ("9 Schritte \xc2\xb7 etwa 12 Minuten")
-                                            : U ("8 Schritte \xc2\xb7 etwa 11 Minuten");
+            U ("8 Schritte \xc2\xb7 etwa 11 Minuten");
             break;
         case Page::step:
         {
@@ -1188,7 +1187,7 @@ void CalibrationWizard::paintHeader (juce::Graphics& g, Page p)
 
 void CalibrationWizard::paintStrip (juce::Graphics& g, Page p)
 {
-    // 7 segments (8 with the Profimodus double stops): done emerald, the current step crimson, the rest open
+    // 8 segments: done emerald, the current step crimson, the rest open
     const int count = session.stepCount();
     const float w = (float) (kContentW - (count - 1) * kStripGap) / (float) count;
     const int reached = session.flow.step();

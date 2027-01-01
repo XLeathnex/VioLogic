@@ -11,7 +11,7 @@ Kapitel nennt diese Stellen, die Regeln, die dabei gelten, und drei durchgerechn
 |---|---|
 | Neue Einstellung, die gespeichert wird | Feld in `vm::Settings` (`core/Types.h`) mit Voreinstellung = altes Verhalten; eine Zeile ans Ende der Tabelle in `core/SettingsText.cpp` mit Bereich und Geltungsbereich (`preset`, `profile` → zusätzlich `core/Profiles.h`, `wiring`). Damit steht sie in Einstellungsdatei, Presets und Diagnose. |
 | Regler per MIDI steuerbar | ein Eintrag in `app/Params.cpp`; er erscheint von selbst in der Zuordnungs-Tabelle und in der Statusrückmeldung |
-| Neues Bedienelement im Fenster | im Konstruktor von `app/MainComponent.cpp` anlegen, mit `addItem()` in eine Spalte; das Layout ergibt sich (`app/WindowLayout.cpp`). Alle sechs Spalten haben schon fünf Einträge: Neues kommt in ein Fenster oder einen „…“-Aufruf. `ViolinMIDI --layout-check` prüft jede Variante. |
+| Neues Bedienelement im Fenster | Den passenden Bereich in `app/Studio.cpp` wählen. Die Filter liegen in `app/TrackingPanel.cpp`, die Effekte in `app/RackPanel.cpp` und `app/AudioPanel.cpp`. Die Live-Anzeige mit der Matrix bleibt darüber stehen. Beschriftung und Hilfetext für beide Sprachen ergänzen. `ViolinMIDI --layout-check` prüft die Anordnung. |
 | Andere Erkennung | `core/PitchDetector.cpp`, `core/NoteTracker.cpp`, Tests in `tests/` |
 | Was gesendet wird (Tonart, Harmonie, Freeze, MPE) | `core/OutputStage.cpp`; zuerst die Regel im Kopf von `core/OutputStage.h` |
 | Neue Stufe zwischen Erkennung und Ausgabe | Mitglied der `Engine`, Aufruf an der richtigen Stelle in `Engine::analyseHop` (Kapitel 4), `prepare`/`reset` weiterreichen |
@@ -58,8 +58,8 @@ Angenommen, ein Schalter „Pizzicato-Modus“ soll die Bestätigung bei gezupft
    Regel im Kopfkommentar ergänzen.
 4. `tests/`: ein gezupftes Signal (`Synth`, `Timbre`) mit und ohne Schalter; ohne muss Ereignis für
    Ereignis dasselbe herauskommen wie vorher.
-5. `app/Params.cpp`: `toggle ("pizzicato", "Pizzicato-Modus", &E::pizzicato)`; im Fenster unter
-   „Tracking-Filter“ oder in einem „…“-Fenster.
+5. In `app/Params.cpp` den Eintrag `toggle ("pizzicato", "Pizzicato-Modus", &E::pizzicato)`
+   ergänzen. Unter **02 Erkennung** ist der Schalter bei den Spielweisen zu finden.
 6. CHANGELOG und README; Messung über die Einmess-Aufnahmen.
 
 ## Beispiel 2: eine neue Analyse-Stufe im Hop

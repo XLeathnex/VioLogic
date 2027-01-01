@@ -1,4 +1,4 @@
-// The callout of "Externe Chords" (2.1, the "..." next to "Harmonie-Quelle"):
+// The callout of "Externe Akkorde" (2.1, the "..." next to "Akkordquelle"):
 // the MIDI input of the chord keyboard, the chord range (split note with
 // "Lernen", or the whole keyboard), auto-latch, Hybrid B's lock time, what is
 // recognised right now with the held keys on a small keyboard, and

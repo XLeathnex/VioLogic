@@ -57,6 +57,7 @@ inline void artifact26()
         vm::ArtifactGate gate;
         gate.prepare (rate);
         vm::Settings s = baseSettings();
+        s.artifactGate = true;
         s.artifactStrength = 1;
         s.artifactThreshold = .8f;
         std::mt19937 rng (42);

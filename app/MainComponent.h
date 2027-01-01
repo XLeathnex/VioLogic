@@ -32,7 +32,6 @@
 #include "ProfileStore.h"
 #include "SettingsStore.h"
 #include "SplashOverlay.h"
-#include "TrackingPanel.h"
 #include "UpdateManager.h"
 #include "VoicingPanel.h"
 #include "Widgets.h"
@@ -91,7 +90,7 @@ private:
     bool rightFixed = false;
 };
 
-/** Two controls in one slot, one of them shown (2.1: "Harmonie-Modus" with Feste Tonart or
+/** Two controls in one slot, one of them shown (2.1: "Akkordmodus" with Feste Tonart or
     with Externe Chords). */
 class SwapRow final : public juce::Component
 {
@@ -295,7 +294,6 @@ private:
     void allNotesOff();
     void showSettings();
     void showVoicingPanel();
-    void showTrackingPanel();
     void showChordPanel();                  // the "..." of Harmonie-Quelle (2.1)
     ChordPanel::Values chordPanelValues() const;
     void showChord (const AudioHost::Meters&, LiveFrame&);   // the chord in force: value label, display, open callout
@@ -304,10 +302,6 @@ private:
     AutoScalePanel::Values autoScalePanelValues() const;
     juce::String showAutoScale (const AudioHost::Meters&);   // the value text; updates the open callout
     void toggleScaleLock();
-    void showAudioPanel (AudioPanel::Page pageToShow = AudioPanel::Page::sound);
-    static AudioPanel* audioPanelIn (juce::Component* dialogContent);   // 2.4: directly or in its fit holder
-    float audioPanelFit() const;
-    AudioPanel::Values audioPanelValues() const;
     void showCamera();
     CameraPanel& ensureCameraPanel();          // the one instance, with its callbacks (window or dock)
     void dockCameraPanel();                    // fullscreen: the panel moves from its window into this component
@@ -315,14 +309,12 @@ private:
     void showDock (bool show);                 // "Kamera" and the panel's x in fullscreen (the camera keeps running)
     void replan();                             // WindowRoot computes the plan again (the dock was shown or hidden)
 
-    juce::String audioOutputInfo (bool& isProblem) const;
     // --- 2.1: the harmonizer output (device and channel pair, chosen in the harmonizer window)
     void applyHarmonizerOutput (const juce::String& device, int pair);   // the user's choice: stored, opened now
     void reconcileAudio();                     // the wanted input and output against what is there and open
     void protectMonitor();                     // selected or open BlackHole: direct monitor off
     void reconcileLater();                     // after a change message of the device manager (async, once)
     AudioPanel::Output harmonizerOutput() const;   // what the harmonizer window shows
-    void refreshAudioPanelOutput();
     int  outputChannelCount (const juce::String& device) const;   // 0 = unknown
     void prepareAudioState (juce::XmlElement& state);   // before the first open: a missing output is not opened
     void askApplySoundToAllPresets();          // "Auf alle Presets anwenden ..." of the harmonizer window
@@ -337,13 +329,13 @@ private:
     void cameraZero (bool centre);           // 2.1: "Nullpunkt setzen" / "Totzone mittig setzen" (button, MIDI, keys N / M)
     bool cameraShortcut (const juce::KeyPress&);   // N, M; true if used
     void cameraFlick (cam::PadTracker::Flick);    // the scroll flick: Chord Freeze on (up) or off (down)
-    // --- 2.3: Chord Freeze with two modes on "Harmonie halten", from every source
+    // --- 2.3: Chord Freeze with two modes on "Akkorde halten", from every source
     void chordFreezePress();
     void chordFreezeRelease();
     void chordFreezeTap();                     // a nod of the head: press and release
     void chordFreezeStepMode (bool on);        // select Hold or Step
-    void refreshFreezeButton();
-    juce::String freezeStateText() const;      // the performance view's line under "Harmonie halten"
+    void chooseFreeze (bool solo, bool step);
+    juce::String freezeStateText() const;      // the performance view's line under "Akkorde halten"
     // --- 2.3: MIDI an/aus (both MIDI outputs) and own voicings
     bool midiOutputsOn() const;
     void setMidiOutputs (bool on);
@@ -424,7 +416,7 @@ private:
     std::unique_ptr<PresetBar> presetBar;
     juce::String presetImage;        // the settings as the current preset holds them
     juce::String presetCameraImage;  // 2.2: and its camera assignments (the live ones for a preset without)
-    juce::TextButton calibrateButton, audioButton, cameraButton;   // at the right of the presets
+    juce::TextButton calibrateButton, cameraButton;   // at the right of the presets
 
     // the calibration (2.1): alive while its window is open
     std::unique_ptr<CalibrationSession> calibration;
@@ -449,7 +441,7 @@ private:
     bool hasWindowPosBeforeFullscreen = false;
     juce::Point<int> cameraWindowPos;   // where the camera window was last (this session)
     bool  hasCameraWindowPos = false;
-    float cameraMix = 1.0f;          // 0..1 from an axis of the pad, for the target "Harmonie-Mix"
+    float cameraMix = 1.0f;          // 0..1 from an axis of the pad, for the target "Akkord-Mix"
     int   padSent[AudioHost::kControllerSlots] = { -1, -1 };   // the last value each axis sent, -1 = none yet
     bool  cameraHasPicture = false;  // a frame arrived since the camera was switched on
     double lastGestureSec = -1.0;    // the time of the last frame the head gestures saw (they run at 2.0's rate)
@@ -465,27 +457,28 @@ private:
     };
     ShortcutKeys cameraKeys;
 
-    juce::Component::SafePointer<juce::DialogWindow> audioDialog;   // the audio harmonizer's window
     juce::Component::SafePointer<VoicingPanel> voicingPanel;        // the open voicing matrix, if any
     juce::Component::SafePointer<SmartVoicingPanel> smartPanel;
     int voicingPanelType = -1;                                      // ...and the voicing it was opened for
-    juce::Component::SafePointer<TrackingPanel> trackingPanel;      // the open tracking filter callout, if any
 
     LiveDisplay display;
     IconButton fullscreenButton;     // header right (2.1)
     PadHud padHud;                   // over the display while the pad moves values
+    FreezeBadge soloFreezeBadge { true };
     FreezeBadge freezeBadge;         // over the display while the harmony is frozen (2.1)
     IntonationMeter tuneMeter;       // 2.4: over the display's tuning band, under the note
     juce::TextButton masterButton;   // these three sit on the display, under the note
-    juce::TextButton freezeSoloButton, freezeHarmonyButton, freezeModeButton;
+    FreezeMatrix freezeMatrix;
     // 2.3
     juce::TextButton midiButton;     // "MIDI an/aus" beside the master switch
-    double freezeStateAtPress = 0.0; // the MIDI status of the button while it is down (feedbackState)
-    vm::ChordFreeze pedalFreeze;    // a MIDI release never rearms the mouse or vice versa
-    MidiRemote::Binding freezeSwitchFrom;   // 2.3: the binding that state came from (another one starts afresh)
-    vm::ChordFreeze chordFreeze;     // the two modes of "Harmonie halten"
-    struct PressListener;            // the freeze button's press and release
-    std::unique_ptr<PressListener> freezePressListener;
+    struct Pedal
+    {
+        vm::ChordFreeze edge;
+        MidiRemote::Binding source;
+        double stateAtPress = 0.0;
+    };
+    Pedal soloPedal, chordPedal;
+    vm::ChordFreeze chordFreeze;     // performance view and head gestures
     std::vector<OwnVoicing> ownVoicings;   // "Eigene Voicings", app-wide (settings file)
     int selectedOwn = -1;                  // the own voicing chosen last (currentOwnVoicing)
     bool displaySkipped = false;           // frames not pushed to the display (window minimised)
@@ -501,20 +494,18 @@ private:
     juce::Slider gainSlider, gateSlider, gateOffSlider;
 
     // detection
-    juce::Label responseName, lowestName, tuningName, tuningValue, octaveName, articulationName;
+    juce::Label responseName, lowestName, tuningName, tuningValue, articulationName;
     juce::TextButton responseButtons[4], articulationButtons[3];   // 2.3: response has "Ganz sicher"
     ButtonRow responseRow, articulationRow;
     juce::ComboBox lowestBox;
     juce::Slider tuningSlider;
-    juce::TextButton octaveButton;
 
     // pitch
-    juce::Label modeName, bendRangeName, smoothingName, smoothingValue, hallName, artifactName;
+    juce::Label modeName, bendRangeName, smoothingName, smoothingValue;
     juce::TextButton modeButtons[3];
     ButtonRow modeRow;
     juce::ComboBox bendRangeBox;
     juce::Slider smoothingSlider;
-    juce::TextButton hallButton, artifactButton;
 
     // key
     juce::Label keyName, filterName, holdName;
@@ -540,29 +531,24 @@ private:
     ClickTarget sourceValueClick;
 
     // harmony
-    juce::Label triadName, voicingName, harmonyModeName, triadChannelName, offsetName, offsetValue;
-    juce::Slider offsetSlider;
-    juce::TextButton triadButtons[2], harmonyModeButtons[2], voicingEditButton;
-    ButtonRow triadRow, harmonyModeRow;
+    juce::Label voicingName, harmonyModeName, glissName;
+    juce::TextButton harmonyModeButtons[2], voicingEditButton;
+    ButtonRow harmonyModeRow;
     juce::ComboBox voicingBox, triadChannelBox;
     SplitRow voicingRow;
     juce::ComboBox chordModeBox;     // 2.1: Harmonie-Modus with Externe Chords
     SwapRow harmonyModeSlot;         // ...in place of Diatonisch | Chromatisch
 
     // MIDI
-    juce::Label channelName, dynamicsName, targetName, dynSmoothingName, dynSmoothingValue, velocityName, velocityValue;
+    juce::Label dynamicsName, targetName, dynSmoothingName, dynSmoothingValue, velocityName, velocityValue;
     SwapRow dynamicsSlot;   // 2.3: Dynamik-Glättung | Anschlagstärke in one slot
     juce::ComboBox channelBox, dynamicsBox, targetBox;
     juce::Slider dynSmoothingSlider, velocitySlider;
 
-    // 2.2: Saiten | Tiefster Ton, Harmonie | Grundton, Glissando-Sperre | Double (Beta), MIDI-Kanal | Harmonie-Kanal
-    juce::TextButton stringsButtons[4], rootButtons[2], glissButtons[2], doubleButtons[2];
-    ButtonRow stringsRow, rootRow, glissRow, doubleRow;
-    SplitRow stringsLowestRow, harmonyRootRow, glissDoubleRow, channelsRow;
-    PairName stringsName, harmonyRootName, glissDoubleName, channelsName;
-    juce::String octaveTip;          // the tooltip of the tracking filter button while it is not locked
-    juce::Label doubleChannelName;   // 2.3: Double-String: the second note's channel
-    juce::ComboBox doubleChannelBox;
+    juce::TextButton stringsButtons[4], glissButtons[2];
+    ButtonRow stringsRow, glissRow;
+    SplitRow stringsLowestRow;
+    PairName stringsName;
 
     // status line
     juce::TextButton settingsButton, updateButton, panicButton;
@@ -576,7 +562,7 @@ private:
 
     std::vector<Column> columns;
     std::unique_ptr<Studio> studio;
-    juce::TextButton lanes[4], freezeLabel, languageButton, styleButton;
+    juce::TextButton languageButton, styleButton;
     int page = 0;
     layout::Plan plan;               // the window, or fullscreen (2.1, WindowRoot)
     juce::Rectangle<int> dockArea;   // where a docked camera panel goes (fullscreen, 2.1); empty in the window

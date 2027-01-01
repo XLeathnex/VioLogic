@@ -184,10 +184,13 @@ struct Settings
     float        grainDucking   = 0.0f;     ///< 0 .. 1, independent of hall ducking
     // In a pre-3.0 preset the direct monitor followed audioHarmony. The
     // global wet-only switch (including a send-only device) still wins.
-    bool soloEnabled() const noexcept { return ! dryKill && (audioSolo || (! soloExplicit && audioHarmony)); }
+    bool soloEnabled() const noexcept
+    {
+        return ! dryKill && ! audioSoloBlocked() && (audioSolo || (! soloExplicit && audioHarmony));
+    }
     bool rendersAudio() const noexcept
     {
-        return audioHarmony || soloEnabled() || (! rackEnabled && fxAudioSolo && (hallEnabled || crazyGrains));
+        return audioHarmony || soloEnabled() || (! audioSoloBlocked() && ! rackEnabled && fxAudioSolo && (hallEnabled || crazyGrains));
     }
     float        hallDecaySec   = 2.0f;     ///< RT60, 0.5 .. 8 seconds
     float        hallMix        = 0.25f;     ///< 0 .. 1
@@ -270,6 +273,10 @@ struct Settings
     float        voicePan[scale::kMaxVoices] {};     ///< -1 .. +1 relative to the stereo spread
     bool         voiceMute[scale::kMaxVoices] {};
     bool voiceSilent (int index) const noexcept { return voiceMute[index] || voiceGainDb[index] <= -60.0f; }
+    // Bypassing a curve keeps its calibrated points intact.
+    bool         formantEnabled = true;
+    bool         hiCutEnabled = true;
+    bool         levelCurveEnabled = true;
     Curve        formantCurve   = curve::defaultFormant(); ///< over the played pitch: share of the body resonance the voices keep (1: it stays where it is, 0: it moves with the pitch)
     Curve        hiCutCurve     = curve::defaultHiCut();   ///< over the played pitch: cut-off in Hz of the low-pass (12 dB/oct) on the voices only
     bool         dropVoicing    = true;     ///< chords of three notes or more, played from A4 up: the highest voice an octave lower
@@ -280,18 +287,48 @@ struct Settings
     bool         dryKill        = false;    ///< the violin's own sound is left out of the output
 
     // --- 2.2: harmony switches and the harmonizer's own level (OutputStage, Engine, Harmonizer)
-    bool         rootInHarmony  = true;     ///< "Grundton in Harmonien": the unshifted voice (0 semitones) is sent on the harmony channel and, in the audio harmonizer, the violin itself joins the voices; off: only the real intervals
+    bool         rootInHarmony  = true;     ///< played note on the MIDI chord channel (also audio before 3.1)
+    // 3.1: the first explicit route or offset edit separates the two channels.
+    // Until then the 3.0 voicing, monitor and shared offset remain intact.
+    bool         splitChordChannels = false;
+    bool         audioChordsWithSolo = false;
+    float        audioChordsOffset = 0.0f;   ///< -0.5 .. 0, never applied to the unison
+    bool midiIncludesSolo() const noexcept;
+    bool audioIncludesSolo() const noexcept
+    {
+        return splitChordChannels ? audioChordsWithSolo
+                                  : midiIncludesSolo() && (dryKill || (soloExplicit && ! audioSolo));
+    }
+    bool audioSoloBlocked() const noexcept { return splitChordChannels && audioChordsWithSolo; }
+    float audioOffset() const noexcept
+    {
+        return splitChordChannels ? (audioChordsWithSolo ? audioChordsOffset : 0.0f) : harmonyOffset;
+    }
+    void splitChords (bool editingMidi = false) noexcept
+    {
+        if (splitChordChannels) return;
+        // A dormant 3.0 chord lane never locked the solo monitor. Keep it
+        // available when only a MIDI control changes during migration.
+        audioChordsWithSolo = audioIncludesSolo() && (! editingMidi || (triad && audioHarmony));
+        rootInHarmony = midiIncludesSolo();
+        audioChordsOffset = harmonyOffset;
+        splitChordChannels = true;
+    }
+    // On a shared channel with MIDI Solo muted the played note belongs
+    // to the chord. Only that track may start, freeze and release it.
+    bool chordOwnsShared() const noexcept
+    {
+        return splitChordChannels && rootInHarmony && triad && midiHarmony && ! midiMain
+            && ! mpe && midiChannel == triadChannel;
+    }
     bool         glissLock      = false;    ///< "Glissando-Sperre": a slide without a new bow stroke leaves the harmony (MIDI and audio) on the last attacked note
     float        harmonyTrimDb  = 0.0f;     ///< input trim of the audio harmonizer, -24 .. +12 dB (inputGainDb only reaches the analysis)
     Curve        harmonyLevelCurve = curve::flat (0.0f); ///< over the played pitch: level of the voices in dB on top of harmonyGainDb, -24 .. +12; the calibration fills it per string
 
-    // --- 2.2 beta: two strings at once (DoubleString). Off: none of it runs.
-    bool         doubleString   = false;    ///< "Double-String-Erkennung (Beta)": up to two notes on midiChannel; the jump guard is off and only octave voices (-24, -12, +12, +24) are used
 
     // --- 2.3
     bool         bleedSuppression = false;  ///< "Leersaiten-Dämpfung": a ringing open string is masked once a new note starts on another pitch (detection for MIDI and audio)
     float        harmonyPitchSmoothing = 0.0f; ///< "Tonhöhen-Glättung" of the audio harmonizer, 0 .. 1 (0 = minimum slew)
-    int          doubleChannel  = 0;        ///< 2.3 "2. Ton auf": the double-string second note's channel, 0 = midiChannel (2.2), 1 .. 16 = that channel (a mono patch on the main channel plays only one note)
 
     // --- 2.4: open-string suppression (BleedGuard; only with bleedSuppression on)
     float        bleedStrength  = 0.75f;    ///< "Open-String Suppression Strength", 0 .. 1: depth of the comb on the open string and weight of the sum-frequency extraction
@@ -320,6 +357,8 @@ struct Settings
     bool         midiHarmony    = true;     ///< "MIDI-Harmonien": the harmony channel (triadChannel)
 
     // --- 2.6: per sound, independent of the live freeze and of the input device
+    bool         freezeSoloStepMode = false;
+    float        freezeSoloGraceMs = 100.0f;
     bool         freezeStepMode = false;
     float        freezeGraceMs  = 100.0f;   ///< Step: let an almost simultaneous bow attack catch up
     bool         artifactGate = false;
@@ -333,11 +372,12 @@ struct Settings
     // 2.3 (Chord Freeze, step freezing): a change of this count while freezeHarmony stays on
     // replaces the frozen chord with the one played now (OutputStage R7f). Not stored.
     unsigned     freezeHarmonyStep = 0;
+    unsigned     freezeSoloStep = 0;       ///< Independent Solo Step counter (R7h), never persisted.
 };
 
 inline bool smartActive (const Settings& s) noexcept
 {
-    return s.smartVoicing && ! s.doubleString && s.harmonySource != HarmonySource::ExternalChords;
+    return s.smartVoicing && s.harmonySource != HarmonySource::ExternalChords;
 }
 
 /** The voices of the harmony as a template (see scale::voices): the Total Free
@@ -349,6 +389,14 @@ inline uint64_t voicingMask (const Settings& s) noexcept
     if (v == scale::kFreeVoicing)
         return s.freeVoicing;
     return s.voicingEdited ? s.voicingVoices : scale::presetMask (v);
+}
+
+inline bool Settings::midiIncludesSolo() const noexcept
+{
+    // In a 3.0 preset the old root switch only permitted a unison
+    // already in the voicing. An offset edit must not add another voice.
+    return rootInHarmony && (splitChordChannels || smartActive (*this)
+        || (scale::cleanFreeMask (voicingMask (*this)) & scale::maskBit (0)) != 0);
 }
 
 /** A preset voicing whose voices differ from its own ("Dreiklang FV"). */

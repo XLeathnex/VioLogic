@@ -26,8 +26,8 @@ class InputFilter
         }
         double process (double x) noexcept
         {
-            if (high) x = hp.process (x);
             if (cut)  x = notch.process (x);
+            if (high) x = hp.process (x);
             if (low)  x = lp.process (x);
             return x;
         }

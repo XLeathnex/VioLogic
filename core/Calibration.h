@@ -78,7 +78,7 @@ struct TakeId
 
 /** The quiet take, then step 1 for every string (lowest first), step 2 ..., step 7 with three
     variants on the E string: 1 + 6 * strings + 3 takes. 2.4: then the 3rd position on every string
-    below E (strings - 1 takes). 2.2: `professional` adds the double stops, three takes, at the end. */
+    below E (strings - 1 takes). Legacy double-stop takes remain readable. */
 std::vector<TakeId> protocol (const Instrument&, bool professional = false);
 /** 2.2: the last step of a protocol (the highest Step value in it). */
 int lastStep (const std::vector<TakeId>&) noexcept;
@@ -276,7 +276,7 @@ struct Inputs
 
 /** Probe, candidate and render settings derived from `before`: everything the calibration does not
     measure is neutral - key filter, pentaFilter, harmonySource FixedKey, both freezes off
-    (critique 2.9), and (2.2) doubleString off. */
+    (critique 2.9). */
 Settings neutralised (const Settings& before) noexcept;
 
 class Analyzer

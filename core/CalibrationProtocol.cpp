@@ -29,7 +29,7 @@ Instrument Instrument::withStrings (int count) noexcept
     return in;
 }
 
-std::vector<TakeId> protocol (const Instrument& in, bool professional)
+std::vector<TakeId> protocol (const Instrument& in, bool /*professional*/)
 {
     std::vector<TakeId> list;
     list.push_back (TakeId());
@@ -57,16 +57,6 @@ std::vector<TakeId> protocol (const Instrument& in, bool professional)
         id.string = s;
         list.push_back (id);
     }
-    // 2.2: the double stops, Profimodus only
-    if (professional)
-        for (int variant = 0; variant < kDoubleStopVariants; ++variant)
-        {
-            TakeId id;
-            id.step = Step::doubleStop;
-            id.string = -1;
-            id.variant = variant;
-            list.push_back (id);
-        }
     return list;
 }
 

@@ -18,7 +18,7 @@ Einstellungen übernehmen, Messwerte veröffentlichen).
     <marker id="pf4o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f07a24"/></marker>
   </defs>
   <text x="10" y="16" font-weight="700" fill="#5d626b">Sample-Takt (Eingangsrate)</text>
-  <rect x="10" y="26" width="76" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="48" y="43" text-anchor="middle" font-weight="600">Eingang</text><text x="48" y="57" text-anchor="middle" font-size="8.5">Kanal 1</text>
+  <rect x="10" y="26" width="76" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="48" y="43" text-anchor="middle" font-weight="600">Eingang</text><text x="48" y="57" text-anchor="middle" font-size="8.5">Eingangskanal</text>
   <rect x="104" y="26" width="86" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="147" y="43" text-anchor="middle" font-weight="600">Verstärkung</text><text x="147" y="57" text-anchor="middle" font-size="8.5">inputGainDb</text>
   <rect x="208" y="26" width="86" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="251" y="43" text-anchor="middle" font-weight="600">NaN-Schutz</text><text x="251" y="57" text-anchor="middle" font-size="8.5">|x| &lt; 10⁶</text>
   <rect x="312" y="26" width="104" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="364" y="43" text-anchor="middle" font-weight="600">Tiefpass 4. Ord.</text><text x="364" y="57" text-anchor="middle" font-size="8.5">min(5 kHz, 0,4 fs)</text>
@@ -35,23 +35,23 @@ Einstellungen übernehmen, Messwerte veröffentlichen).
   <rect x="470" y="98" width="200" height="36" rx="5" fill="#fff" stroke="#d2224a" stroke-width="1.4"/><text x="570" y="114" text-anchor="middle" font-weight="600">PitchDetector</text><text x="570" y="127" text-anchor="middle" font-size="8.5">Periode, Klarheit, Oktav-/Leersaiten-Infos</text>
   <rect x="250" y="98" width="190" height="36" rx="5" fill="#fff" stroke="#9aa0a8"/><text x="345" y="114" text-anchor="middle" font-weight="600">BleedGuard (optional)</text><text x="345" y="127" text-anchor="middle" font-size="8.5">ersetzt/maskiert eine leere Saite</text>
   <line x1="470" y1="116" x2="442" y2="116" stroke="#47494e" marker-end="url(#pf4)"/>
-  <rect x="250" y="150" width="190" height="36" rx="5" fill="#fff" stroke="#9aa0a8"/><text x="345" y="166" text-anchor="middle" font-weight="600">DoubleString (optional)</text><text x="345" y="179" text-anchor="middle" font-size="8.5">bestätigt/ersetzt bei Doppelgriffen</text>
+  <rect x="250" y="150" width="190" height="36" rx="5" fill="#fff" stroke="#9aa0a8"/><text x="345" y="166" text-anchor="middle" font-weight="600">Pegelmessung</text><text x="345" y="179" text-anchor="middle" font-size="8.5">Effektivwert über ganze Perioden</text>
   <rect x="20" y="124" width="200" height="62" rx="5" fill="#fff" stroke="#d2224a" stroke-width="1.4"/><text x="120" y="142" text-anchor="middle" font-weight="600">NoteTracker</text><text x="120" y="156" text-anchor="middle" font-size="8.5">Input: Tonhöhe, Klarheit, Pegel, Hinweise</text><text x="120" y="170" text-anchor="middle" font-size="8.5">→ Note-on/off, Bend, Controller</text>
   <line x1="250" y1="116" x2="222" y2="140" stroke="#47494e" marker-end="url(#pf4)"/>
   <line x1="250" y1="168" x2="222" y2="166" stroke="#47494e" marker-end="url(#pf4)"/>
-  <rect x="20" y="210" width="200" height="62" rx="5" fill="#fff" stroke="#d2224a" stroke-width="1.4"/><text x="120" y="228" text-anchor="middle" font-weight="600">OutputStage</text><text x="120" y="242" text-anchor="middle" font-size="8.5">Tonart, Harmonie, Freeze, MPE,</text><text x="120" y="256" text-anchor="middle" font-size="8.5">Nachklingen, externe Akkorde, 2. Ton</text>
+  <rect x="20" y="210" width="200" height="62" rx="5" fill="#fff" stroke="#d2224a" stroke-width="1.4"/><text x="120" y="228" text-anchor="middle" font-weight="600">OutputStage</text><text x="120" y="242" text-anchor="middle" font-size="8.5">Tonart, Harmonie, Freeze, MPE,</text><text x="120" y="256" text-anchor="middle" font-size="8.5">Nachklingen, externe Akkorde</text>
   <line x1="120" y1="186" x2="120" y2="208" stroke="#47494e" marker-end="url(#pf4)"/>
   <rect x="250" y="210" width="190" height="36" rx="5" fill="#fff" stroke="#9aa0a8"/><text x="345" y="226" text-anchor="middle" font-weight="600">ChordTracker</text><text x="345" y="239" text-anchor="middle" font-size="8.5">Keyboard → Akkord-Kontext</text>
   <line x1="250" y1="228" x2="222" y2="232" stroke="#47494e" marker-end="url(#pf4)"/>
-  <rect x="20" y="300" width="200" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="120" y="317" text-anchor="middle" font-weight="600">MIDI-Schalter</text><text x="120" y="331" text-anchor="middle" font-size="8.5">filterMidiOutputs: Haupt/Harmonie</text>
+  <rect x="20" y="300" width="200" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="120" y="317" text-anchor="middle" font-weight="600">MIDI-Schalter</text><text x="120" y="331" text-anchor="middle" font-size="8.5">MIDI Solo und MIDI Akkorde</text>
   <line x1="120" y1="272" x2="120" y2="298" stroke="#47494e" marker-end="url(#pf4)"/>
   <rect x="20" y="370" width="200" height="40" rx="5" fill="#fff" stroke="#f07a24" stroke-width="1.4"/><text x="120" y="387" text-anchor="middle" font-weight="600">MIDI-Port „VioLogic“</text><text x="120" y="401" text-anchor="middle" font-size="8.5">nach jedem 256er-Stück</text>
   <line x1="120" y1="340" x2="120" y2="368" stroke="#f07a24" stroke-width="1.5" marker-end="url(#pf4o)"/>
   <rect x="470" y="210" width="200" height="62" rx="5" fill="#fff" stroke="#9aa0a8"/><text x="570" y="228" text-anchor="middle" font-weight="600">updateHarmonizerFrame</text><text x="570" y="242" text-anchor="middle" font-size="8.5">Stimmen, Anschlag, Freeze, Drop,</text><text x="570" y="256" text-anchor="middle" font-size="8.5">PitchGuard, CertainGate, Glättung</text>
   <line x1="222" y1="236" x2="468" y2="244" stroke="#47494e" stroke-dasharray="4 2" marker-end="url(#pf4)"/>
-  <rect x="470" y="300" width="200" height="40" rx="5" fill="#fff" stroke="#22b07c" stroke-width="1.4"/><text x="570" y="317" text-anchor="middle" font-weight="600">Harmonizer / OctaveShifter</text><text x="570" y="331" text-anchor="middle" font-size="8.5">Sample-Takt; 2.4: Eingang über den Piezo-EQ</text>
+  <rect x="470" y="300" width="200" height="40" rx="5" fill="#fff" stroke="#22b07c" stroke-width="1.4"/><text x="570" y="317" text-anchor="middle" font-weight="600">Harmonizer und Effektkette</text><text x="570" y="331" text-anchor="middle" font-size="8.5">Audio Solo und Audio Akkorde</text>
   <line x1="570" y1="272" x2="570" y2="298" stroke="#47494e" marker-end="url(#pf4)"/>
-  <rect x="470" y="370" width="200" height="40" rx="5" fill="#fff" stroke="#22b07c" stroke-width="1.4"/><text x="570" y="387" text-anchor="middle" font-weight="600">Audio-Ausgang L/R</text><text x="570" y="401" text-anchor="middle" font-size="8.5">Stimmen (+ Geige, wenn nicht dryKill)</text>
+  <rect x="470" y="370" width="200" height="40" rx="5" fill="#fff" stroke="#22b07c" stroke-width="1.4"/><text x="570" y="387" text-anchor="middle" font-weight="600">Audio-Ausgänge</text><text x="570" y="401" text-anchor="middle" font-size="8.5">Stereosumme oder vier Stereopaare</text>
   <line x1="570" y1="340" x2="570" y2="368" stroke="#22b07c" stroke-width="1.5" marker-end="url(#pf4g)"/>
   <path d="M 30 66 C 30 290, 440 280, 468 320" fill="none" stroke="#22b07c" stroke-dasharray="4 3" marker-end="url(#pf4g)"/>
   <text x="250" y="292" font-size="8.5" fill="#22b07c">Rohsignal (vor der Verstärkung, in voller Rate)</text>
@@ -65,11 +65,12 @@ Einstellungen übernehmen, Messwerte veröffentlichen).
 
 `Engine::process` (`core/Engine.cpp`) läuft für jedes Sample des Eingangsblocks:
 
-1. **Verstärkung** (`inputGainDb`, linear umgerechnet). Sie wirkt nur auf die Analyse; der
-   Harmonizer hat einen eigenen Trim (`harmonyTrimDb`), damit die Verstärkung für die Erkennung
-   nicht den Klang der Stimmen ändert.
+1. **Verstärkung** (`inputGainDb`, linear umgerechnet). Sie wirkt auf die Analyse und den
+   getrennten Soloweg. Der Harmonizer hat einen eigenen Trim (`harmonyTrimDb`).
 2. **Schutz vor ungültigen Werten:** Ist ein Sample NaN, unendlich oder |x| ≥ 10⁶, wird es zu 0.
-3. **Tiefpass 4. Ordnung** (Butterworth aus zwei Biquads mit Q = 0,5412 und Q = 1,3066) bei
+3. Die optionalen **Frequenzfilter** in **03 Filter** bearbeiten nur das Signal der Erkennung.
+   `InputFilter` schaltet Brummfilter, Hochpass und Tiefpass in dieser Reihenfolge.
+   Es folgt der **Tiefpass 4. Ordnung** (Butterworth aus zwei Biquads mit Q = 0,5412 und Q = 1,3066) bei
    min(5 kHz, 0,4 · fs). Er entfernt Bogengeräusch und die schrillen Piezo-Anteile, die der
    Tonhöhenerkennung nichts nützen, und dient gleichzeitig als Anti-Aliasing-Filter für:
 4. **Dezimierung** auf höchstens 48 kHz: `decim = round(fs_in / 48000)`; bei 96 kHz wird jedes
@@ -112,28 +113,28 @@ Re-Trigger, eingemessene Saiten; ohne Änderung nur ein Vergleich). Dann pro Hop
 | 8 | Leersaiten-Dämpfung: Ergebnis ersetzen oder maskieren | `bleed.decide` | |
 | 9 | Pegel über ganze Perioden (≥ 5 ms; bei klingender Note deren Periode) | `detector.meanSquare` | `levelDb` |
 | 10 | Eingabe für den Tracker füllen | `NoteTracker::Input` | Tonhöhe, Klarheit, Pegel, Hinweise, Bogen-Cue |
-| 11 | Double-String: Spektrum, stabiles Paar, Bestätigung, Subharmonische | `doubles.push`, `stablePair`, `confirms`, `underneath` | korrigierte Eingabe |
+| 11 | Nachklang einer leeren Saite prüfen | `bleed.rejectTail` | Bei einem erkannten Nachklang erhält der Tracker eine Pause. |
 | 12 | Noten-Entscheidung | `tracker.process` | Ereignisse dieses Hops |
 | 13 | „Ganz sicher“-Tor für den Harmonizer | `updateCertainGate` | |
-| 14 | Glissando-Sperre und zweiter Ton an die Ausgabestufe | `stage.setGlide`, `stage.setSecondNote` | |
+| 14 | Tonhöhe für die Glissando-Sperre an die Ausgabestufe übermitteln | `stage.setGlide` | |
 | 15 | 2.4: Auto-Scale – Noten des Hops in den Tonart-Finder, *vor* dem Tonart-Filter; Wechsel mit Notenbeginn → `stage.keyFollowsNote()` (R5e) | `autoScaleHop(s, levelDb)` | gefundene Tonart |
 | 16 | Ausgabestufe; mit Auto-Scale eine Kopie der Einstellungen mit der gefundenen Tonart | `stage.process(…, keyed(s), …)` | MIDI-Ereignisse in `out` |
 | 17 | Messwerte füllen, 2.4 auch die Protokollwerte der Leersaiten-Unterdrückung; Akkord-Messwerte | `currentMeter`, `fillChordMeter` | Anzeige, Diagnose |
 | 18 | 2.4: Intonationsmessung auf der Tonhöhe dieses Hops, dann die Auto-Scale-Messwerte | `tuneHop`, `fillAutoMeter` | `Meter::tune`, `autoRoot` … |
-| 19 | Double-String-Nacharbeit | `doubleHop` | |
-| 20 | Trace und Telemetrie | `pushTrace`, `telemetry->push` | Werkzeuge, Einmessen |
-| 21 | 2.4: Saite, Lage und Helligkeitsindex des Tons, nur mit Audio-Harmonizer | `toneEst.hop` | `Meter::toneOpen` … |
+| 19 | Trace und Telemetrie | `pushTrace`, `telemetry->push` | Werkzeuge, Einmessen |
+| 20 | MIDI-Ausgänge filtern und Effekte anwenden | `filterMidiOutputs`, `midiEffects.hop`, `mpeOutput.hop` | MIDI-Ereignisse für den Ausgang |
+| 21 | Saite, Lage und Helligkeitsindex des Tons bei aktiver Audioausgabe | `toneEst.hop` | `Meter::toneOpen` … |
 | 22 | Harmonizer-Rahmen | `updateHarmonizerFrame` | gilt ab dem nächsten Sample |
 | 23 | Diagnose-Tap | `tapHop` → `hopTap->hop(offset, meter)` | Diagnose-Ring |
 
-Die Schritte 21 bis 23 stehen in `Engine::process` direkt hinter dem Aufruf von `analyseHop`;
-zwischen 21 und 22 rechnet der Harmonizer den Abschnitt bis zu diesem Sample (nächster Abschnitt).
+Die Schritte 20 bis 23 stehen in `Engine::process` direkt hinter dem Aufruf von `analyseHop`.
+Zwischen 21 und 22 rechnet der Harmonizer den Abschnitt bis zu diesem Sample (nächster Abschnitt).
 
 ## Zwischen den Hops: der Harmonizer
 
 Der Harmonizer läuft im Sample-Takt, aber er wird nicht Sample für Sample aufgerufen.
 `Engine::process` teilt den Eingangsblock an den Hop-Grenzen: Zwischen zwei Hops rechnet
-`Harmonizer::process` (bzw. `OctaveShifter::process` im Double-String-Modus) den ganzen Abschnitt
+`Harmonizer::process` den ganzen Abschnitt
 mit dem zuletzt gesetzten `Harmonizer::Frame`. Er bekommt dabei das **Rohsignal** vor der
 Verstärkung und in der vollen Rate des Interfaces – die Filter der Analyse würden den Klang
 verfälschen.
@@ -142,26 +143,26 @@ Seit 2.4 geht dieser Aufruf über `Engine::renderVoices`: Der Abschnitt läuft i
 Samples durch den **Piezo-EQ** (`PiezoEq`, Kapitel 8.3) in den Puffer `eqBuffer`, und erst diese
 Kopie geht an den Harmonizer. Der EQ folgt dem String-Brightness-Index, den der
 `StringToneEstimator` in Schritt 21 bestimmt hat; der Schätzer selbst bekommt jedes Sample des
-Rohsignals (`toneEst.push`, vor der Verstärkung) und rechnet nur, solange der Audio-Harmonizer
-läuft. Die Analyse sieht vom EQ nichts.
+Rohsignals (`toneEst.push`, vor der Verstärkung) und rechnet bei aktiver Audioausgabe. Die Analyse sieht vom EQ nichts.
 
-Wird zwischen Harmonizer und OctaveShifter umgeschaltet (Double-String an/aus), blendet die Engine
-20 ms über (`kModeFadeMs`), damit kein Knacks entsteht. Seit 2.4 bekommt dabei auch der
-ausblendende Prozessor den entzerrten Eingang, über eine eigene Kopie des Piezo-EQ (`fadeEq`,
-Puffer `fadeIn`).
+Die Rumpelsperre und der Krächzfilter wirken auf den bearbeiteten Audioweg.
+Bei getrennter Ausgabe oder aktiver Effektkette stellt `Engine::mixBuses` vier
+Stereopaare bereit. **Solo Dry** bleibt live. **Solo Wet** kann den Ton vor den
+weiteren Effekten halten. Die beiden Akkordausgänge greifen den Klang vor und
+nach den vier frei belegbaren Effektplätzen ab. Siehe [Effektwege](#effektwege).
 
 ## Was aus der Engine herauskommt
 
 Am Ende von `Engine::process` stehen drei Ergebnisse:
 
 1. **MIDI-Ereignisse** in der Liste des Aufrufers, mit `sampleOffset` im Eingangsblock. Vorher
-   filtert `Engine::filterMidiOutputs` nach den Schaltern „MIDI-Hauptstimme“ und „MIDI-Harmonien“
+   filtert `Engine::filterMidiOutputs` nach den Schaltern „MIDI Solo“ und „MIDI Akkorde“
    (2.2): Wird ein Schalter ausgeschaltet, gehen am Blockanfang die Note-offs der noch klingenden
    Noten dieses Ausgangs hinaus; wird er eingeschaltet, werden die zwischenzeitlich verpassten
    Controller-Werte nachgesendet. Dafür merkt sich die Engine pro Kanal, welche Noten gesendet
    klingen (`outNote[16][128]`) und welche Controller-Werte gesendet bzw. gewünscht sind
    (`outSent`, `outWant`).
-2. **Audio** in `left`/`right`, falls übergeben.
+2. **Audio** als Stereosumme in `left`/`right` oder zusätzlich als vier Paare in `AudioBuses`.
 3. **Messwerte** (`meter()`), die der `AudioHost` in Atomics kopiert.
 
 ::: warum
@@ -209,9 +210,9 @@ Setup des Keyboarders“); die App setzt sie aus ihren `AppSettings` (`app/Setti
 Kopie an die Engine geht. Ebenfalls nur App-weit sind MIDI-Ports, Fernsteuerungs-Zuordnungen,
 Kamera, Profile, Harmonizer-Ausgabegerät, eigene Voicings und die Diagnose-Aufnahme.
 
-In der Engine wird die Kopie vor der Verwendung noch einmal umgeformt (`Engine::effective`): Mit
-MPE ist der Bend-Bereich immer 48 Halbtöne (`kMpeBendRange`), im Double-String-Modus werden
-unverträgliche Funktionen abgeschaltet (`DoubleString::restrict`, etwa der Sprung-Wächter). Ändern
+Die Engine passt die Kopie über `Engine::effective` an. Bei MPE gilt ein Bend-Bereich
+von 48 Halbtönen (`kMpeBendRange`). Im Audiomodus **Solo + Akkorde** sperrt der
+Phasenschutz den separaten Soloausgang und die alten Solo-Effektwege. Ändern
 sich Felder, die die Analyse selbst betreffen (Tonumfang, Kammerton, Ansprache, Leersaiten), ruft
 die Engine `configure` auf und stellt Detector-Bereich, Fenstergrößen und Leersaiten neu ein – im
 Audio-Thread, aber ohne Allokation, weil alle Puffer für den größten Bereich angelegt sind.

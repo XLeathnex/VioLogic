@@ -2,6 +2,41 @@
 
 Der Abschnitt einer Version erscheint in der App unter Einstellungen, wenn man die Version auswählt.
 
+## 3.1.0
+
+- **Einschaltmatrix und Freeze** sitzen links neben der Tonhöhe. Die blaue Zeile
+  schaltet Audio, die orangefarbene MIDI. Grün bedeutet an, Rot aus. Wähle Hold
+  oder Step für Solo und Akkorde getrennt. Drücke den gewählten Modus erneut,
+  um ihn auszulösen. Die Grafik zeigt beide gehaltenen Stimmen an.
+- **01 Eingang** enthält jetzt die In- und Out-Schwelle. In **02 Erkennung**
+  legst du die Mute-Toleranz für Solo und Akkorde separat fest. Die Nummern der
+  MIDI-Kanäle findest du unter **Einstellungen → MIDI-Steuerung**.
+- **03 Filter** zeigt die Frequenzfilter der Erkennung, die Audio-Störfilter
+  und die Tracking-Filter in Signalreihenfolge. Die Rumpelsperre funktioniert
+  auch allein. Die aktuelle Dämpfung und die geschätzte Latenz für MIDI und
+  Audio-Akkorde sind direkt ablesbar.
+- **05 Akkorde** bietet für Audio und MIDI jeweils **Solo + Akkorde** und
+  **Nur Akkorde**. Im ersten Audiomodus bleibt der separate Solo-Ausgang stumm,
+  damit sich der gespielte Ton nicht mit einer zweiten Kopie überlagert.
+  Die beiden Offsets regeln nur die Begleitstimmen. Der Audio-Offset wirkt
+  bei **Solo + Akkorde**. In der englischen Ansicht heißt der Bereich **Chords**.
+- **06 Effekte** ersetzt das frühere Harmonizer-Fenster. Formantenkorrektur,
+  High-Cut und Pegel haben in Platz 01 eigene Schalter und Kurvenfenster.
+  Hall und Crazy-Grains haben eigene Detailansichten und speicherbare
+  Einzelpresets einschließlich Mischanteil.
+- **Double** entfällt einschließlich des zweiten MIDI-Tons und des zusätzlichen
+  Einmessschritts. Ältere Presets bleiben lesbar. Ihre Double-Einstellungen
+  entfallen. Die bisherige Stimmverteilung und der gemeinsame Offset bleiben
+  bis zur ersten Änderung der Ausgangsschalter oder Akkordkanäle erhalten.
+
+**Vergleich mit 3.0.0** auf der 277 Sekunden langen Harmonizer-Aufnahme.
+Mit Werkseinstellungen waren alle MIDI-Ereignisse einschließlich 631 Noten
+identisch. Im Aufnahme-Preset waren beide MIDI-Ausgänge aus. Mit diesen
+beiden Ausgängen eingeschaltet waren 1.159 Noten sowie alle Pitch-Bend-
+und Controller-Ereignisse identisch. Bei 44,1 und 48 kHz ergaben die
+synthetischen Tests identische MIDI-Listen und Stereo-WAVs. Für eine
+Fehltonzählung fehlten die Rohspur und die ursprünglichen Einmessaufnahmen.
+
 ## 3.0.0
 
 - **Klassisch Pur** ist die neue Standardansicht. Tonhöhe, Pegel, aktuelle Note und

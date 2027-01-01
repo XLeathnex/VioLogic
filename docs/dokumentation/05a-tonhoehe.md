@@ -3,7 +3,7 @@
 ::: kapitelvorspann
 Dieses Kapitel beschreibt jeden Algorithmus von VioLogic mit seinen Konstanten und Begründungen,
 in der Reihenfolge, in der die Daten sie durchlaufen: Tonhöhenerkennung, Noten-Verfolgung,
-Ausgabestufe, externe Akkorde, Audio-Harmonizer, Leersaiten-Dämpfung, Double-String, danach die
+Ausgabestufe, externe Akkorde, Audio-Harmonizer, Leersaiten-Dämpfung, Effektwege, danach die
 Funktionen am Rand: Einmessen, Kamera, Statusrückmeldung, Einstellungen und Presets, Diagnose,
 Updater. Alle Zeiten sind in Millisekunden angegeben und werden im Code in Hops umgerechnet
 (1 Hop ≈ 1,33 ms).

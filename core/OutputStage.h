@@ -91,8 +91,7 @@
 //        harmony anew as always (b). harmonyHeld() tells whether it holds.
 //     h) 2.2: the voicing template is reduced before the voices are made:
 //        without rootInHarmony the unshifted voice (0 semitones) is left out;
-//        with doubleString only the octave voices (-24, -12, +12, +24) and the
-//        unshifted one are kept. No voice is left out because the main note
+//        no voice is left out because the main note
 //        sounds it on its own channel; the voices themselves never repeat a
 //        note (scale::voices, chord::voices).
 //
@@ -101,6 +100,12 @@
 //     j) After this stage, Engine::filterMidiOutputs applies the per-voice
 //        trim to note-on velocity and releases muted companions. This
 //        preserves the complete chord for the audio shifter and Freeze.
+//     k) 3.1: on explicit chord channels the MIDI selector decides whether
+//        the played note also sounds with the companions, independently
+//        of the Audio selector. On a shared channel this note is sent
+//        once: with MIDI Solo muted, the chord owns the note and freezes
+//        it together with its companions (also unison alone). The ten-note
+//        limit applies to the chord channel including its played note.
 //
 // R5  Changed settings, compared with the previous call:
 //     a) keyFilter, pentaFilter, keyRoot, scaleMode, pentatonic, pentaSustain,
@@ -175,6 +180,8 @@
 //        instead (same notes on the same channel: nothing is sent).
 //     g) A Step captures immediately or waits up to freezeGraceMs for the
 //        next detected chord. The old drone lasts until capture or timeout.
+//     h) Solo Step uses the same timing against the current solo note,
+//        independent of the chord timer, with its own freezeSoloGraceMs.
 //
 // R8  MIDI effects (2.7, MidiEffects.h). Source notes end at their
 //     actual note-off. After the output switches, CC91 and short MIDI
@@ -216,24 +223,7 @@
 //        ("Nur Pentatonik-Toene", the pentatonic of the key) and pentaSustain
 //        ("Ton halten") for every filter (R1, R1c).
 //
-// R10 Second note (2.2 beta, doubleString, not with mpe). Before every
-//     process() call the Engine hands over the second note the player sounds
-//     (setSecondNote with DoubleString::note2(); -1 = none). This is the only
-//     path a second note is sent on. It sounds on midiChannel (2.3: or on
-//     doubleChannel, 1 .. 16, while midiMain is on) while a main note
-//     sounds that is not held, if it is neither the main note nor the old one
-//     of a legato change, the key filter allows it and the solo track is not
-//     frozen, with the main note's velocity. Its harmony (by R4h, so only
-//     octave voices) sounds on the harmony channel while the main note's
-//     harmony does and the harmony has a channel of its own - without the
-//     notes the main note's harmony already has (never the same note twice on
-//     a channel). While the harmony is frozen its voices stay as they are (part
-//     of the frozen chord) until the freeze ends or releaseAll(). A note-on
-//     of the main tracks for a note the second note or its harmony has takes
-//     it over (off first). Changes are made at the end of the hop:
-//     what goes ends on the channel it was started on, then what is new
-//     starts. No bend or controllers of its own: the
-//     channels' bend and controllers are the main note's and the harmony's.
+// R10 Retired with the second-string beta in 3.1.
 //
 // R11 Smart voicing (2.6, fixed key or Auto-Scale, single string).
 //     a) One chord for both MIDI and audio. The player supplies its root,
@@ -310,13 +300,16 @@ public:
     /** The notes sounding on the harmony channel (the frozen ones while frozen). */
     int  triadCount() const noexcept  { return harmFreeze == Freeze::On ? harmDroneCount : triadCount_; }
     int  triadNote (int i) const noexcept { return harmFreeze == Freeze::On ? harmDrone[i] : triadNotes[i]; }
+    /** R4k: the tenth companion if the MIDI unison needed its slot. */
+    int  extraAudioNote() const noexcept { return harmFreeze == Freeze::On ? frozenExtra : audioExtra; }
     /** Semitones between the tracker's note and the note sounding (R3), else 0. */
     float pitchOffset() const noexcept { return cur.note >= 0 && ! cur.held ? (float) (cur.src - cur.note) : 0.0f; }
     /** The semitone the harmony is built on right now, or -1 if no harmony is sounding live. */
     int  harmonyRoot() const noexcept { return harmActive && harmFreeze != Freeze::On ? harmRoot : -1; }
-    /** The harmony track is frozen and has notes. */
     bool waitingForStep() const noexcept { return harmRefreeze; }
-    bool harmonyFrozen() const noexcept { return harmFreeze == Freeze::On && harmDroneCount > 0; }
+    bool waitingForSoloStep() const noexcept { return soloRefreeze; }
+    /** A chord may consist of just the unison on the audio lane. */
+    bool harmonyFrozen() const noexcept { return harmFreeze == Freeze::On && harmDroneRoot >= 0; }
     /** 2.3: the tracker plays a note the key filter does not let through (R1b): the timeline's "Tonart". */
     bool noteFiltered() const noexcept  { return blocked && srcActive; }
     /** The semitone the frozen harmony was built on, or -1 if the harmony is not frozen. */
@@ -347,18 +340,11 @@ public:
     }
     const GlissDetector& glissDetector() const noexcept { return gliss; }
 
-    /** R10 (2.2 beta): the second note the player sounds, -1 = none; `vel` <= 0: the main note's. Before process(). */
-    void setSecondNote (int note, int vel) noexcept      { secondWanted = note; secondWantedVel = vel; }
-    /** R10: the second note sounding on the main channel, or -1. */
-    int  secondNote() const noexcept                     { return second.note; }
-    /** R10: the notes its harmony sounds on the harmony channel. */
-    int  secondTriadCount() const noexcept               { return secondHarmCount; }
-    int  secondTriadNote (int i) const noexcept          { return secondHarm[i]; }
 
     /** R5e (2.4): the key change of the next process() call comes with a note that starts in it. */
     void keyFollowsNote() noexcept                       { keyWithNote = true; }
 
-    /** R4h (2.2): the voicing template as the stage uses it (rootInHarmony, doubleString). */
+    /** R4h (2.2): the voicing template as the stage uses it (rootInHarmony). */
     static uint64_t harmonyMask (const Settings&) noexcept;
 
 private:
@@ -399,6 +385,11 @@ private:
 
     void captureSolo (int offset, MidiEventList& out);
     void releaseSolo (int offset, MidiEventList& out);
+    bool canFreezeHarmony() const noexcept
+    {
+        return triadCount_ > 0 || (harmActive && harmRoot >= 0 && cfg.splitChordChannels
+                                  && cfg.audioChordsWithSolo && cfg.audioHarmony);
+    }
     void captureHarmony (int offset, MidiEventList& out);
     void releaseHarmony (int offset, MidiEventList& out);
 
@@ -453,6 +444,7 @@ private:
     // harmony, in the same sense
     int   triadNotes[scale::kMaxVoices] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
     int   triadCount_ = 0;
+    int   audioExtra = -1, frozenExtra = -1;
     int   triadChan = 1;           // 0..15, the channel the harmony notes were started on
     int   triadBend14 = 8192;
     int   triadDyn[kDynCount] = { -1, -1, -1 };
@@ -466,6 +458,8 @@ private:
     // freeze
     Freeze soloFreeze = Freeze::Off, harmFreeze = Freeze::Off;
     Voice  soloDrone;
+    int    soloGraceRemaining = 0;
+    bool   soloRefreeze = false;
     int    harmDrone[scale::kMaxVoices] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
     int    harmDroneCount = 0;
     int    harmDroneChan = 0;
@@ -486,10 +480,12 @@ private:
     // external chords (R9)
     static bool chordsFor (const Settings& s) noexcept   { return s.harmonySource == HarmonySource::ExternalChords; }
     static bool mirrorFor (const Settings& s) noexcept   { return s.triad && (s.mpe || s.triadChannel != s.midiChannel); }
+    bool sharedFrozen() const noexcept { return (cfg.chordOwnsShared() ? harmFreeze : soloFreeze) == Freeze::On; }
     bool chordsOn() const noexcept                        { return chordsFor (cfg); }
     unsigned filterMask (const Settings&) const noexcept;                            // R1 / R9a
     bool targetsFor (int root, const Settings&) const noexcept;                      // R9b
-    scale::Voices voicesFor (int root, const Settings&, bool targets, smart::History* remember = nullptr) const noexcept;
+    scale::Voices voicesFor (int root, const Settings&, bool targets, smart::History* remember = nullptr,
+                             int* extra = nullptr) const noexcept;
     smart::History priorSmart;     // R11b/d: current and preceding chord, before suppressing a unison
     unsigned smartAttack = 0;      // a repeated pitch still counts as a new event
     bool smartOpen = false;        // R11c: hysteresis for dynamic extensions
@@ -508,19 +504,10 @@ private:
     uint32_t revoices = 0;         // counts on, never reset (the engine compares it hop by hop)
 
     // 2.2
-    void updateSecond (int offset, MidiEventList& out);                                           // R10
-    void endSecond (int offset, MidiEventList& out);
-    void takeFromSecond (int channel, int note, int offset, MidiEventList& out);
 
     GlissDetector gliss;           // R4g
     int   glideNote = -1;
     float glidePitch = 0.0f;
-    int   secondWanted = -1, secondWantedVel = 100;   // R10: handed over
-    Voice second;                  // R10: the second note sounding
-    int   secondVel = 100;
-    int   secondHarm[scale::kMaxVoices] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
-    int   secondHarmCount = 0;
-    int   secondHarmChan = 0;
     bool  keyWithNote = false;     // 2.4: R5e, for this process() call
     bool  harmKeyStale = false;    // 2.4: R5e kept the harmony of the old key; checked after the events
 };

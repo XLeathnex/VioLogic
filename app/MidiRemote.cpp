@@ -198,7 +198,7 @@ void MidiRemote::setBinding (int paramIndex, const Binding& newBinding)
     sendChangeMessage();
 }
 
-// 2.3: "Freeze Harmonie" (on/off, the id of 2.2) and "Harmonie halten (Taster)" write the same switch
+// 2.3: "Freeze Akkorde" (on/off, the id of 2.2) and "Akkorde halten (Taster)" write the same switch
 // in opposite ways: on one pedal together they cancel out (the button looks dead). Learning one of
 // them on a control takes that control from the other (a hand edit in the table does not: it
 // commits every field on its way).

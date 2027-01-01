@@ -29,7 +29,7 @@ warnungsfrei übersetzt. Mindestziel ist macOS 11.0, die App ist ein Universal B
 
 `violinmidi_tests` ist ein eigener, kleiner Harness ohne Test-Framework
 (`tests/test_main.cpp`, `tests/Harness.h`): eine Tabelle `kTests` mit Name und Funktion, `check()`
-zählt Fehler pro Gruppe, am Ende „N test group(s) run, M failed“. In Version 3.0 laufen **274 Testgruppen**
+zählt Fehler pro Gruppe, am Ende „N test group(s) run, M failed“. In Version 3.1 laufen **263 Testgruppen**
 im Kern. CTest prüft zusätzlich Protokoll und Publisher.
 
 **Prinzip:** Jeder Test erzeugt ein geigenähnliches Signal mit bekannter Tonhöhe
@@ -43,14 +43,15 @@ Sprünge in der zweiten Ableitung, Pegel, Tonhöhe der Stimmen).
 |---|---|
 | `test_main.cpp` (Grundgruppen) | Erkennung über den Tonumfang, Latenz, Legato, Neuanschlag, Vibrato, Bend-Modi, Dynamik, Schwellen |
 | `test_tracker2/3.h`, `test_detect22.h` | Wächter, D1–D5, Oktavfälle |
-| `test_stage*.h`, `test_chordstage.h` | Ausgabestufe R0–R10 |
+| `test_stage*.h`, `test_chordstage.h` | Ausgabestufe R0–R9 und R11–R12 |
 | `test_chord.h`, `test_chordfreeze23.h` | Akkord-Erkennung, Kontext, Freeze-Taster |
-| `test_harmonizer*.h`, `test_audio23*.h`, `test_octavefreeze22.h` | Harmonizer, Schleifen, Knackser, Ganz sicher, Ringing Hold |
-| `test_bleed23.h`, `test_bleed24.h`, `test_doublestring*.h` | Leersaiten-Dämpfung (2.4: eingemessene Saiten, Stärke, Fenster, lange gehaltener Ton über klingender Saite, Re-Trigger, Summenfrequenz, Diagnose-Werte), Double-String |
+| `test_harmonizer*.h`, `test_audio23*.h` | Harmonizer, Schleifen, Knackser, Ganz sicher, Ringing Hold |
+| `test_bleed23.h`, `test_bleed24.h` | Leersaiten-Dämpfung (2.4: eingemessene Saiten, Stärke, Fenster, lange gehaltener Ton über klingender Saite, Re-Trigger, Summenfrequenz, Diagnose-Werte) |
+| `test_update31.h`, `test_chords31.h`, `test_freeze31.h` | Alte Presets, Rumpelsperre, getrennte Akkordkanäle und Offsets, Phasenschutz und unabhängiges Freeze |
 | `test_audio26.h`, `test_hall26.h` | Offene Saiten, Krächz-Filter, Hall, Crazy-Grains und Lautstärke der Begleitung |
 | `test_mpe26.h`, `test_smart26.h` | Lower Zone, Ausdruck je Stimme, Akkordwahl und Stimmführung |
 | `test_24s.h`, `test_24t.h` | 2.4: Auto-Scale (Skalen, Modulation, Lock, R5e, Engine, Einstellungen, Kosten); Intonationsmessung (Vibrato, Tonwechsel, rein, Kammerton, Engine, Kosten) |
-| `test_24e.h` | 2.4: Fingerabdruck-Fenster, Ausklingzeit aus der Steigung, Einmessen der leeren Saiten und Fingerabdrücke, Saite und Lage; Piezo-EQ (Bänder, wandernder Index, Engine ohne MIDI-Änderung, kein Sprung beim Umschalten von Double-String); Saitendaten in Dateien und Geigen-Preset, je absoluter Saite |
+| `test_24e.h` | 2.4: Fingerabdruck-Fenster, Ausklingzeit aus der Steigung, Einmessen der leeren Saiten und Fingerabdrücke, Saite und Lage; Piezo-EQ (Bänder, wandernder Index, Engine ohne MIDI-Änderung); Saitendaten in Dateien und Geigen-Preset, je absoluter Saite |
 | `test_calibration*.h`, `test_profiles.h`, `test_settings21.h` | Einmessen, Profile, Einstellungs-Text |
 | `test_camera.h`, `test_marker.h`, `test_bow.h`, `test_bowcue.h` | Kamera-Logik (JUCE-frei) |
 | `test_update_policy.h`, `test_ui.h` | Updater-Regeln, Fensteraufteilung, Ausgangs-Routing |
@@ -137,7 +138,7 @@ Linux-Job wäre billig und würde Compiler-Unterschiede früh zeigen.
   und tauscht dann in einem Schritt als `VioLogic.app` im Programme-Ordner; entfernt eine alte
   `ViolinMIDI.app` (bis 1.1) oder `Archet.app` (1.2–1.5); setzt die Versionsauswahl zurück (`--select-version none`).
   `VIOLINMIDI_NO_OPEN` unterdrückt das Öffnen danach (für die CI).
-- **Versionsnummer** steht an genau einer Stelle: `project(ViolinMIDI VERSION 3.0.0)` in
+- **Versionsnummer** steht an genau einer Stelle: `project(ViolinMIDI VERSION 3.1.0)` in
   `CMakeLists.txt`; App, Info.plist und diese Dokumentation lesen sie von dort.
 - **Ablauf einer Release:** Version erhöhen, CHANGELOG-Abschnitt schreiben (er wird zu den
   Release-Notizen und erscheint in der App), README anpassen, auf `main` bringen, Tag `vX.Y.Z` oder

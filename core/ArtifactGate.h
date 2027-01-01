@@ -78,6 +78,18 @@ public:
             cutoff = low;
             highpass.setHighpass (fs, low, 0.7071);
         }
+        // The rumble filter is independent of the scratch gate in 3.1.
+        if (! s.artifactGate)
+        {
+            reduction = fastReduction = 0;
+            filled = countdown = 0;
+            for (int i = 0; i < count; ++i)
+            {
+                const auto x = std::abs (input[i]) < 1.0e6f ? input[i] : 0.0f;
+                output[i] = s.artifactRumble ? (float) highpass.process (x) : x;
+            }
+            return;
+        }
         highCut.setLowpass (fs, std::min (0.42 * fs, 6000.0 - 3200.0 * harshness), 0.7071);
         for (int i = 0; i < count; ++i)
         {

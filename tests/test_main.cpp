@@ -6,6 +6,8 @@
 #include "Harness.h"
 #include "../core/Calibration.h"
 #include "../core/HallPresets.h"
+#include "../core/HarmonizerMix.h"
+#include "../core/HarmonyEffects.h"
 #include "../core/CalibrationReport.h"
 #include "../core/CalibrationExample.h"   // 2.2
 #include "../core/Chord.h"
@@ -136,8 +138,7 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_ui.h"
 #include "test_feedback.h"   // 2.2
 #include "test_perf22.h"   // 2.2: real-time efficiency
-#include "test_stage22.h"   // 2.2: harmony channel, root switch, glissando lock, short notes, second note
-#include "test_doublestring.h"   // 2.2 beta
+#include "test_stage22.h"   // 2.2: harmony channel, root switch, glissando lock, short notes
 #include "test_hall26.h"
 #include "test_harmonizer22.h"   // 2.2: audio harmonizer
 #include "test_bleed23.h"   // 2.3: open-string bleed suppression
@@ -150,11 +151,13 @@ double periodMs (double note) { return 1000.0 / noteToHz (note); }
 #include "test_midifx27.h"
 #include "test_fx30.h"
 #include "test_router30.h"
-#include "test_octavefreeze22.h"   // 2.2: double-string freeze and glissando lock (review fixes)
-#include "test_doublestring23.h"   // 2.3: double-string repair
+#include "test_audio_metrics.h"
 #include "test_chordfreeze23.h"   // 2.3: Chord Freeze step mode
 #include "test_live27.h"
 #include "test_sound30.h"
+#include "test_freeze31.h"
+#include "test_chords31.h"
+#include "test_update31.h"
 #include "test_diag23.h"   // 2.3: the diagnosis recording
 #include "test_audio23.h"   // 2.3 (A): harmonizer pitch guard, pitch smoothing, "Ganz sicher"
 #include "test_audio231.h"   // 2.3.1: ringing out under In, the common period of two strings, FV in audio
@@ -1230,6 +1233,8 @@ const TestCase kTests[] = {
     { "Router 3.0: mix, mono and changes", routing30Mixer },
     { "Router 3.0: detector filter", routing30Filter },
     { "freeze", freezeTests },
+    { "solo freeze 3.1: pedal, independent grace and step", independentFreeze31 },
+    { "solo freeze 3.1: live and held audio buses", soloFreezeAudio31 },
     { "freeze collisions", freezeCollisions },
     { "engine: mpe, freeze, all notes off", engineMpeFreeze },
     { "stage random 2", stageRandom2 },
@@ -1246,7 +1251,7 @@ const TestCase kTests[] = {
     { "2.2 detection: quantized clarity", detectQuantizedClarity },
     { "2.2 detection: re-bow out of a slow fall", detectReBowRise },
     { "2.2 detection: onset octave", detectOnsetOctave },
-    { "2.2 detection: jump held, double-string", detectJumpHeldDoubleString },
+    { "2.2 detection: jump held", detectJumpHeld },
     { "2.2 detection: sliding", detectSliding },
     { "playing aids audio", playingAidsAudio },
     { "harmonizer pitch", harmonizerPitch },
@@ -1351,40 +1356,20 @@ const TestCase kTests[] = {
     { "stage 2.2: slide detector", glissDetector },
     { "stage 2.2: glissando lock", stageGlissLock },
     { "stage 2.2: immediate note-offs", stageShortNotes },
-    { "stage 2.2: second note", stageSecondNote },
     { "stage 2.2: engine glissando lock", engineGlissLock },
-    // 2.2 beta: double-string mode
-    { "double string: intervals", doubleStringIntervals },
-    { "double string: single notes", doubleStringSingleNotes },
-    { "double string: octave voices", doubleStringOctaveVoices },
-    { "double string: off and switching", doubleStringOffAndSwitching },
-    { "double string: real time", doubleStringRealtime },
-    { "double string: second note through the stage, nothing stale", doubleStringThroughStage },   // 2.2 fix
-    { "double string: octave limiter, clip LED, freeze", octaveShifterLimiterFreeze },                // 2.2 fix
-    { "octave shifter", octaveShifter },
     // 2.2: audio harmonizer
     { "harmonizer 2.2: level, tone per voice, root, freeze, limiter", harmonizer22 },
     { "harmonizer 2.2: engine voice targets", harmonizer22Engine },
-    // 2.2: audio and MIDI harmony together (glissando lock, jump guard, double-string switch)
+    // 2.2: audio and MIDI harmony together (glissando lock, jump guard)
     { "integration 2.2: audio and MIDI congruent", integration22Congruent },
     { "integration 2.2: locked voices, bend and vibrato", integration22LockBend },
     { "integration 2.2: chord change and drop voicing under the lock", integration22LockChordAndDrop },
     { "integration 2.2: jump guard in the audio", integration22JumpGuard },
-    { "integration 2.2: double-string switch, clip LED, CPU", integration22DoubleStringSwitch },
     // 2.2: the MIDI output switches
     { "midi outputs 2.2: main voice and harmony switches", midiOutputs22 },
-    // 2.2: double-string freeze follows the stage, its loop, clip LED, no glissando lock
-    { "double string: freeze follows the stage", octaveFreezeFollowsStage },
-    { "double string: freeze loop, level, clip LED", octaveFreezeLoop },
-    { "double string: no glissando lock", doubleStringNoGlissLock },
-    // 2.3: double-string repair (realistic double stops, no false second notes, own channel)
-    { "double string 2.3: realistic double stops", doubleString23Realistic },
-    { "double string 2.3: no false second note", doubleString23NoFalseSecond },
-    { "double string 2.3: second note on its own channel", doubleString23OwnChannel },
     // 2.3: Chord Freeze step mode
     { "chord freeze 2.3: step in the output stage (R7f)", stageStepFreeze },
     { "chord freeze 2.3: step in the audio voices", harmonizerStepFreeze },
-    { "chord freeze 2.3: step in the octave shifter", octaveStepFreeze },
     { "chord freeze 2.3: a second step in the lead-in", harmonizerStepInLeadIn },
     { "chord freeze 2.3: the button", chordFreezeButton },
     { "bleed 2.7: quiet bow priority in the detector and pitch display", openAttack27 },
@@ -1398,6 +1383,11 @@ const TestCase kTests[] = {
     { "sound 3.0: comparison, attack and continuity", sound30::comparison },
     { "sound 3.0: mixer, MIDI mute and velocity", sound30::voices },
     { "sound 3.0: independent FX inserts", sound30::rack },
+    { "migration 3.1: old settings and bypass", update31::presets },
+    { "filter 3.1: independent rumble", update31::filters },
+    { "chords 3.1: saved channels and offsets", chords31::presets },
+    { "chords 3.1: R4k MIDI channel contents", chords31::midi },
+    { "chords 3.1: audio phase and offset", chords31::audio },
     // 2.3: open-string bleed suppression
     { "bleed 2.3: ringing open string, new note", bleedOpenStringRinging },
     { "bleed 2.3: open string bowed again", bleedOpenStringRebowed },
@@ -1467,7 +1457,6 @@ const TestCase kTests[] = {
     { "piezo EQ 2.4: engine, MIDI unchanged", piezoEq24Engine },
     { "string data 2.4: files and Geigen-Preset", stringData24Files },
     { "string data 2.4: per absolute string (a skipped low string)", stringData24Absolute },
-    { "piezo EQ 2.4: no step when double-string mode switches", piezoEq24ModeFade },
 };
 
 } // namespace

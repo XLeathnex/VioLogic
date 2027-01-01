@@ -205,6 +205,9 @@ void load (juce::PropertiesFile& props, vm::Settings& into)
         into.gateOffDb = into.gateDb - 6.0f;
 
     tidy (into);
+    // Until 3.0 the scratch switch also bypassed the rumble high-pass.
+    if (! props.containsKey ("splitChordChannels") && ! into.artifactGate)
+        into.artifactRumble = false;
     vm::settingsfile::migrateHold (! props.containsKey ("harmonySource"), into);
 }
 

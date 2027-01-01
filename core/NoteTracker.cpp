@@ -1039,8 +1039,7 @@ void NoteTracker::processActive (const Input& in, int offset, MidiEventList& out
         stableCount = 1;
         // A leap that begins soon after the note began (fresh or by a change of
         // note) may be a neighbouring string touched by accident (jump guard).
-        // 2.2 (D5): with the double-string detection the guard is off.
-        jumpWatch = cfg.jumpGuard && ! cfg.doubleString && noteAgeHops <= jumpWindowHops;
+        jumpWatch = cfg.jumpGuard && noteAgeHops <= jumpWindowHops;
         return;
     }
 

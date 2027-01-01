@@ -92,10 +92,10 @@ namespace detail
             if (key == kProfileFields[i].key)
                 return kProfileFields[i].label;
         if (key == "harmonyGainDb")
-            return "Harmonie-Pegel";
+            return "Akkordpegel";
         const auto at = key.find ('@');
         if (at != std::string::npos && key.compare (0, at, "harmonyLevelCurve") == 0)
-            return "Harmonie-Pegel " + stringName (std::atoi (key.c_str() + at + 1));   // 2.2
+            return "Akkordpegel " + stringName (std::atoi (key.c_str() + at + 1));   // 2.2
         if (at != std::string::npos)
         {
             const int anchor = std::atoi (key.c_str() + at + 1);

@@ -170,17 +170,16 @@ inline void stageRootInHarmony()
 
     {   // the mask the stage uses
         vm::Settings s;
-        check (s.rootInHarmony && ! s.doubleString && ! s.glissLock, "defaults: rootInHarmony on, doubleString and glissLock off (2.1 behaviour)");
+        check (s.rootInHarmony && ! s.glissLock, "defaults: rootInHarmony on, doubleString and glissLock off (2.1 behaviour)");
         check (vm::OutputStage::harmonyMask (s) == vm::voicingMask (s), "defaults: the voicing as it is");
         s.rootInHarmony = false;
         check (vm::OutputStage::harmonyMask (s) == (sc::maskBit (4) | sc::maskBit (7)), "triad without the root: 3 and 5 only");
         s.voicing = sc::kFreeVoicing;
         s.freeVoicing = s2Free ({ -24, -12, 0, 4, 7, 12, 24 });
         s.rootInHarmony = true;
-        s.doubleString = true;
-        check (vm::OutputStage::harmonyMask (s) == s2Free ({ -24, -12, 0, 12, 24 }), "double-string: octaves and the root");
+        check (vm::OutputStage::harmonyMask (s) == s2Free ({ -24, -12, 0, 4, 7, 12, 24 }), "all intervals including the root");
         s.rootInHarmony = false;
-        check (vm::OutputStage::harmonyMask (s) == s2Free ({ -24, -12, 12, 24 }), "double-string without the root: octaves only");
+        check (vm::OutputStage::harmonyMask (s) == s2Free ({ -24, -12, 4, 7, 12, 24 }), "all intervals without the root");
     }
 
     for (const bool root : { true, false })
@@ -215,23 +214,6 @@ inline void stageRootInHarmony()
         s22Expect (rig, "the main voice keeps its C", 15, "60");
         const sc::Voices v = sc::voices (60, 0, 0, s2Free ({ 0, 3, 4, 12, 12 }), true);
         check (s2VoicesText (v) == "60 64 72", "scale::voices: duplicates are left out, found %s", s2VoicesText (v).c_str());
-    }
-
-    {   // double-string: only octave voices come out, also from a chord voicing
-        StageRig rig = s22Rig ("R4h: double-string octaves");
-        rig.s.voicing = sc::kFreeVoicing;
-        rig.s.freeVoicing = s2Free ({ -12, 0, 4, 7, 12 });
-        rig.s.doubleString = true;
-        rig.hop ({ noteOn (15, 62, 90) });
-        s22Expect (rig, "D: octaves and the root", 16, "50 62 74");
-        rig.s.rootInHarmony = false;
-        rig.hop();
-        s22Expect (rig, "without the root", 16, "50 74");
-        rig.s.doubleString = false;
-        rig.hop();
-        s22Expect (rig, "beta off: the whole voicing again", 16, "50 65 69 74");
-        rig.hop ({ noteOff (15, 62) });
-        check (rig.countAll() == 0, "%s: all ended, found %s", rig.where().c_str(), rig.soundingText().c_str());
     }
 }
 
@@ -391,9 +373,8 @@ inline void stageGlissLock()
     }
 
     {   // R0 holds with the 2.2 switches on but nothing that changes the output
-        StageRig rig ("R0 with glissLock, doubleString, rootInHarmony off");
+        StageRig rig ("R0 with glissLock, rootInHarmony off");
         rig.s.glissLock = true;
-        rig.s.doubleString = true;
         rig.s.rootInHarmony = false;
         S22Player p (rig);
         for (int i = 0; i < 900 && gFailuresInTest < 10; ++i)
@@ -448,92 +429,6 @@ inline void stageShortNotes()
     }
 }
 
-//==============================================================================
-// 6. R10: the second note of the double-string beta.
-inline void stageSecondNote()
-{
-    namespace sc = vm::scale;
-    {
-        StageRig rig = s22Rig ("R10: second note");
-        rig.s.voicing = sc::kFreeVoicing;
-        rig.s.freeVoicing = s2Free ({ -12, 0, 4, 7, 12 });
-        rig.s.doubleString = true;
-        rig.hop ({ noteOn (15, 60, 90) });
-        s22Expect (rig, "C", 16, "48 60 72");
-
-        rig.stage.setSecondNote (67, 80);
-        rig.hop();
-        s22Expect (rig, "G beside C on the main channel", 15, "60 67");
-        s22Expect (rig, "and its octaves", 16, "48 55 60 67 72 79");
-        check (rig.stage.secondNote() == 67 && rig.stage.secondTriadCount() == 3, "%s: secondNote() 67 with 3 voices, found %d / %d",
-               rig.where().c_str(), rig.stage.secondNote(), rig.stage.secondTriadCount());
-        rig.hop();
-        s2Nothing (rig, "unchanged: nothing sent");
-
-        rig.s.rootInHarmony = false;
-        rig.hop();
-        s22Expect (rig, "without the roots", 16, "48 55 72 79");
-
-        rig.stage.setSecondNote (72, 80);
-        rig.hop();
-        s22Expect (rig, "C an octave up instead", 15, "60 72");
-        s22Expect (rig, "its octaves without those C already has", 16, "48 60 72 84");
-        check (rig.stage.secondTriadCount() == 2, "%s: the second note's own voices: 60 and 84, found %d", rig.where().c_str(),
-               rig.stage.secondTriadCount());
-
-        // the main voice moves onto the second note: it takes over its note and voices (off first, then on)
-        rig.hop ({ noteOn (15, 72, 70), noteOff (15, 60) });
-        s22Expect (rig, "main on 72, no second note left", 15, "72");
-        s22Expect (rig, "72's octaves", 16, "60 84");
-        s2Before (rig, "second note's 72 off before the main note's on", "-15:72", "+15:72");
-        check (rig.stage.secondNote() == -1, "%s: the second note equals the main one: gone", rig.where().c_str());
-
-        rig.stage.setSecondNote (-1, 0);
-        rig.hop();
-        s2Nothing (rig, "nothing more");
-        rig.stage.setSecondNote (64, 80);
-        rig.hop();
-        s22Expect (rig, "E again", 15, "64 72");
-
-        // Harmony freeze: the second note's voices stay with the frozen chord, also when it ends.
-        s22Expect (rig, "E's octaves with 72's", 16, "52 60 76 84");
-        rig.s.freezeHarmony = true;
-        rig.hop();
-        rig.stage.setSecondNote (-1, 0);
-        rig.hop();
-        s22Expect (rig, "frozen: the second note ends", 15, "72");
-        s22Expect (rig, "frozen: its voices stay", 16, "52 60 76 84");
-        rig.s.freezeHarmony = false;
-        rig.hop();
-        s22Expect (rig, "released: its voices end", 16, "60 84");
-        rig.stage.setSecondNote (64, 0);
-        rig.hop();
-        s22Expect (rig, "velocity 0: the main note's", 15, "64 72");
-        rig.releaseAll();
-        check (rig.countAll() == 0, "%s: releaseAll ends the second note too, found %s", rig.where().c_str(), rig.soundingText().c_str());
-    }
-
-    {   // off without doubleString, with mpe, without a main note, and when the key filter does not allow it
-        StageRig rig = s22Rig ("R10: when not");
-        rig.stage.setSecondNote (67, 80);
-        rig.hop ({ noteOn (15, 60, 90) });
-        s22Expect (rig, "beta off", 15, "60");
-        rig.s.doubleString = true;
-        rig.key (0, 0, false);
-        rig.stage.setSecondNote (66, 80);
-        rig.hop();
-        s22Expect (rig, "F# not in C major", 15, "60");
-        rig.hop ({ noteOff (15, 60) });
-        rig.stage.setSecondNote (67, 80);
-        rig.hop();
-        check (rig.countAll() == 0, "%s: no main note, no second note: %s", rig.where().c_str(), rig.soundingText().c_str());
-        rig.s.mpe = true;
-        rig.hop ({ noteOn (15, 60, 90) });
-        check (rig.stage.secondNote() == -1, "%s: not with mpe", rig.where().c_str());
-        rig.releaseAll();
-        check (rig.countAll() == 0, "%s: all ended, found %s", rig.where().c_str(), rig.soundingText().c_str());
-    }
-}
 
 //==============================================================================
 // 7. The engine: meter.glissHeld and the harmony channel during a synthesized slide.

@@ -5,12 +5,12 @@
 namespace
 {
     constexpr auto quiet = juce::dontSendNotification;
-    const char* const names[] = { "Solo Dry", "Solo Wet", "Harmonie Dry", "Harmonie Wet" };
+    const char* const names[] = { "Solo Dry", "Solo Wet", "Akkorde Dry", "Akkorde Wet" };
     const char* const tips[] = {
         "Direkt hinter der Eingangsverstärkung. Umgeht alle Effekte.",
         "Solo nach Klangformung ohne Formantenkorrektur und den für AS aktiven Effekten.",
-        "Harmoniestimmen aus dem Harmonizer vor den Effekten 2 bis 5.",
-        "Harmoniestimmen mit den für AH aktiven Effekten."
+        "Akkordstimmen aus dem Harmonizer vor den Effekten 2 bis 5.",
+        "Akkordstimmen mit den für AA aktiven Effekten."
     };
     void choose (juce::ComboBox& b, int ch, int count)
     {

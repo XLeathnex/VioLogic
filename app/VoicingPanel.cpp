@@ -45,9 +45,6 @@ namespace
 
     // What "Dreiklang" sets: the played note, the major third and the fifth.
     constexpr uint64_t kTriad = vm::scale::maskBit (0) | vm::scale::maskBit (4) | vm::scale::maskBit (7);
-    // 2.2: what Double-String plays (DoubleString::kOctaveBits): the octaves and the played note itself
-    constexpr uint64_t kOctaves = vm::scale::maskBit (-24) | vm::scale::maskBit (-12) | vm::scale::maskBit (0)
-                                | vm::scale::maskBit (12) | vm::scale::maskBit (24);
 
     juce::String U (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
 
@@ -166,12 +163,12 @@ namespace
     juce::String headingTip (bool freeType)
     {
         if (freeType)
-            return U ("Total Free Voicing: eine eigene Harmonieart aus bis zu 10 frei gew\xc3\xa4hlten Abst\xc3\xa4nden "
+            return U ("Total Free Voicing: eine eigene Akkordart aus bis zu 10 frei gew\xc3\xa4hlten Abst\xc3\xa4nden "
                       "zum gespielten Ton. Wird mit dem Preset gespeichert.");
 
-        return U ("Die gew\xc3\xa4hlte Harmonieart. Sobald hier Stimmen hinzugef\xc3\xbcgt oder abgew\xc3\xa4hlt werden, "
+        return U ("Die gew\xc3\xa4hlte Akkordart. Sobald hier Stimmen hinzugef\xc3\xbcgt oder abgew\xc3\xa4hlt werden, "
                   "steht \xe2\x80\x9e" "FV\xe2\x80\x9c (Free Voicing) dahinter, auch im Hauptfenster: So ist auf der B\xc3\xbchne "
-                  "zu sehen, ob die reine Harmonieart oder eine eigene Variante klingt.");
+                  "zu sehen, ob die reine Akkordart oder eine eigene Variante klingt.");
     }
 
     juce::String countTip()
@@ -182,7 +179,7 @@ namespace
 
     juce::String modeTip()
     {
-        return U ("Der Harmonie-Modus wird im Hauptfenster umgeschaltet und gilt f\xc3\xbcr jede Harmonieart. "
+        return U ("Der Akkordmodus wird im Hauptfenster umgeschaltet und gilt f\xc3\xbcr jede Akkordart. "
                   "Diatonisch: Jeder Abstand wird als Tonstufe gelesen (kleine oder gro\xc3\x9f" "e Terz = die Terz, "
                   "Quinte = die Quinte) und in der Tonart abgez\xc3\xa4hlt, so wird ein Dreiklang je nach Stufe Dur, Moll "
                   "oder vermindert. Chromatisch: genau die Halbtonabst\xc3\xa4nde der Matrix. Ein Ton au\xc3\x9f" "erhalb "
@@ -203,7 +200,7 @@ namespace
                       "tiefer) bis +24 (zwei Oktaven h\xc3\xb6her); die hohe Zelle in der Mitte ist der gespielte Ton selbst. "
                       "Ein Klick schaltet eine Stimme an oder aus, bis zu 10 Stimmen. Silbern: die Stimmen, die klingen.");
         if (! freeType)
-            tip << U (" Rote Punkte darunter: die Stimmen der reinen Harmonieart, ein Ring hei\xc3\x9ft abgew\xc3\xa4hlt. "
+            tip << U (" Rote Punkte darunter: die Stimmen der reinen Akkordart, ein Ring hei\xc3\x9ft abgew\xc3\xa4hlt. "
                       "Jede \xc3\x84nderung macht daraus ein \xe2\x80\x9e" "FV\xe2\x80\x9c.");
         return tip;
     }
@@ -220,7 +217,7 @@ namespace
         auto tip = U ("Die Striche unter den Zellen helfen beim Zielen: lange bei den Oktaven, mittlere bei den Quinten, "
                       "kurze bei den Terzen.");
         if (! freeType)
-            tip << U (" Rote Punkte: die Stimmen, mit denen die Harmonieart beginnt; ein Ring hei\xc3\x9ft, "
+            tip << U (" Rote Punkte: die Stimmen, mit denen die Akkordart beginnt; ein Ring hei\xc3\x9ft, "
                       "diese Stimme wurde abgew\xc3\xa4hlt.");
         return tip;
     }
@@ -281,8 +278,8 @@ SmartVoicingPanel::SmartVoicingPanel (const vm::Settings& s)
     highNote.setRange (0, 127, 1);
     lowNote.setDoubleClickReturnValue (true, 0);
     highNote.setDoubleClickReturnValue (true, 127);
-    lowNote.setTooltip (U ("Tiefster Harmonieton. Zu tiefe Stimmen rücken oktavweise nach oben. Der Soloton bleibt unverändert."));
-    highNote.setTooltip (U ("Höchster Harmonieton. Zu hohe Stimmen rücken oktavweise nach unten. Stimmen ohne Platz entfallen."));
+    lowNote.setTooltip (U ("Tiefster Akkordton. Zu tiefe Stimmen rücken oktavweise nach oben. Der Soloton bleibt unverändert."));
+    highNote.setTooltip (U ("Höchster Akkordton. Zu hohe Stimmen rücken oktavweise nach unten. Stimmen ohne Platz entfallen."));
     lowNote.onValueChange = [this, changed]
     {
         if (lowNote.getValue() > highNote.getValue())
@@ -392,8 +389,8 @@ void SmartVoicingPanel::paint (juce::Graphics& g)
         g.drawText (label, 16, slider.getY(), 149, 24, juce::Justification::centredLeft);
         g.drawText (noteName (n) + "  (" + juce::String (n) + ")", 352, slider.getY(), 90, 24, juce::Justification::centredRight);
     };
-    registerRow (lowNote, "Tiefster Harmonieton");
-    registerRow (highNote, U ("Höchster Harmonieton"));
+    registerRow (lowNote, "Tiefster Akkordton");
+    registerRow (highNote, U ("Höchster Akkordton"));
     const bool triad = colourAmount.isEnabled();
     if (! triad)
         g.setColour (colour::tertiary);
@@ -422,12 +419,12 @@ VoicingPanel::VoicingPanel (const juce::String& typeName, bool isFree, uint64_t 
 
     triadTip = U ("Setzt einen Dreiklang als Ausgangspunkt: gespielter Ton, gro\xc3\x9f" "e Terz (+4) und "
                   "Quinte (+7). Diatonisch wird daraus je nach Stufe der Tonart Dur, Moll oder vermindert.");
-    resetTip = U ("Holt die reine Harmonieart zur\xc3\xbc" "ck: Hinzugef\xc3\xbcgte Stimmen fallen weg, "
+    resetTip = U ("Holt die reine Akkordart zur\xc3\xbc" "ck: Hinzugef\xc3\xbcgte Stimmen fallen weg, "
                   "abgew\xc3\xa4hlte klingen wieder, das \xe2\x80\x9e" "FV\xe2\x80\x9c verschwindet. "
                   "Nur m\xc3\xb6glich, solange etwas ver\xc3\xa4ndert ist.");
     triadButton.setTooltip (triadTip);
     resetButton.setTooltip (resetTip);
-    clearButton.setTooltip (U ("Nimmt alle Stimmen heraus, um von vorn zu beginnen. Ohne Stimme bleibt die Harmonie stumm."));
+    clearButton.setTooltip (U ("Nimmt alle Stimmen heraus, um von vorn zu beginnen. Ohne Stimme bleiben die Akkorde stumm."));
 
     for (auto* b : { &triadButton, &resetButton, &clearButton })
         b->setWantsKeyboardFocus (false);
@@ -440,12 +437,6 @@ VoicingPanel::VoicingPanel (const juce::String& typeName, bool isFree, uint64_t 
     clearButton.onClick = [this] { setMask (0); };
     resetButton.onClick = [this]
     {
-        // 2.2: with Double-String only the preset's octave voices come back (the others would not sound)
-        if (octavesOnly && (preset & ~kOctaves) != 0)
-        {
-            setMask (preset & kOctaves);
-            return;
-        }
         if (bits == preset)
             return;
 
@@ -484,14 +475,11 @@ void VoicingPanel::setMask (uint64_t newMask)
 void VoicingPanel::refresh()
 {
     // A button that would change nothing is greyed out, as on the Mac.
-    resetButton.setEnabled (isModified() && ! (octavesOnly && bits == (preset & kOctaves)));   // 2.2
+    resetButton.setEnabled (isModified());   // 2.2
     clearButton.setEnabled (bits != 0);
-    triadButton.setEnabled (bits != kTriad && ! octavesOnly);   // 2.2: a triad is no octave voicing
-    triadButton.setTooltip (octavesOnly ? lockedTip() + U ("\n\n") + triadTip : triadTip);
-    resetButton.setTooltip (octavesOnly && (preset & ~kOctaves) != 0
-                                ? U ("Double-String ist an: Holt nur die Oktav-Stimmen der Harmonieart zur\xc3\xbc" "ck, "
-                                     "die anderen w\xc3\xbcrden nicht erklingen.\n\n") + resetTip
-                                : resetTip);
+    triadButton.setEnabled (bits != kTriad);
+    triadButton.setTooltip (triadTip);
+    resetButton.setTooltip (resetTip);
     repaint();
 }
 
@@ -538,24 +526,8 @@ void VoicingPanel::mouseDown (const juce::MouseEvent& e)
     // A full set refuses a new voice; the line under the matrix says why.
     if (has (bits, cell))
         setMask (bits & ~bitOf (cell));
-    else if (popCount (bits) < kMaxVoices && (! octavesOnly || isOctaveCell (cell)))   // 2.2: Double-String
+    else if (popCount (bits) < kMaxVoices)
         setMask (bits | bitOf (cell));
-}
-
-void VoicingPanel::setOctavesOnly (bool on)
-{
-    if (on != octavesOnly)
-    {
-        octavesOnly = on;
-        refresh();
-    }
-}
-
-juce::String VoicingPanel::lockedTip()
-{
-    return U ("Double-String ist an: Nur Oktav-Stimmen (\xe2\x88\x92" "24, \xe2\x88\x92" "12, +12, +24) und der gespielte Ton selbst (0, "
-              "mit \xe2\x80\x9eGrundton in Harmonien\xe2\x80\x9c) sind w\xc3\xa4hlbar. Eine gesetzte andere Stimme erklingt nicht "
-              "und l\xc3\xa4sst sich hier abw\xc3\xa4hlen.");
 }
 
 juce::String VoicingPanel::getTooltip()
@@ -570,7 +542,7 @@ juce::String VoicingPanel::getTooltip()
         return modeTip();
 
     if (const int cell = cellAt (p); cell >= 0)
-        return octavesOnly && ! isOctaveCell (cell) ? lockedTip() : cellTip();   // 2.2
+        return cellTip();   // 2.2
 
     if (juce::Rectangle<int> (kMargin, kMatrixTop, kRowWidth, kMatrixBottom - kMatrixTop).contains (p))
         return matrixTip (freeType);
@@ -591,15 +563,6 @@ void VoicingPanel::paint (juce::Graphics& g)
     paintHeading (g);
     paintMatrix (g);
     paintInfo (g);
-
-    // 2.2: with Double-String only the octaves can be chosen: the other cells are veiled
-    if (octavesOnly)
-    {
-        g.setColour (brand::colour::window.withAlpha (0.6f));
-        for (int cell = 0; cell < kCells; ++cell)
-            if (! isOctaveCell (cell))
-                g.fillRect (kMargin + cell * kPitch, kMatrixTop, kCellW, kColumnBottom - kMatrixTop);
-    }
 
     g.setColour (brand::colour::hairline);
     g.fillRect (kMargin, kSepY, kRowWidth, 1);
@@ -737,7 +700,7 @@ void VoicingPanel::paintInfo (juce::Graphics& g) const
         if (count == 0)
         {
             g.setColour (colour::problem);
-            g.drawText (U ("Keine Stimme gew\xc3\xa4hlt: Die Harmonie bleibt stumm."), line2, juce::Justification::centredLeft, false);
+            g.drawText (U ("Keine Stimme gew\xc3\xa4hlt: Die Akkorde bleiben stumm."), line2, juce::Justification::centredLeft, false);
             return;
         }
 
@@ -777,7 +740,7 @@ void VoicingPanel::paintInfo (juce::Graphics& g) const
     else if (freeType || (! inPreset && ! on))
         hint = on ? U ("Klick nimmt diese Stimme heraus") : U ("Klick f\xc3\xbcgt diese Stimme hinzu");
     else if (inPreset)
-        hint = on ? U ("Stimme der reinen Harmonieart \xc2\xb7 Klick nimmt sie heraus")
+        hint = on ? U ("Stimme der reinen Akkordart \xc2\xb7 Klick nimmt sie heraus")
                   : U ("Abgew\xc3\xa4hlt (FV) \xc2\xb7 Klick holt sie zur\xc3\xbc" "ck");
     else
         hint = U ("Hinzugef\xc3\xbcgt (FV) \xc2\xb7 Klick nimmt sie heraus");
@@ -827,7 +790,7 @@ void VoicingPanel::paintLegend (juce::Graphics& g) const
     g.fillEllipse (juce::Rectangle<float> (kMarkD, kMarkD).withCentre ({ (float) kMargin + kMarkD * 0.5f, (float) bottom.getCentreY() }));
 
     g.setColour (colour::secondary);
-    g.drawText (U ("Stimmen der reinen Harmonieart (Ring: abgew\xc3\xa4hlt)"), bottom.withTrimmedLeft (11),
+    g.drawText (U ("Stimmen der reinen Akkordart (Ring: abgew\xc3\xa4hlt)"), bottom.withTrimmedLeft (11),
                 juce::Justification::centredLeft, true);
 }
 

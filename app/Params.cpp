@@ -22,6 +22,54 @@ namespace
         return p;
     }
 
+    // Matrix clicks, Note On and latched CC assignments all see the
+    // audible state, including legacy monitors and the phase guard.
+    Param lane (const char* id, const char* name, bool E::* field)
+    {
+        auto p = toggle (id, name, field);
+        p.get = [field] (const AppSettings& s)
+        {
+            const auto& e = s.engine;
+            if (field == &E::audioSolo) return e.soloEnabled() ? 1.0 : 0.0;
+            return e.*field && (field == &E::midiMain || e.triad) ? 1.0 : 0.0;
+        };
+        p.set = [field, read = p.get] (AppSettings& s, double value)
+        {
+            auto& e = s.engine;
+            const bool on = value >= 0.5;
+            if ((read (s) >= 0.5) == on) return;
+            const bool legacyMuted = ! e.splitChordChannels && (! e.triad || ! e.audioHarmony);
+            if (field == &E::audioSolo && ! legacyMuted && e.audioIncludesSolo()) return;
+
+            // With both old audio lanes off, a MIDI edit must not lock
+            // the solo monitor. Only explicit channel A stays protected.
+            const bool solo = e.soloEnabled();
+            e.splitChords();
+            if (legacyMuted && field != &E::audioHarmony)
+                e.audioChordsWithSolo = false;
+            if (field == &E::audioSolo)
+            {
+                e.soloExplicit = true;
+                if (on) e.dryKill = false;
+            }
+            if (field == &E::audioHarmony || field == &E::midiHarmony)
+            {
+                if (! e.soloExplicit && (field == &E::audioHarmony || ! e.triad))
+                {
+                    e.audioSolo = solo;
+                    e.soloExplicit = true;
+                }
+                if (! e.triad)
+                {
+                    e.audioHarmony = e.midiHarmony = false;
+                    e.triad = true;
+                }
+            }
+            e.*field = on;
+        };
+        return p;
+    }
+
     /** An int field holding first, first + 1, ... first + count - 1. */
     Param choice (const char* id, const char* name, int E::* field, int first, int count)
     {
@@ -93,7 +141,7 @@ namespace
             // Auto-Scale); off leaves Externe Chords for the fixed key and does not end Auto-Scale.
             Param p;
             p.id = "harmonySource";
-            p.name = "Externe Chords";
+            p.name = "Externe Akkorde";
             p.kind = Param::Kind::Toggle;
             p.get = [] (const AppSettings& s) { return s.engine.harmonySource == vm::HarmonySource::ExternalChords ? 1.0 : 0.0; };
             p.set = [] (AppSettings& s, double v)
@@ -107,10 +155,10 @@ namespace
         }
         // 2.4: the three sources as one choice (Feste Tonart, Externe Chords, Auto-Scale; a note steps through
         // them, a controller spreads 0..127 over them) and Auto-Scale's lock
-        list.push_back (enumChoice ("harmonySourceChoice", "Harmonie-Quelle (Fest / Extern / Auto-Scale)", &E::harmonySource, 3));
+        list.push_back (enumChoice ("harmonySourceChoice", "Akkordquelle (Fest / Extern / Auto-Scale)", &E::harmonySource, 3));
         list.push_back (toggle ("autoScaleLock", "Lock Scale (Auto-Scale)", &E::autoScaleLock));
         list.push_back (toggle ("pentaSustain", "Ton halten", &E::pentaSustain));   // id of 1.3 ("Pentatonik-Ton halten")
-        list.push_back (toggle ("triad", "Harmonie", &E::triad));
+        list.push_back (toggle ("triad", "Akkorde", &E::triad));
         {
             // A new voicing starts with its own voices: what was added to the previous one is not carried over.
             Param p = choice ("voicing", "Voicing", &E::voicing, 0, vm::scale::kVoicingCount);
@@ -186,35 +234,55 @@ namespace
         list.push_back (toggle ("smartDrop2", "Smart Voicing – Drop-2", &E::smartDrop2));
         list.push_back (toggle ("smartDynamics", "Smart Voicing – Dynamik", &E::smartDynamics));
         list.push_back (range ("smartThresholdDb", "Smart Voicing – RMS-Schwelle", &E::smartThresholdDb, -60.0, 0.0, 1.0));
-        list.push_back (enumChoice ("harmonyMode", "Harmonie-Modus", &E::harmonyMode, 2));
-        list.push_back (enumChoice ("chordMode", "Harmonie-Modus (Externe Chords)", &E::chordMode, 4));
-        list.push_back (choice ("triadChannel", "Harmonie-Kanal", &E::triadChannel, 1, 16));
-        list.push_back (range ("harmonyOffset", "Harmonie-Offset", &E::harmonyOffset, -0.5, 0.0, 0.01));
-        list.push_back (toggle ("rootInHarmony", "Grundton in Harmonien", &E::rootInHarmony));   // 2.2
+        list.push_back (enumChoice ("harmonyMode", "Akkordmodus", &E::harmonyMode, 2));
+        list.push_back (enumChoice ("chordMode", "Akkordmodus (Externe Akkorde)", &E::chordMode, 4));
+        list.push_back (choice ("triadChannel", "Akkordkanal", &E::triadChannel, 1, 16));
+        list.push_back (range ("harmonyOffset", "MIDI · Akkord-Offset", &E::harmonyOffset, -0.5, 0.0, 0.01));
+        {
+            auto mode = toggle ("rootInHarmony", "MIDI · Solo + Akkorde", &E::rootInHarmony);
+            mode.get = [] (const AppSettings& s) { return s.engine.midiIncludesSolo() ? 1.0 : 0.0; };
+            list.push_back (mode);
+        }
+        {
+            auto mode = toggle ("audioChordsWithSolo", "Audio · Solo + Akkorde", &E::audioChordsWithSolo);
+            mode.get = [] (const AppSettings& s) { return s.engine.audioIncludesSolo() ? 1.0 : 0.0; };
+            list.push_back (mode);
+            auto offset = range ("audioChordsOffset", "Audio · Akkord-Offset", &E::audioChordsOffset, -0.5, 0.0, 0.01);
+            offset.get = [] (const AppSettings& s)
+            {
+                return double (s.engine.splitChordChannels ? s.engine.audioChordsOffset : s.engine.harmonyOffset);
+            };
+            list.push_back (offset);
+        }
         list.push_back (toggle ("glissLock", "Glissando-Sperre", &E::glissLock));                   // 2.2
-        list.push_back (toggle ("doubleString", "Double-String-Erkennung (Beta)", &E::doubleString)); // 2.2
-        list.push_back (choice ("doubleChannel", "Double-String: Kanal 2. Ton (0 = Hauptkanal)", &E::doubleChannel, 0, 17)); // 2.3: 0 = main channel, 1..16
-        list.push_back (toggle ("midiMain", "MIDI-Hauptstimme", &E::midiMain));                     // 2.2
-        list.push_back (toggle ("midiHarmony", "MIDI-Harmonien", &E::midiHarmony));                  // 2.2
-        list.push_back (toggle ("audioHarmony", "Audio-Harmonizer", &E::audioHarmony));
-        list.push_back (range ("harmonyGain", "Harmonie-Pegel (Audio)", &E::harmonyGainDb, -60.0, 6.0, 0.5));
+        list.push_back (lane ("midiMain", "MIDI Solo", &E::midiMain));
+        list.push_back (lane ("midiHarmony", "MIDI Akkorde", &E::midiHarmony));
+        list.push_back (lane ("audioSolo", "Audio Solo", &E::audioSolo));
+        list.push_back (lane ("audioHarmony", "Audio Akkorde", &E::audioHarmony));
+        list.push_back (range ("harmonyGain", "Akkordpegel (Audio)", &E::harmonyGainDb, -60.0, 6.0, 0.5));
         list.push_back (range ("harmonyTrim", "Harmonizer-Eingang (Trim)", &E::harmonyTrimDb, -24.0, 12.0, 0.5));   // 2.2
         list.push_back (toggle ("dropVoicing", "Drop-Voicing (Audio)", &E::dropVoicing));
         list.push_back (range ("ensemble", "Ensemble-Entkopplung", &E::ensemble, 0.0, 1.0, 0.01));
         list.push_back (range ("harmonyPitchSmoothing", "Tonh\xc3\xb6hen-Gl\xc3\xa4ttung (Audio)", &E::harmonyPitchSmoothing, 0.0, 1.0, 0.01));   // 2.3
         list.push_back (range ("piezoTame", "Piezo Harshness Tame (Audio)", &E::piezoTame, 0.0, 1.0, 0.01));        // 2.4
         list.push_back (range ("lowPresenceDb", "Low-String Presence (Audio)", &E::lowPresenceDb, 0.0, 6.0, 0.5)); // 2.4
-        list.push_back (toggle ("dryKill", "Nur Harmoniestimmen (Wet)", &E::dryKill));   // id of 1.5 ("Dry-Kill")
-        list.push_back (toggle ("freezeSolo", "Freeze Solo", &E::freezeSolo));
+        list.push_back (toggle ("dryKill", "Nur Akkordstimmen (Wet)", &E::dryKill));   // id of 1.5 ("Dry-Kill")
         {
-            Param pedal = toggle ("freezeHarmony", "Freeze Harmonie", &E::freezeHarmony);
+            Param pedal = toggle ("freezeSolo", "Freeze Solo", &E::freezeSolo);
             pedal.momentary = true;
             list.push_back (pedal);
         }
-        list.push_back (toggle ("artifactGate", "Krächz-Filter", &E::artifactGate));
-        list.push_back (toggle ("artifactRumble", "Krächz-Filter · Rumpelsperre", &E::artifactRumble));
-        list.push_back (range ("artifactStrength", "Krächz-Filter · Stärke", &E::artifactStrength, 0, 1, 0.01));
-        list.push_back (range ("artifactThreshold", "Krächz-Filter · Schwelle", &E::artifactThreshold, 0, 1, 0.01));
+        list.push_back (toggle ("freezeSoloStepMode", "Freeze Solo · Step-Modus", &E::freezeSoloStepMode));
+        list.push_back (range ("freezeSoloGraceMs", "Freeze Solo · Mute-Toleranz", &E::freezeSoloGraceMs, 0.0, 300.0, 1.0));
+        {
+            Param pedal = toggle ("freezeHarmony", "Freeze Akkorde", &E::freezeHarmony);
+            pedal.momentary = true;
+            list.push_back (pedal);
+        }
+        list.push_back (toggle ("artifactGate", "Audio · Krächzfilter", &E::artifactGate));
+        list.push_back (toggle ("artifactRumble", "Audio · Rumpelsperre", &E::artifactRumble));
+        list.push_back (range ("artifactStrength", "Audio · Krächzfilter · Stärke", &E::artifactStrength, 0, 1, 0.01));
+        list.push_back (range ("artifactThreshold", "Audio · Krächzfilter · Schwelle", &E::artifactThreshold, 0, 1, 0.01));
         list.push_back (action ("presetNext", "N\xc3\xa4" "chstes Preset"));
         list.push_back (action ("presetPrevious", "Vorheriges Preset"));
 
@@ -342,11 +410,11 @@ namespace
         list.push_back (action ("performanceView", "Performance-Ansicht an/aus"));
 
         // --- 2.3 (handled in MainComponent like the other actions; they report their state)
-        list.push_back (action ("freezeStep", "Freeze Harmonie: Step-Modus an/aus"));
+        list.push_back (action ("freezeStep", "Freeze Akkorde: Step-Modus an/aus"));
         list.push_back (action ("midiOutputs", "MIDI an/aus"));
         {
             // Keep the second binding ID for saved pedal assignments.
-            Param p = toggle ("freezeHarmonyButton", "Harmonie halten (Taster)", &E::freezeHarmony);
+            Param p = toggle ("freezeHarmonyButton", "Akkorde halten (Taster)", &E::freezeHarmony);
             p.momentary = true;
             list.push_back (p);
         }
@@ -389,11 +457,11 @@ namespace
         }
 
         // --- 2.6: the space and grain controls usable from a foot pedal
-        list.push_back (range ("freezeGraceMs", "Freeze Harmonie · Mute-Toleranz", &E::freezeGraceMs, 0.0, 300.0, 1.0));
+        list.push_back (range ("freezeGraceMs", "Freeze Akkorde · Mute-Toleranz", &E::freezeGraceMs, 0.0, 300.0, 1.0));
         list.push_back (toggle ("fxAudioSolo", "Effekte · Audio Solo", &E::fxAudioSolo));
-        list.push_back (toggle ("fxAudioHarmony", "Effekte · Audio Harmonien", &E::fxAudioHarmony));
+        list.push_back (toggle ("fxAudioHarmony", "Effekte · Audio Akkorde", &E::fxAudioHarmony));
         list.push_back (toggle ("fxMidiSolo", "Effekte · MIDI Solo", &E::fxMidiSolo));
-        list.push_back (toggle ("fxMidiHarmony", "Effekte · MIDI Harmonien", &E::fxMidiHarmony));
+        list.push_back (toggle ("fxMidiHarmony", "Effekte · MIDI Akkorde", &E::fxMidiHarmony));
         list.push_back (range ("grainDucking", "Crazy-Grains · Ducking", &E::grainDucking, 0.0, 1.0, 0.01));
         list.push_back (toggle ("hallEnabled", "Diffuser Hall", &E::hallEnabled));
         list.push_back (range ("hallMix", "Hall: Mix", &E::hallMix, 0.0, 1.0, 0.01));
@@ -434,7 +502,11 @@ bool applyMidi (const Param& p, AppSettings& settings, bool isNote, int value)
     const double before = p.get (settings);
     // The old single-choice controller can also clear extra permissions
     // without changing the first one (the value visible to its feedback).
-    const auto& e = settings.engine;
+    auto& e = settings.engine;
+    if (p.id == "audioChordsOffset" && ! e.audioIncludesSolo()) return false;
+    const bool split = ! e.splitChordChannels && (p.id == "harmonyOffset" || p.id == "rootInHarmony"
+                       || p.id == "audioChordsWithSolo" || p.id == "audioChordsOffset");
+    if (split) e.splitChords (p.id == "harmonyOffset" || p.id == "rootInHarmony");
     const bool replacingList = p.id == "smartChord"
         && (e.smartSus2 + e.smartSus4 + e.smartSeventh + e.smartNinth + e.smartAdd9 > 1);
 
@@ -462,7 +534,12 @@ bool applyMidi (const Param& p, AppSettings& settings, bool isNote, int value)
     }
 
     const double after = p.get (settings);
-    return replacingList || after < before || after > before;
+    if (p.id == "audioChordsWithSolo" && e.audioChordsWithSolo)
+    {
+        e.audioSolo = false;
+        e.soloExplicit = true;
+    }
+    return split || replacingList || after < before || after > before;
 }
 
 } // namespace params

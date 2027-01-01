@@ -9,6 +9,12 @@ automatisches Einmessen und eine Diagnose-Aufnahme. Dieses Kapitel erklärt, was
 für welche Umgebung es gebaut ist und wie dieses Dokument zu lesen ist.
 :::
 
+::: hinweis
+**Direkt zur Bedienung** · Für den ersten Ton, die Einschaltmatrix und die neuen
+Signalwege lies [VioLogic 3.1 im Einsatz](#praxis31). Die
+[Übersicht der Bedienelemente](#funktionen) zeigt, wo du eine Einstellung findest.
+:::
+
 ## Was VioLogic tut
 
 Im Kern ist VioLogic ein **einstimmiger Pitch-to-MIDI-Wandler für gestrichene Saiten**. Das klingt
@@ -32,9 +38,10 @@ Aus dem erkannten Ton macht VioLogic mehrere Ausgaben, die einzeln schaltbar sin
 
 | Ausgabe | Was | Wo im Code |
 |---|---|---|
-| MIDI-Hauptstimme | Note-on/off, 14-Bit-Pitch-Bend, Expression (CC11, wahlweise CC1/CC2) auf dem MIDI-Kanal, oder MPE | `core/NoteTracker.*`, `core/OutputStage.*` |
-| MIDI-Harmonien | Stimmen eines Voicings auf einem zweiten Kanal, diatonisch oder chromatisch, nach fester Tonart, externen Akkorden oder (2.4) der Tonart, die Auto-Scale aus dem Spiel erkennt | `core/OutputStage.*`, `core/Scale.h`, `core/Chord.*`, `core/AutoScale.*` |
-| Audio-Harmonizer | dieselben Harmoniestimmen als Klang: das Signal der Geige, in der Tonhöhe verschoben (TD-PSOLA), mit Formant- und High-Cut-Kurven, Ensemble und Limiter; seit 2.4 mit lagenabhängigem Piezo-EQ | `core/Harmonizer.*`, `core/OctaveShifter.*`, `core/PiezoEq.*` |
+| MIDI Solo | Note-on/off, 14-Bit-Pitch-Bend, Expression (CC11, wahlweise CC1/CC2) auf dem MIDI-Kanal, oder MPE | `core/NoteTracker.*`, `core/OutputStage.*` |
+| MIDI Akkorde | Stimmen eines Voicings auf dem Akkordkanal, diatonisch oder chromatisch, nach fester Tonart, externen Akkorden oder (2.4) der Tonart, die Auto-Scale aus dem Spiel erkennt | `core/OutputStage.*`, `core/Scale.h`, `core/Chord.*`, `core/AutoScale.*` |
+| Audio Solo | Die gespielte Geige direkt oder mit Effekten. Auf Solo Wet lässt sich ein Ton halten. | `core/Engine.cpp`, `core/SoloFreeze.h`, `core/EffectRack.*` |
+| Audio Akkorde | Aus der Geige erzeugte Begleitstimmen mit einstellbarer Klangformung. Wahlweise enthält der Akkordkanal auch die gespielte Note. | `core/Harmonizer.*`, `core/PiezoEq.*`, `core/EffectRack.*` |
 | Anzeige | große Notenanzeige, Echtzeit-Grafik mit Tonhöhe, Pegel und Ausgabe-Ebenen, Performance-Ansicht; 2.4 Intonationsanzeige (Zielton, Cent ohne Vibrato) | `app/Widgets.*`, `app/PerformanceView.*`, `app/IntonationView.*`, `core/Intonation.*` |
 | Statusrückmeldung | die Stellung jedes per MIDI zugewiesenen Schalters zurück an MainStage oder einen Controller | `core/StatusFeedback.*`, `app/MidiRemote.*` |
 | Diagnose | die letzten 10 Minuten Eingang, Harmonizer, Erkennungsdaten, MIDI und Einstellungen auf einer Zeitachse | `core/DiagRing.h`, `core/DiagExport.h`, `app/Diagnosis.*` |
@@ -56,7 +63,7 @@ sich daraus:
   in `core/Types.h`).
 - **Tonabnehmer:** ein einziger Piezo am Steg für alle Saiten. Daraus folgen die Probleme
   nachklingender Saiten (alles landet in einem Signal), die schrillen Piezo-Resonanzen (2,8–4,5 kHz)
-  und die Grenzen der Doppelgriff-Erkennung.
+  und die Schwierigkeit, aus einem gemeinsamen Signal die gespielte Melodie herauszuhören.
 - **Rechner:** ein Mac mit macOS 11 oder neuer, Intel oder Apple Silicon. Die App wird als
   Universal Binary gebaut (`CMAKE_OSX_DEPLOYMENT_TARGET 11.0`, Architekturen `arm64;x86_64`).
 - **Daneben läuft MainStage**, das die MIDI-Noten mit Software-Instrumenten spielt. VioLogic muss
@@ -125,11 +132,11 @@ werden (README, Abschnitt „Erweitern“).
 | `vm::Engine` | Bekommt Audioblöcke, macht daraus alle 1,33 ms eine Analyse („Hop“) und liefert MIDI-Ereignisse und (optional) den Harmonizer-Klang. |
 | `vm::PitchDetector` | Bestimmt die Periode des Signals mit der normierten Quadratdifferenzfunktion (McLeod) über ein mit der Periode wachsendes Fenster. |
 | `vm::NoteTracker` | Entscheidet aus Tonhöhe, Klarheit und Pegel pro Hop, wann eine Note beginnt, wechselt, gebogen wird oder endet – die geigenspezifische Logik. |
-| `vm::OutputStage` | Entscheidet, was davon gesendet wird: Tonart-Filter, „Ton halten“, Harmonie, externe Akkorde, Freeze, MPE, Nachklingen, zweiter Ton (Regeln R0–R10). |
+| `vm::OutputStage` | Wendet die Tonartfilter an, bildet Akkorde und verwaltet gehaltene Stimmen, Freeze und MPE. |
 | `vm::Harmonizer` | Spielt die Harmoniestimmen mit dem Klang der Geige, periodensynchron (TD-PSOLA). |
 | `vm::ChordTracker`, `vm::chord` | Folgen einem MIDI-Keyboard und machen aus gehaltenen Tasten Akkord, Skala und Tonart-Kontext. |
 | `vm::BleedGuard` | Rechnet eine nachklingende leere Saite per Kammfilter aus der Erkennung heraus („Leersaiten-Dämpfung“). |
-| `vm::DoubleString` | Sucht im Spektrum nach einem zweiten gleichzeitig gestrichenen Ton (Beta). |
+| `vm::FxRack` | Bearbeitet Solo und Akkorde über vier frei belegbare Effektplätze. |
 | `vm::calib` | Das automatische Einmessen: Protokoll, Aufnahmen, Auswertung über dieselbe Engine, Bericht. |
 | `AudioHost` (app) | Verbindet Audio-Interface, Engine und virtuellen MIDI-Port; der einzige Code im Audio-Thread außerhalb von `core/`. |
 | `MainComponent` (app) | Das Hauptfenster: Bedienelemente, Live-Anzeige, Presets, Profile, Kamera, Einmessen, Updates. |
@@ -143,7 +150,7 @@ werden (README, Abschnitt „Erweitern“).
 - **Kapitel 6** geht vom Bedienelement aus: Was macht dieser Schalter, welches Feld in `vm::Settings`
   steuert er, und mit welchen anderen Funktionen wirkt er zusammen.
 - **Kapitel 7** beschreibt die Entwicklung von 1.0.0 bis 2.4.0. **Kapitel 8** erläutert die
-  Erweiterungen bis 2.7.0. Abschnitt 8.9 enthält einen kurzen Spieltest für die neuen Funktionen.
+  Entwicklung bis 3.1. Die aktuelle Anleitung steht in [VioLogic 3.1 im Einsatz](#praxis31).
 - **Kapitel 9 und 10** sind die Werkstatt: Build, Tests, CI, Release und die Regeln für Erweiterungen.
 - **Anhang A** ist ein Glossar, **Anhang B** die vollständige Dateikarte.
 

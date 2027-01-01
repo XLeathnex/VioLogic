@@ -473,7 +473,7 @@ void PerformanceView::paint (juce::Graphics& g)
 
 void PerformanceView::paintNote (juce::Graphics& g, juce::Rectangle<int> area)
 {
-    paintTitle (g, frame.note2 >= 0 ? text ("T\xc3\xb6ne") : text ("Ton"), area);
+    paintTitle (g, text ("Ton"), area);
     auto r = area.withTrimmedTop (kTitleHeight).toFloat();
     const auto& f = frame;
     int shown = f.active ? f.note : (f.heard ? juce::roundToInt (f.pitch) : -1);
@@ -485,7 +485,7 @@ void PerformanceView::paintNote (juce::Graphics& g, juce::Rectangle<int> area)
         r.removeFromBottom ((float) tuneMeter.getHeight() + 8.0f);
 
     // the note(s): 2.3: orange while MIDI goes out, emerald while only the audio harmonizer plays,
-    // grey while only heard; the second one (double-string) beside it
+    // grey while only heard
     const auto detail = tuneShown ? juce::Rectangle<float>() : r.removeFromBottom (24.0f);
     juce::String big;
     juce::Colour colourNow = colour::tertiary;
@@ -496,8 +496,6 @@ void PerformanceView::paintNote (juce::Graphics& g, juce::Rectangle<int> area)
     else
     {
         big = noteName (shown);
-        if (f.active && f.note2 >= 0)
-            big << " " << noteName (f.note2);
         colourNow = playedNoteColour (f);   // 2.3
     }
     const float size = juce::jmax (24.0f, fittedSize (big, r.getWidth(), juce::jmin (120.0f, r.getHeight() * 0.8f), 24.0f, false));
@@ -544,7 +542,7 @@ void PerformanceView::paintPlayed (juce::Graphics& g, juce::Rectangle<int> area)
     // the single notes, lowest first; what plays them
     juce::String line = noteList (notes);
     if (! harmony)
-        line = notes.empty() ? text ("Keine Harmonie") : line + text ("   (Harmonie aus)");
+        line = notes.empty() ? text ("Keine Akkorde") : line + text ("   (Akkorde aus)");
     const float lineSize = juce::jmax (13.0f, fittedSize (line, detail.getWidth(), 22.0f, 13.0f, false));
     g.setColour (harmony ? colour::silver : colour::tertiary);
     g.setFont (font (lineSize));
@@ -566,8 +564,8 @@ void PerformanceView::paintExternal (juce::Graphics& g, juce::Rectangle<int> are
 
     g.setFont (font (16.0f));
     g.setColour (external.problem ? colour::problem : (external.used ? colour::silver : colour::tertiary));
-    const auto source = external.autoScale.isNotEmpty() ? text ("Harmonie-Quelle: Auto-Scale \xc2\xb7 ") + external.autoScale   // 2.4
-                                                        : text ("Harmonie-Quelle: Feste Tonart");
+    const auto source = external.autoScale.isNotEmpty() ? text ("Akkordquelle: Auto-Scale \xc2\xb7 ") + external.autoScale   // 2.4
+                                                        : text ("Akkordquelle: Feste Tonart");
     g.drawText (external.used ? external.state : source, detail, juce::Justification::centredLeft, true);
 }
 

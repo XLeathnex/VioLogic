@@ -242,7 +242,6 @@ inline void audio23CertainReview()
     s.midiMain = s.midiHarmony = false;   // only the audio voices are wanted
 
     {
-        const int octaveMode = 0;
         vm::Engine e;
         e.prepare (fs);
         std::vector<float> left (sig.samples.size()), right (sig.samples.size());
@@ -255,7 +254,7 @@ inline void audio23CertainReview()
             ev.clear();
             e.process (sig.samples.data() + pos, block, s, ev, left.data() + pos, right.data() + pos);
             const double t = (double) pos / fs;
-            if (! octaveMode && e.harmonizerFrame().mute && e.meter().audioVoiceCount > 0)
+            if (e.harmonizerFrame().mute && e.meter().audioVoiceCount > 0)
                 ++mutedVoices;
             if (t > 0.81 && t < 0.83)
             {
@@ -266,59 +265,12 @@ inline void audio23CertainReview()
                 sounding += e.meter().audioOut ? 1 : 0;
         }
         info ("%s: hops muted with voices listed %d; in the scratch %d hops unsicher, %d green; before it %d green",
-              octaveMode ? "Double-String" : "harmonizer", mutedVoices, scratchUncertain, scratchGreen, sounding);
-        check (mutedVoices == 0, "%s: %d muted hops list audio voices", octaveMode ? "Double-String" : "harmonizer", mutedVoices);
-        check (scratchUncertain >= 5, "%s: only %d hops \"unsicher\" in the scratch", octaveMode ? "Double-String" : "harmonizer", scratchUncertain);
-        check (sounding > 50, "%s: the voices sound before the scratch (%d hops)", octaveMode ? "Double-String" : "harmonizer", sounding);
+              "harmonizer", mutedVoices, scratchUncertain, scratchGreen, sounding);
+        check (mutedVoices == 0, "%s: %d muted hops list audio voices", "harmonizer", mutedVoices);
+        check (scratchUncertain >= 5, "%s: only %d hops \"unsicher\" in the scratch", "harmonizer", scratchUncertain);
+        check (sounding > 50, "%s: the voices sound before the scratch (%d hops)", "harmonizer", sounding);
     }
 
-    // Double-String mode: OctaveShifter::setMuted silences the octave voices within a few ms; the root
-    // voice (with "Nur Harmoniestimmen" the violin itself) plays on.
-    {
-        std::vector<float> in ((size_t) fs), left (in.size()), right (in.size());
-        for (size_t i = 0; i < in.size(); ++i)
-            in[i] = (float) (0.5 * std::sin (2.0 * 3.14159265358979 * 220.0 * (double) i / fs));
-        vm::Settings os;
-        os.dryKill = true;
-        os.stereoSpread = 0.0f;
-        const auto db = [] (double a, double b) { return 20.0 * std::log10 ((a + 1.0e-12) / (b + 1.0e-12)); };
-        for (int root = 0; root < 2; ++root)
-        {
-            vm::OctaveShifter o;
-            o.prepare (fs);
-            o.setState (root ? 0u : 4u, root == 1, true, 57.0f);   // +12, or the root voice alone
-            for (size_t pos = 0; pos + 64 <= in.size(); pos += 64)
-            {
-                o.setMuted (pos >= (size_t) (0.5 * fs) && pos < (size_t) (0.7 * fs));
-                o.process (in.data() + pos, left.data() + pos, right.data() + pos, 64, os);
-            }
-            const double before = hzRms (left, (long long) (0.4 * fs), (long long) (0.49 * fs));
-            const double muted = hzRms (left, (long long) (0.508 * fs), (long long) (0.69 * fs));
-            const double back = hzRms (left, (long long) (0.75 * fs), (long long) (0.9 * fs));
-            info ("OctaveShifter %s: muted %.1f dB, after %.1f dB", root ? "root voice" : "octave voice", db (muted, before), db (back, before));
-            if (root)
-                check (std::abs (db (muted, before)) < 1.0, "the root voice (the violin) is muted too (%.1f dB)", db (muted, before));
-            else
-                check (db (muted, before) < -40.0, "the octave voice is not muted within 8 ms (%.1f dB)", db (muted, before));
-            check (std::abs (db (back, before)) < 1.0, "%s: not back after the mute (%.1f dB)", root ? "root" : "octave", db (back, before));
-        }
-
-        // A muted note that ends: the gate closes, the mute lifts with it - the release must not bring
-        // the octave voice back for its tail.
-        vm::OctaveShifter o;
-        o.prepare (fs);
-        std::fill (left.begin(), left.end(), 0.0f);
-        for (size_t pos = 0; pos + 64 <= in.size(); pos += 64)
-        {
-            o.setState (4u, false, pos < (size_t) (0.55 * fs), 57.0f);
-            o.setMuted (pos >= (size_t) (0.5 * fs) && pos < (size_t) (0.56 * fs));
-            o.process (in.data() + pos, left.data() + pos, right.data() + pos, 64, os);
-        }
-        const double before = hzRms (left, (long long) (0.4 * fs), (long long) (0.49 * fs));
-        const double tail = hzRms (left, (long long) (0.56 * fs), (long long) (0.9 * fs));
-        info ("OctaveShifter: release after a muted end %.1f dB", db (tail, before));
-        check (db (tail, before) < -40.0, "the octave voice comes back in the release of a muted note (%.1f dB)", db (tail, before));
-    }
 
     // The harmonizer: muted, then frozen while still muted (a frozen frame is never muted).
     {
@@ -368,7 +320,7 @@ inline void audio23CertainHold()
     for (int hold = 0; hold < 2; ++hold)
     {
         vm::Settings s = int22Settings();
-        s.doubleString = true;
+        s.harmonizerB = true;
         s.voicing = vm::scale::kFreeVoicing;
         s.freeVoicing = vm::scale::maskBit (12);
         s.response = vm::Response::Certain;

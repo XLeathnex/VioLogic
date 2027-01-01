@@ -1,5 +1,7 @@
 #include "RackPanel.h"
+#include "AudioPanel.h"
 #include "Brand.h"
+#include "Theme.h"
 #include "FxPresets.h"
 #include "Language.h"
 #include <cmath>
@@ -11,28 +13,13 @@ namespace
     using Rect = juce::Rectangle<int>;
     using Type = vm::FxType;
     juce::String tr (const char* text) { return lang::tr (juce::String::fromUTF8 (text)); }
-    const char* const stringNames[] = { "B", "F", "C", "G", "D", "A", "E" };
-    float note (int i) { return 34.0f + (float) i * 7.0f; }
-
-    // Preserve user-defined breakpoints when editing the overview. At capacity,
-    // the full editor is needed to move or remove an existing point.
-    int point (vm::Curve& c, float x)
+    juce::String word (const char* de, const char* en)
     {
-        int i = 0;
-        while (i < c.count && c.x[i] < x - vm::curve::kMinSpacing) ++i;
-        if (i < c.count && std::abs (c.x[i] - x) <= vm::curve::kMinSpacing) return i;
-        if (c.count >= vm::Curve::kMaxPoints) return -1;
-        for (int j = c.count; j > i; --j) { c.x[j] = c.x[j-1]; c.y[j] = c.y[j-1]; }
-        ++c.count;
-        c.x[i] = x;
-        return i;
+        return juce::String::fromUTF8 (lang::english() ? en : de);
     }
-    const vm::FxParam sound[] = {
-        { "Höhen", "Hz", 1000, 16000, 50, 6000, "Höhenbegrenzung bei A4. Die übrigen Punkte der Tonhöhenkurve bleiben erhalten." },
-        { "Schärfe", "%", 0, 100, 1, 65, "Stechende Piezo-Höhen je nach gespielter Saite absenken." },
-        { "Tiefe Saiten", "dB", 0, 6, 0.1f, 2, "Präsenz der tiefen Saiten für eine deutlichere Ansprache anheben." },
-        { "Formanten", "%", 0, 100, 1, 20, "Korpusresonanzen bei A4 bewahren. Gilt nur für die Harmoniestimmen." }
-    };
+
+    const vm::FxParam blend { "Mix", "%", 0, 100, 1, 35, "" };
+    constexpr int mixParameter = -1;
 }
 
 void RackPanel::Grip::paintButton (juce::Graphics& g, bool hover, bool)
@@ -77,7 +64,7 @@ void RackPanel::Grip::mouseUp (const juce::MouseEvent& event)
 void RackPanel::Power::paintButton (juce::Graphics& g, bool hover, bool)
 {
     auto c = getLocalBounds().toFloat().getCentre();
-    auto colour = getToggleState() ? brand::colour::emerald : brand::colour::secondary;
+    auto colour = getToggleState() ? brand::colour::emerald : brand::colour::crimson;
     g.setColour (hover ? colour.brighter() : colour);
     juce::Path arc;
     arc.addCentredArc (c.x, c.y, 6, 6, 0, 0.64f, 5.64f, true);
@@ -87,6 +74,8 @@ void RackPanel::Power::paintButton (juce::Graphics& g, bool hover, bool)
 
 void RackPanel::Knob::paint (juce::Graphics& g)
 {
+    juce::Graphics::ScopedSaveState save (g);
+    if (! isEnabled()) g.setOpacity (0.45f);
     const auto area = getLocalBounds().toFloat().withTrimmedBottom (24);
     const auto c = area.getCentre();
     const float r = juce::jmin (30.0f, area.getHeight() * 0.5f - 3, area.getWidth() * 0.5f - 3);
@@ -109,12 +98,18 @@ void RackPanel::Knob::paint (juce::Graphics& g)
                 c.x + std::sin (angle) * (radius-2), c.y - std::cos (angle) * (radius-2), 2.1f);
 }
 
-RackPanel::RackPanel (vm::Settings& live, const juce::File& folder, std::function<void()> save, std::function<void(int)> open)
-    : e (live), changed (std::move (save)), more (std::move (open))
+RackPanel::RackPanel (vm::Settings& live, const juce::File& folder, std::function<void()> save, std::function<void()> applyAll)
+    : e (live), changed (std::move (save))
 {
     setComponentID ("rack");
     presets = std::make_unique<FxPresets> (folder, e, [this] { changed(); select (1); });
     addAndMakeVisible (*presets);
+    grainPresets = std::make_unique<FxPresets> (folder, e, changed, FxPresets::Kind::grains);
+    hallPresets = std::make_unique<FxPresets> (folder, e, changed, FxPresets::Kind::hall);
+    sound = std::make_unique<AudioPanel> (e, changed, std::move (applyAll));
+    addChildComponent (*sound);
+    addChildComponent (*grainPresets);
+    addChildComponent (*hallPresets);
     for (int i = 0; i < 5; ++i)
     {
         auto& row = rows[i];
@@ -164,12 +159,8 @@ RackPanel::RackPanel (vm::Settings& live, const juce::File& folder, std::functio
         {
             auto& lane = row.route[j];
             addAndMakeVisible (lane);
-            const auto ink = j % 2 == 0 ? colour::emerald : colour::problem;
-            lane.setColour (juce::TextButton::buttonOnColourId, colour::display.interpolatedWith (ink, 0.23f));
-            lane.setColour (juce::TextButton::textColourOnId, ink.brighter (0.36f));
-            lane.setColour (juce::TextButton::textColourOffId, colour::secondary);
+            setSwitchStyle (lane, SwitchStyle::status);
             lane.setEnabled (i > 0 || j < 2);
-            lane.setButtonText (j == 0 ? "AS" : j == 1 ? "AH" : j == 2 ? "MS" : "MH");
             lane.onClick = [this, i, j]
             {
                 if (i == 0)
@@ -194,10 +185,42 @@ RackPanel::RackPanel (vm::Settings& live, const juce::File& folder, std::functio
         ab[i].setColour (juce::TextButton::buttonOnColourId, colour::crimson);
         ab[i].onClick = [this, i] { e.harmonizerB = i == 1; changed(); };
     }
-    for (auto* b : { &details, &artifact, &reset }) addChildComponent (b);
-    details.onClick = [this] { more (active == 0 ? 0 : 2); };
-    artifact.onClick = [this] { more (1); };
-    reset.onClick = [this] { e.harmonyLevelCurve = vm::curve::flat (0); changed(); };
+    addChildComponent (mode);
+    mode.addItemList ({ "Microloop", "Grains", "Granular", "Multidelay", "Spiegel" }, 1);
+    mode.onChange = [this]
+    {
+        auto slot = vm::fx::slot (e, active-1);
+        if (slot.type != Type::Grains || mode.getSelectedId() <= 0) return;
+        slot.params[0] = (float) mode.getSelectedItemIndex();
+        vm::fx::setSlot (e, active-1, slot);
+        changed();
+    };
+    addChildComponent (octaves);
+    setSwitchStyle (octaves, SwitchStyle::status);
+    octaves.onClick = [this]
+    {
+        auto slot = vm::fx::slot (e, active-1);
+        if (slot.type != Type::Grains) return;
+        slot.params[5] = slot.params[5] > 0 ? 0.0f : 1.0f;
+        vm::fx::setSlot (e, active-1, slot);
+        changed();
+    };
+    addChildComponent (mixLabel);
+    mixLabel.setFont (font (12.5f));
+    mixLabel.setColour (juce::Label::textColourId, colour::silver);
+    addChildComponent (hallMix);
+    hallMix.setRange (0, 100, 1);
+    hallMix.setTextBoxStyle (juce::Slider::TextBoxRight, false, 61, 22);
+    hallMix.setTextValueSuffix (" %");
+    hallMix.setDoubleClickReturnValue (true, 25);
+    hallMix.onValueChange = [this]
+    {
+        auto slot = vm::fx::slot (e, active-1);
+        if (slot.type != Type::Hall) return;
+        slot.mix = (float) hallMix.getValue() / 100;
+        vm::fx::setSlot (e, active-1, slot);
+        changed();
+    };
     addChildComponent (effect);
     effect.onChange = [this]
     {
@@ -215,25 +238,19 @@ RackPanel::RackPanel (vm::Settings& live, const juce::File& folder, std::functio
         knobs[i].setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
         knobs[i].setTextBoxStyle (juce::Slider::TextBoxBelow, false, 83, 21);
         knobs[i].onValueChange = [this, i] { changeParameter (i); };
-        addChildComponent (strings[i]);
-        strings[i].setRange (-24, 12, 0.1);
-        strings[i].setDoubleClickReturnValue (true, 0);
-        strings[i].setTextBoxStyle (juce::Slider::TextBoxBelow, false, 52, 18);
-        strings[i].onValueChange = [this, i]
-        {
-            auto& curve = e.harmonyLevelCurve;
-            int k = point (curve, note (i));
-            if (k >= 0) curve.y[k] = (float) strings[i].getValue();
-            else more (0);
-            changed();
-        };
     }
 }
 
 RackPanel::~RackPanel() = default;
+
+void RackPanel::meters (float pitch, bool clipped, int openNote, int position, bool compared)
+{
+    sound->meters (pitch, clipped, openNote, position, compared);
+}
+
 void RackPanel::select (int index)
 {
-    active = index;
+    active = juce::jlimit (0, 4, index);
     sync (flat);
 }
 
@@ -271,25 +288,14 @@ void RackPanel::menu (int index)
 
 void RackPanel::changeParameter (int i)
 {
-    const float v = (float) knobs[i].getValue();
-    if (active > 0)
-    {
-        auto s = vm::fx::slot (e, active-1);
-        s.params[i] = v;
-        vm::fx::setSlot (e, active-1, s);
-    }
-    else if (i == 1) e.piezoTame = v / 100;
-    else if (i == 2) e.lowPresenceDb = v;
-    else
-    {
-        auto& curve = i == 0 ? e.hiCutCurve : e.formantCurve;
-        int k = point (curve, 69.0f);
-        if (k >= 0) curve.y[k] = i == 0 ? v : v / 100;
-        else more (0);
-    }
+    if (active == 0 || i >= params) return;
+    auto s = vm::fx::slot (e, active-1);
+    const float value = (float) knobs[i].getValue();
+    if (binding[i] == mixParameter) s.mix = value / 100;
+    else s.params[binding[i]] = value;
+    vm::fx::setSlot (e, active-1, s);
     changed();
 }
-
 
 void RackPanel::sync (bool pure)
 {
@@ -308,23 +314,32 @@ void RackPanel::sync (bool pure)
         row.grip.setTooltip (tr (i ? "Zum Umsortieren ziehen oder klicken und im Menü verschieben." : "Der Audio-Harmonizer bleibt an erster Stelle."));
         row.power.setToggleState (s.enabled, quiet);
         row.power.setTitle (tr ("Effekt ein oder aus"));
-        row.power.setTooltip (tr (i ? "Effekt ein- oder ausschalten. Der Mischwert bleibt erhalten." : "Klangformung und Harmoniestimmen gemeinsam ein- oder ausschalten."));
+        row.power.setTooltip (i ? tr ("Effekt ein- oder ausschalten. Der Mischwert bleibt erhalten.")
+                                : word ("Klangformung und Akkordstimmen gemeinsam ein- oder ausschalten.",
+                                        "Enable or bypass tone shaping and chord voices together."));
         const auto title = i == 0 ? tr ("Harmonizer") : tr (vm::fx::name (s.type));
         row.name.setButtonText (title);
-        row.name.setTooltip (tr (i ? "Parameter rechts anzeigen. Erneut klicken, um den Effekt zu wechseln." : "Klang der Geige und der Harmoniestimmen einstellen."));
+        row.name.setTooltip (i ? tr ("Parameter rechts anzeigen. Erneut klicken, um den Effekt zu wechseln.")
+                               : word ("Klang der Geige und der Akkordstimmen einstellen.", "Adjust the sound of the violin and chord voices."));
         bool assigned = i == 0 || s.type != Type::Empty;
         row.mix.setEnabled (assigned);
         row.mix.setValue (100*s.mix, quiet);
-        row.mix.setTooltip (tr (i ? "Effektanteil von 0 bis 100 Prozent. Wert anklicken und eingeben oder den Regler ziehen."
-                                : "Anteil der Solobearbeitung und der Harmoniestimmen. Der direkte Solo-Ausgang bleibt unverändert."));
+        row.mix.setTooltip (i ? tr ("Effektanteil von 0 bis 100 Prozent. Wert anklicken und eingeben oder den Regler ziehen.")
+                              : word ("Anteil der Solobearbeitung und der Akkordstimmen. Der direkte Solo-Ausgang bleibt unverändert.",
+                                      "Blend solo processing and chord voices. The direct solo output stays unchanged."));
         const bool states[] = { s.as, s.ah, s.ms, s.mh };
-        const char* routes[] = { "Audio Solo", "Audio Harmonie", "MIDI Solo", "MIDI Harmonie" };
+        const juce::String routes[] = { "Audio Solo", word ("Audio-Akkorde", "Audio chords"), "MIDI Solo", word ("MIDI-Akkorde", "MIDI chords") };
+        const char* codes[] = { "AS", lang::english() ? "AC" : "AA", "MS", lang::english() ? "MC" : "MA" };
         for (int j = 0; j < 4; ++j)
         {
             auto& lane = row.route[j];
-            lane.setEnabled (assigned && (i > 0 || j < 2));
+            lane.setButtonText (codes[j]);
+            lane.setTitle (routes[j]);
+            const bool available = assigned && (i > 0 || j < 2);
+            lane.setEnabled (available);
+            setSwitchStyle (lane, available ? SwitchStyle::status : SwitchStyle::plain);
             lane.setToggleState (assigned && states[j], quiet);
-            lane.setTooltip (tr (routes[j]) + juce::String::fromUTF8 (" · ") +
+            lane.setTooltip (routes[j] + juce::String::fromUTF8 (" · ") +
                              (j < 2 ? tr ("Effekt für diesen Signalweg aktivieren.") :
                               i == 0 ? tr ("Der Harmonizer verarbeitet nur Audio.") : tr (vm::fx::midiHint (s.type))));
         }
@@ -358,44 +373,84 @@ void RackPanel::configure()
         effect.setSelectedId ((int) s.type + 1, quiet);
         effect.setTooltip (tr ("Effekt für diesen Platz wählen. Leer entfernt ihn aus der Kette."));
     }
-    bool first = true;
-    for (int i = 0; i < active - 1; ++i)
-        if (vm::fx::slot (e, i).type == s.type) first = false;
-    details.setVisible (main || (first && (s.type == Type::Hall || s.type == Type::Grains)));
-    details.setButtonText (tr (main ? "Klangkurven …" : "Raum und Körner …"));
-    details.setTooltip (tr (main ? "Alle Kurven über der Tonhöhe und den Eingangspegel des Harmonizers bearbeiten." : "Weitere Einstellungen für Hall und Körner öffnen."));
-    artifact.setVisible (main);
-    artifact.setButtonText (tr ("Krächzfilter …"));
-    artifact.setTooltip (tr ("Bogengeräusche, kurze Kratzer und Rumpeln im Harmonizer dämpfen."));
-    reset.setVisible (main);
-    reset.setButtonText (tr ("Zurücksetzen"));
-    reset.setTooltip (tr ("Die gesamte Saitenpegelkurve auf 0 dB setzen."));
-    params = main ? 4 : vm::fx::paramCount (s.type);
-    const float values[] = { vm::curve::hiCutAt (e.hiCutCurve, 69), 100*e.piezoTame, e.lowPresenceDb, 100*vm::curve::formantAt (e.formantCurve, 69) };
+    sound->setVisible (main);
+    if (main) sound->sync();
+
+    const bool grains = s.type == Type::Grains, hall = s.type == Type::Hall;
+    const bool midiOnly = (s.ms || s.mh) && ! (s.as || s.ah);
+    grainPresets->setVisible (grains);
+    hallPresets->setVisible (hall);
+    if (grains) grainPresets->showSlot (active-1);
+    if (hall) hallPresets->showSlot (active-1);
+    mode.setVisible (grains);
+    octaves.setVisible (grains);
+    hallMix.setVisible (hall);
+    mixLabel.setVisible (hall);
+    if (grains)
+    {
+        mode.changeItemText (5, word ("Spiegel", "Mirror"));
+        mode.setSelectedItemIndex (juce::roundToInt (s.params[0]), quiet);
+        mode.setTooltip (word ("Audio und MIDI. Modus für kurze Wiederholungen, Partikel oder gespiegelte Verläufe.",
+                               "Audio and MIDI. Choose short repeats, granular textures or mirrored patterns."));
+        const bool on = s.params[5] > 0;
+        octaves.setButtonText (on ? word ("Nur Oktaven an", "Octaves only on") : word ("Nur Oktaven aus", "Octaves only off"));
+        octaves.setToggleState (on, quiet);
+        octaves.setTooltip (word ("Audio und MIDI. Nur Oktaven erhalten die Tonklasse. Aus erlaubt zusätzlich Quinten.",
+                                  "Audio and MIDI. Octaves preserve the pitch class. Turn off to allow fifths as well."));
+    }
+    if (hall)
+    {
+        mixLabel.setText (word ("Diffuser Hall · Mix", "Diffuse reverb · Mix"), quiet);
+        hallMix.setValue (s.mix * 100, quiet);
+        const auto tip = word ("Audio und MIDI. Anteil des diffusen Halls. MIDI sendet CC 91 an das Zielinstrument.",
+                               "Audio and MIDI. Amount of diffuse reverb. MIDI sends CC 91 to the target instrument.");
+        mixLabel.setTooltip (tip);
+        hallMix.setTooltip (tip);
+    }
+
+    // Mode and octave restriction are named controls; keep Mix in both views.
+    constexpr int grainsOrder[] { 1, 2, mixParameter, 3, 4, 6 };
+    params = main ? 0 : grains ? (int) std::size (grainsOrder) : vm::fx::paramCount (s.type);
     for (int i = 0; i < 7; ++i)
     {
-        strings[i].setVisible (main);
-        if (main)
-        {
-            strings[i].setValue (vm::curve::levelDbAt (e.harmonyLevelCurve, note (i)), quiet);
-            strings[i].setEnabled (note (i) >= (float) e.lowestNote);
-            strings[i].setTooltip (tr ("Pegel dieser Saite im Geigenprofil. Wirkt auf Solo und Harmonie, der direkte Abgriff bleibt unverändert."));
-        }
         auto& k = knobs[i];
         k.setVisible (i < params);
         names[i].setVisible (i < params);
         if (i >= params) continue;
-        const auto& d = main ? sound[i] : vm::fx::param (s.type, i);
-        const auto label = tr (d.name);
+        const int parameter = grains ? grainsOrder[i] : i;
+        binding[i] = parameter;
+        const auto& d = parameter == mixParameter ? blend : vm::fx::param (s.type, parameter);
+        const bool audioOnly = hall || (grains && parameter == 3);
+        auto label = tr (d.name);
+        auto tip = tr (d.tip);
+        if (hall || grains)
+        {
+            if (hall && parameter == 2) label = word ("Dämpfung", "High cut");
+            if (hall && parameter == 4) label = word ("Tiefensperre", "Low cut");
+            if (grains && parameter == 4) label = word ("Bling-Bling", "Activity");
+            if (parameter == mixParameter)
+                tip = word ("Anteil der Partikel am Klang und Stärke der zusätzlichen MIDI-Noten.",
+                            "Particle level in the mix and velocity of the extra MIDI notes.");
+            if (grains && parameter == 3)
+                tip = word ("Ab 50 % verschmelzen die Partikel zu einer schwebenden Stereofläche. Funktioniert auch ohne Hall.",
+                            "Above 50%, particles blend into a floating stereo texture, even without reverb.");
+            tip = (audioOnly ? juce::String::fromUTF8 ("Audio · ") : word ("Audio und MIDI · ", "Audio and MIDI · ")) + tip;
+            if (midiOnly && audioOnly)
+                tip = word ("Dieser Regler wirkt nur auf Audio. Aktiviere einen Audio-Signalweg in diesem Platz.",
+                            "This control affects audio only. Enable an audio route in this slot.");
+        }
         names[i].setText (label, quiet);
-        names[i].setTooltip (tr (d.tip));
+        names[i].setTooltip (tip);
+        names[i].setEnabled (! (midiOnly && audioOnly));
+        k.setEnabled (! (midiOnly && audioOnly));
         k.setName (label);
-        k.setTooltip (tr (d.tip));
-        if (std::abs (k.getMinimum()-d.min) > 1e-6 || std::abs (k.getMaximum()-d.max) > 1e-6 || std::abs (k.getInterval()-d.step) > 1e-6)
-            k.setRange (d.min, d.max, d.step);
+        k.setTooltip (tip);
+        const float step = hall && parameter == 0 ? .05f : d.step;
+        if (std::abs (k.getMinimum()-d.min) > 1e-6 || std::abs (k.getMaximum()-d.max) > 1e-6 || std::abs (k.getInterval()-step) > 1e-6)
+            k.setRange (d.min, d.max, step);
         k.setDoubleClickReturnValue (true, d.initial);
         k.setTextValueSuffix (juce::String (" ") + tr (d.unit));
-        k.setValue (main ? values[i] : s.params[i], quiet);
+        k.setValue (parameter == mixParameter ? s.mix * 100 : s.params[parameter], quiet);
     }
 }
 
@@ -434,20 +489,31 @@ void RackPanel::resized()
     header.removeFromRight (4);
     ab[0].setBounds (header.removeFromRight (86).withHeight (27));
     effect.setBounds (panel.withHeight (28).withTrimmedLeft (panel.getWidth()/2));
-    bottom = area.removeFromBottom (active == 0 ? 99 : 32);
     if (active == 0)
     {
-        reset.setBounds (bottom.withTrimmedLeft (bottom.getWidth()-110).withTrimmedTop (8).withHeight (23));
-        auto level = bottom.withTrimmedTop (51);
-        const int sw = level.getWidth() / 7;
-        for (auto& s : strings) s.setBounds (level.removeFromLeft (sw).reduced (2, 0));
-        auto moreRow = area.removeFromBottom (39);
-        details.setBounds (moreRow.removeFromLeft (143).withHeight (26));
-        moreRow.removeFromLeft (8);
-        artifact.setBounds (moreRow.removeFromLeft (137).withHeight (26));
+        sound->setBounds (area);
+        return;
     }
-    else details.setBounds (bottom.withWidth (180).withHeight (25));
-    int columns = juce::jlimit (1, 4, params);
+    const auto type = vm::fx::slot (e, active-1).type;
+    const bool ambient = type == Type::Grains || type == Type::Hall;
+    bottom = area.removeFromBottom (ambient ? 23 : 32);
+    if (ambient)
+    {
+        auto& bar = type == Type::Grains ? *grainPresets : *hallPresets;
+        bar.setBounds (area.removeFromTop (32).withTrimmedTop (4).withHeight (26));
+        auto row = area.removeFromTop (33).withTrimmedTop (4).withHeight (26);
+        if (type == Type::Grains)
+        {
+            octaves.setBounds (row.removeFromRight (160));
+            mode.setBounds (row.withTrimmedRight (8));
+        }
+        else
+        {
+            mixLabel.setBounds (row.removeFromLeft (144));
+            hallMix.setBounds (row);
+        }
+    }
+    int columns = ambient ? 3 : juce::jlimit (1, 4, params);
     const int w = area.getWidth()/columns;
     const int height = area.getHeight()/(params > 4 ? 2 : 1);
     for (int i = 0; i < params; ++i)
@@ -501,26 +567,12 @@ void RackPanel::paint (juce::Graphics& g)
         g.drawText ("0"+juce::String (i+1), b.getX()+51, b.getY(), 20, b.getHeight(), juce::Justification::centred);
         g.drawText (tr ("Direkt / Effekt"), row.mix.getX()+5, row.mix.getY()-15, row.mix.getWidth()-7, 16, juce::Justification::centredLeft);
     }
-    if (active == 0)
-    {
-        g.setColour (colour::hairline);
-        g.fillRect (bottom.withHeight (1));
-        g.setColour (colour::text);
-        g.setFont (font (13.5f, true));
-        g.drawText (tr ("Saitenpegel") + "  dB", bottom.withTrimmedTop (8).withHeight (23), juce::Justification::centredLeft);
-        g.setFont (font (12));
-        for (int i = 0; i < 7; ++i)
-        {
-            g.setColour (strings[i].isEnabled() ? colour::silver : colour::tertiary);
-            g.drawText (i == 0 && lang::english() ? "Bb" : stringNames[i], strings[i].getBounds().translated (0, -17).withHeight (17), juce::Justification::centred);
-        }
-    }
-    else
+    if (active > 0)
     {
         g.setColour (colour::silver);
         g.setFont (font (13));
         if (params == 0) g.drawText (tr ("Oben einen Effekt auswählen."), panel, juce::Justification::centred);
-        else if (! details.isVisible())
-            g.drawFittedText (tr (vm::fx::midiHint (vm::fx::slot (e, active-1).type)), bottom, juce::Justification::centredLeft, 2);
+        else g.drawFittedText (tr (vm::fx::midiHint (vm::fx::slot (e, active-1).type)), bottom,
+                               juce::Justification::centredLeft, 2);
     }
 }

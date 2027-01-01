@@ -88,12 +88,12 @@ void stepBow27()
 {
     Synth synth (48000, 27);
     const auto sig = synth.render ({ rest (0.3), tone (60.0, 0.9), rest (0.6) }, Timbre());
-    for (bool octave : { false, true })
+    for (bool revised : { false, true })
     {
         auto s = int22Settings();
         s.voicing = 10;
         s.voicingVoices = vm::scale::presetMask (10);
-        s.doubleString = octave;
+        s.harmonizerB = revised;
         s.freezeStepMode = true;
         vm::ChordFreeze pedal;
         std::vector<float> audio;
@@ -105,7 +105,7 @@ void stepBow27()
         }, &audio, &engine);
         const auto& m = engine.meter();
         check (waiting && ! m.harmonyPending && m.harmonyFrozen && m.triadCount > 0
-               && ofRms (audio, 48000, 1.4, 1.7) > 1.0e-3, "CC25 and bow together freeze both outputs (octaves %d)", (int) octave);
+               && ofRms (audio, 48000, 1.4, 1.7) > 1.0e-3, "CC25 and bow together freeze both outputs (B %d)", (int) revised);
     }
 }
 
@@ -115,10 +115,10 @@ void soloFx27()
     auto sig = synth.render ({ rest (0.2), tone (62.0, 1.0), rest (0.8) }, Timbre());
     // Silence before the first stroke must be exact or the room returns the generated noise floor.
     std::fill_n (sig.samples.begin(), 9600, 0.0f);
-    for (bool octave : { false, true })
+    for (bool revised : { false, true })
     {
         auto s = baseSettings();
-        s.doubleString = octave;
+        s.harmonizerB = revised;
         s.audioHarmony = s.triad = s.dryKill = false;
         s.hallEnabled = true;
         s.hallMix = 0.75f;
@@ -133,15 +133,15 @@ void soloFx27()
         const double dry = ofRms (left, 48000, 0.2, 0.28);
         const double wet = ofRms (left, 48000, 0.6, 1.1);
         const double tail = ofRms (left, 48000, 1.3, 1.7);
-        info ("solo hall, octaves %d: before predelay %.6f, playing %.6f, tail %.6f", (int) octave, dry, wet, tail);
+        info ("solo hall, B %d: before predelay %.6f, playing %.6f, tail %.6f", (int) revised, dry, wet, tail);
         check (s.rendersAudio() && dry == 0 && wet > 0.001 && tail > 0.0001,
-               "Solo-only FX returns wet signal and no dry copy (octaves %d)", (int) octave);
+               "Solo-only FX returns wet signal and no dry copy (B %d)", (int) revised);
         s.hallEnabled = false;
         s.crazyGrains = true;
         s.grainMix = 0.7f;
         s.grainSpace = 1.0f;
         int22Run (sig, s, nullptr, &left);
-        check (ofRms (left, 48000, 0.7, 1.8) > 0.0001, "Solo grains with the harmonizer off (octaves %d)", (int) octave);
+        check (ofRms (left, 48000, 0.7, 1.8) > 0.0001, "Solo grains with the harmonizer off (B %d)", (int) revised);
     }
 
     vm::Settings old;

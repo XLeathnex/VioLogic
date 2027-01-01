@@ -1,9 +1,9 @@
 ## Ausgabestufe: `OutputStage` {#outputstage}
 
-Der NoteTracker entscheidet, *was die Geige spielt*. Die Ausgabestufe (`core/OutputStage.h/.cpp`,
-zusammen mit `core/MidiEffects.h` und `core/MpeOutput.cpp`) entscheidet, *was davon gesendet wird*: Tonart-Filter, „Ton halten“, die
-Harmoniestimmen auf einem zweiten Kanal, externe Akkorde, Freeze, MPE, MIDI-Effekte und der zweite
-Ton von Double-String. Sie ist echtzeitsicher: feste Zustandsgrößen, keine Allokation, keine Locks.
+Der NoteTracker erkennt die gespielte Note. Die Ausgabestufe (`core/OutputStage.h/.cpp`,
+`core/MidiEffects.h` und `core/MpeOutput.cpp`) wendet Tonartfilter an, bildet Akkorde,
+hält Stimmen und verteilt die MIDI-Ereignisse auf die gewählten Kanäle. Sie arbeitet
+im Audiothread mit vorbereiteten Puffern und ohne Sperren.
 
 Ihr Kopfkommentar ist eine **nummerierte Spezifikation (R0–R12)**, auf die die Tests verweisen
 (`tests/test_stage*.h`). Wer die Ausgabestufe ändert, ändert zuerst die Regel im Kommentar und
@@ -111,11 +111,17 @@ mit der Anschlagstärke der Hauptnote:
   Bewegung 0,5, Zittern 0,1, Schritt 0,3, Ruhe 0,3, Fenster 80 ms, Ruhezeit 40 ms) bleibt die
   Harmonie auf ihren Noten: kein Tausch, und ein Legato-Wechsel der Hauptstimme startet sie nicht
   neu. Ein Fingerschritt beendet das Halten; ein neuer Anschlag startet die Harmonie wie immer.
-- **R4h – Reduktion:** Ohne „Grundton in Harmonien“ (`rootInHarmony`) fällt die unverschobene
-  Stimme weg; mit Double-String bleiben nur die Oktavstimmen und die unverschobene.
+- **R4h und R4k · Akkordkanäle** · Unter **05 Akkorde** lässt sich für Audio und MIDI
+  getrennt zwischen **Solo + Akkorde** und **Nur Akkorde** wählen. Bei Audio bestimmt
+  `audioChordsWithSolo`, ob die gespielte Note dazugehört. Ist sie enthalten, sperrt
+  die Engine den separaten Soloausgang zum Phasenschutz. Für MIDI entscheidet
+  `rootInHarmony`. Auf einem gemeinsamen MIDI-Kanal erklingt die gespielte Note einmal.
 
-Der **Harmonie-Offset** (`harmonyOffset`, −0,5 … 0, R4i) multipliziert den Audiopegel und die
-MIDI-Anschlagstärke der Begleitstimmen mit (1 + Offset). Der gespielte Ton behält seinen Pegel.
+Der **MIDI-Akkord-Offset** (`harmonyOffset`, −0,5 bis 0, R4i) multipliziert die
+Anschlagstärke der Begleitstimmen mit 1 + Offset. Der **Audio-Akkord-Offset**
+(`audioChordsOffset`) senkt im Modus **Solo + Akkorde** deren Audiopegel ab.
+Bei **Nur Akkorde** bleibt der Audiowert gespeichert und wirkt erst nach dem
+Zurückschalten. Die gespielte Note behält ihren Pegel.
 Änderungen wirken auf laufende Dynamik-Controller, wenn der Kanal für Begleitstimmen
 reserviert ist. In der Lower Zone gilt die Absenkung auch für Channel Pressure. Teilen sich
 Begleitstimmen und Grundton einen Kanal, greift die Absenkung über die Anschlagstärke beim
@@ -159,28 +165,39 @@ Harmonie-Kanal beendet zuvor alle klingenden Noten, einschließlich der eingefro
 
 ### R7: Freeze
 
-Freeze gibt es getrennt für die Solostimme (`freezeSolo`) und die Harmonie (`freezeHarmony`):
+Die Matrix in 3.1 steuert Solo (`freezeSolo`) und Akkorde (`freezeHarmony`) unabhängig.
+Jede Spalte hat ihren eigenen Modus und ihre eigene Mute-Toleranz. Das Sound-Preset
+speichert die Auswahl und die Zeitwerte. Die gehaltenen Noten und die Zähler für
+einzelne Tastendrücke bleiben auf die laufende Sitzung beschränkt.
 
-- Beim Einschalten halten Solo und Harmonie im Modus **Hold** die gerade klingenden Noten.
-  In einer Pause warten sie auf die nächste Note und frieren sie direkt nach ihrem Note-on ein.
-- Von da an wird auf dieser Spur nichts gesendet, während die Stufe intern weiterarbeitet, als ob –
-  die andere Spur folgt dem Spiel wie vorher.
-- Ausgeschaltet: Die eingefrorenen Noten enden; spielt der Spieler gerade, wird die Spur aktualisiert
-  und die Note startet – außer es ist genau die eingefrorene, dann klingt sie einfach weiter.
-- **Step (R7f/g)** wählst du seit 2.6 direkt neben „Harmonie“. Das Sound-Preset speichert
-  `freezeStepMode`. Jeder Druck erhöht den flüchtigen Zähler `freezeHarmonyStep`.
-  Liegt nach den Notenereignissen dieses Hops ein Akkord an, übernimmt die Ausgabestufe ihn sofort.
-  Bei Stille hält sie den bisherigen Akkord bis zur nächsten erkannten Harmonie, höchstens für
-  die Mute-Toleranz (`freezeGraceMs`, 0–300 ms, Vorgabe 100 ms). Bleibt es still, sendet sie
-  Note-offs und gibt den nächsten Ton frei. 0 ms stellt das Verhalten von 2.6 wieder her.
-  Der Audiothread meldet den Zähler zusammen mit dem Warte- und Haltezustand an die Oberfläche.
-- `core/ChordFreeze.h` verarbeitet den Druck der Taste im Hauptfenster, in der Performance-Ansicht
-  und per Kopfnicken. Das Pedal hat einen eigenen Schaltzustand. Für „Freeze Harmonie“ auf
-  ChordsMidi, Kanal 1, CC 25 löst ausschließlich 127 aus. Erst 0 lässt einen neuen Druck zu.
+- **Hold** übernimmt die klingenden Noten oder wartet in einer Pause auf den nächsten
+  Ton. Ein weiterer Druck gibt die gehaltenen Stimmen frei. Spielst du gerade, folgt
+  die Ausgabe wieder dem erkannten Ton. Ist er mit dem gehaltenen identisch, klingt
+  er ohne neuen Anschlag weiter.
+- **Step für Akkorde (R7f/g)** erhöht bei jedem Druck `freezeHarmonyStep`. Die
+  Ausgabestufe wertet zuerst die Notenereignisse des aktuellen Analyseschritts aus.
+  Falls ein Akkord erklingt, übernimmt sie ihn sofort. Ansonsten darf der bisherige
+  Akkord bis zum Ablauf von `freezeGraceMs` weiterklingen.
+- **Step für Solo (R7h)** wertet `freezeSoloStep` und `freezeSoloGraceMs` nach
+  demselben Prinzip für die gespielte Note aus. Beide Fristen laufen unabhängig
+  voneinander. Die Vorgabe ist jeweils 100 ms. Der Bereich reicht von 0 bis 300 ms.
+  Sobald eine Frist ohne neuen Ton abläuft, sendet die zugehörige Spur die
+  ausstehenden Note-offs. Der nächste Ton ist frei.
+- Während eine Spur eingefroren ist, verfolgt die Erkennung das Spiel weiter.
+  `core/ChordFreeze.h` verarbeitet den Druck per Taste, Pedal oder Kopfnicken.
+  Für den Fußtaster auf CC 25 löst ausschließlich 127 aus. Erst 0 lässt einen
+  neuen Druck zu. Jede Spalte wertet die Flanken ihres Tasters getrennt aus.
 
-Der Audio-Harmonizer friert mit: Er spielt die Stimmen aus einer Schleife weiter (Kapitel 5.6), und
-ein Freeze, der vor der Note scharf geschaltet wurde, setzt erst nach 0,25 s Ton ein
+Der Audio-Harmonizer spielt die gehaltenen Akkordstimmen aus einer Schleife weiter
+(Kapitel 5.6). Ein vor der Note vorgemerkter Akkord braucht 0,25 s Vorlauf
 (`Engine::kFreezeLeadInSec`), damit die Schleife einen eingeschwungenen Ton hat.
+
+`core/SoloFreeze.h` hält den Ton im Audioweg **Solo Wet** vor den weiteren Effekten
+fest. Der Ringspeicher umfasst bis zu 180 ms derselben Note. Eine neue Note bekommt
+120 ms Vorlauf, bei kürzeren Noten genügt das verfügbare Material. Für den Übergang
+sucht die Engine zwei möglichst ähnliche Signalabschnitte und überblendet sie.
+Die Übernahme einer Schleife, ihr Austausch und die Rückkehr zum Live-Signal haben
+jeweils eine Überblendung von 18 ms. **Solo Dry** liefert weiter das Live-Signal.
 
 ### R8 · MIDI-Effekte ab 2.7
 
@@ -202,20 +219,14 @@ ohne zusätzliche Verzögerung.
 
 Siehe den folgenden Abschnitt.
 
-### R10: Zweiter Ton (Double-String, Beta)
-
-Der zweite Ton, den `DoubleString` findet, wird nur hier gesendet: auf `midiChannel` oder seit 2.3
-auf einem eigenen Kanal (`doubleChannel`, „2. Ton auf“), solange eine nicht gehaltene Hauptnote
-klingt, er weder die Hauptnote noch die alte eines Legato-Wechsels ist, der Filter ihn erlaubt und
-die Solospur nicht eingefroren ist. Seine Harmonie (nur Oktavstimmen) erklingt auf dem
-Harmonie-Kanal ohne die Noten, die die Harmonie der Hauptnote schon hat – nie derselbe Ton zweimal
-auf einem Kanal.
+Die frühere Regel R10 für einen zweiten gleichzeitig gespielten Ton ist seit
+3.1 entfallen. Die übrigen Regeln behalten ihre Nummern.
 
 ### R11 · Smart Voicing
 
 Bei fester Tonart und Auto-Scale kann `smartVoicing` die Intervall-Matrix ersetzen.
-`core/SmartVoicing.h` bestimmt die Stimmen einmal für MIDI und Audio. Externe Chords und
-Double-String verwenden weiter das gewählte Matrix-Voicing. Beim Zurückschalten gilt die
+`core/SmartVoicing.h` bestimmt die Stimmen einmal für MIDI und Audio. Externe Akkorde
+verwenden weiter das gewählte Matrix-Voicing. Beim Zurückschalten gilt die
 gespeicherte Smart-Auswahl wieder.
 
 **Akkord und Melodierolle (R11a)**

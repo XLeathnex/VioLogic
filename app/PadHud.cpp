@@ -191,7 +191,7 @@ void PadHud::paint (juce::Graphics& g)
     g.fillRect (std::round (pad.getCentreX()) - 0.5f, pad.getY(), 1.0f, pad.getHeight());
 
     // Each axis is named at its growing end: X above the right end of the horizontal line, Y on top of the
-    // vertical one. A long name ("Harmonie-Mix") may run across the other line, so each sits on a small plate
+    // vertical one. A long name ("Akkord-Mix") may run across the other line, so each sits on a small plate
     // of the box's colour that interrupts the line under it.
     const auto nameFont = font (10.0f);
     g.setFont (nameFont);

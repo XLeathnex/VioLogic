@@ -34,7 +34,7 @@ class MidiEffects
     bool harmony[16] {}, sent[16] {};
     float duck = 0;
     bool started = false, mpe = false;
-    int soloCh = 0, harmCh = 0, secondCh = 0;
+    int soloCh = 0, harmCh = 0;
 
     static void send (const Note& note, bool on, int at, MidiEventList& out)
     {
@@ -173,7 +173,7 @@ public:
         const int before = input.empty() ? at : input.front().sampleOffset;
         const bool output[] = { s.enabled && s.midiMain, s.enabled && s.midiHarmony && s.triad };
         const bool shared = ! s.mpe && output[0] && output[1]
-                          && (s.midiChannel == s.triadChannel || (s.doubleString && s.doubleChannel == s.triadChannel));
+                          && s.midiChannel == s.triadChannel;
         fx::Levels levels[2] {};
         FxSlot clouds[4];
         bool play[4][2] {};
@@ -205,13 +205,12 @@ public:
                         levels[0][j] = levels[1][j] = 0;
         }
         if (started && (! s.enabled || s.mpe != mpe || soloCh != s.midiChannel
-                        || harmCh != s.triadChannel || secondCh != s.doubleChannel))
+                        || harmCh != s.triadChannel))
             stop (before, out);
         started = s.enabled;
         mpe = s.mpe;
         soloCh = s.midiChannel;
         harmCh = s.triadChannel;
-        secondCh = s.doubleChannel;
 
         for (int id = 0; id < 4; ++id)
             for (int k = 0; k < 2; ++k)

@@ -3,6 +3,8 @@
 #include "MainComponent.h"
 #include "Language.h"
 #include "RackPanel.h"
+#include "TrackingPanel.h"
+#include "Theme.h"
 #include <cmath>
 
 using namespace brand;
@@ -10,11 +12,11 @@ namespace
 {
     constexpr auto quiet = juce::dontSendNotification;
     juce::String tr (const char* s) { return lang::tr (juce::String::fromUTF8 (s)); }
-    const char* const titles[] = { "Eingang", "Erkennung", "Filter", "Tonart", "Harmonie", "Effekte" };
+    const char* const titles[] = { "Eingang", "Erkennung", "Filter", "Tonart", "Akkorde", "Effekte" };
     const char* const descriptions[] = {
         "Audioquelle, Geigenprofil, Verstärkung und Abhören.",
         "Ansprache, Spielweise, Tonhöhenerkennung, MIDI und Diagnose.",
-        "Störfrequenzen vor der Erkennung entfernen. Der Audioklang bleibt unverändert.",
+        "Frequenzfilter, Audio-Störfilter, Tracking und theoretische Latenz.",
         "Grundton, Skala und automatische Tonarterkennung.",
         "Voicing, Intervalle, Lautstärke und Panorama der einzelnen Stimmen.",
         "Audio-Harmonizer und vier frei belegbare Effekte. Jeder Effekt hat einen eigenen Mischregler." };
@@ -72,7 +74,7 @@ Studio::Studio (MainComponent& owner, const juce::File& folder) : app (owner)
         addAndMakeVisible (b);
     }
     rack = std::make_unique<RackPanel> (app.settings.engine, folder, [this] { app.pushSettings(); },
-        [this] (int which) { app.showAudioPanel (which == 0 ? AudioPanel::Page::sound : which == 1 ? AudioPanel::Page::filter : AudioPanel::Page::hall); });
+        [this] { app.askApplySoundToAllPresets(); });
     addChildComponent (*rack);
     addChildComponent (source);
     lang::keepText (source);
@@ -81,29 +83,60 @@ Studio::Studio (MainComponent& owner, const juce::File& folder) : app (owner)
     monitor.onClick = [this] { app.toggleLane (0); };
     addChildComponent (diagnose);
     diagnose.onClick = [this] { app.options.settingsPage = 3; app.showSettings(); };
-    slider (hz[0], 20, 200, 1, 58, " Hz", 66, "Tieffrequentes Rumpeln unterhalb dieser Frequenz dämpfen.");
-    slider (hz[1], 1500, 18000, 50, 9200, " Hz", 78, "Hohe Störgeräusche vor der Tonhöhenerkennung reduzieren.");
-    slider (hz[2], 40, 120, 1, 50, " Hz", 66, "Netzbrummen bei 50 oder 60 Hz aus der Erkennung filtern.");
-    slider (hz[3], 2, 40, 0.5, 12, "", 55, "Hohe Güte entfernt nur ein schmales Frequenzband.");
-    for (int i = 0; i < 4; ++i)
+    filters = std::make_unique<TrackingPanel> (app.settings.engine, [this] { app.pushSettings(); });
+    addChildComponent (*filters);
+    setSwitchStyle (monitor, SwitchStyle::status);
+    addChildComponent (channels);
+    channels.onClick = [this] { app.options.settingsPage = 1; app.showSettings(); };
+    for (int i = 0; i < 2; ++i)
     {
-        addChildComponent (hz[i]);
-        hz[i].onValueChange = [this, i]
+        addChildComponent (tolerance[i]);
+        slider (tolerance[i], 0, 300, 1, 100, " ms", 66, i == 0
+            ? "Solo Step wartet so lange auf einen neuen Ton. Ohne Ton gibt Step das gehaltene Solo frei."
+            : "Akkord-Step wartet so lange auf einen neuen Ton. Ohne Ton gibt Step die gehaltenen Akkorde frei.");
+        tolerance[i].onValueChange = [this, i]
         {
             auto& e = app.settings.engine;
-            float* values[] = { &e.preHighHz, &e.preLowHz, &e.preNotchHz, &e.preNotchQ };
-            *values[i] = (float) hz[i].getValue();
+            (i == 0 ? e.freezeSoloGraceMs : e.freezeGraceMs) = (float) tolerance[i].getValue();
             app.pushSettings();
         };
-        if (i >= 3) continue;
-        addChildComponent (filters[i]);
-        filters[i].onClick = [this, i]
+        offset[i].setComponentID (i == 0 ? "audioOffset" : "midiOffset");
+        addChildComponent (offset[i]);
+        slider (offset[i], -50, 0, 1, 0, " %", 58, i == 0
+            ? "Audio · Nur bei Solo + Akkorde. Senkt die zusätzlichen Stimmen gegenüber der gespielten Note ab."
+            : "MIDI · Senkt Anschlag und Dynamik der Akkordstimmen. Die gespielte Note bleibt gleich laut.");
+        offset[i].onValueChange = [this,i]
         {
             auto& e = app.settings.engine;
-            bool* enabled[] = { &e.preHighPass, &e.preLowPass, &e.preNotch };
-            *enabled[i] = ! *enabled[i];
+            if (i == 0 && ! e.audioIncludesSolo()) return;
+            e.splitChords (i == 1);
+            (i == 0 ? e.audioChordsOffset : e.harmonyOffset) = (float) (offset[i].getValue() / 100.0);
             app.pushSettings();
         };
+        for (int j = 0; j < 2; ++j)
+        {
+            auto& b = channelMode[i][j];
+            addChildComponent (b);
+            b.setConnectedEdges (j == 0 ? juce::Button::ConnectedOnRight : juce::Button::ConnectedOnLeft);
+            b.setComponentID (juce::String (i == 0 ? "audioChords" : "midiChords") + juce::String (j));
+            b.setColour (juce::TextButton::buttonOnColourId, colour::emeraldDim);
+            b.onClick = [this,i,j]
+            {
+                auto& e = app.settings.engine;
+                e.splitChords (i == 1);
+                if (i == 0)
+                {
+                    e.audioChordsWithSolo = j == 0;
+                    if (e.audioChordsWithSolo)
+                    {
+                        e.soloExplicit = true;
+                        e.audioSolo = false;
+                    }
+                }
+                else e.rootInHarmony = j == 0;
+                app.pushSettings();
+            };
+        }
     }
     for (int i = 0; i < 12; ++i)
     {
@@ -122,7 +155,7 @@ Studio::Studio (MainComponent& owner, const juce::File& folder) : app (owner)
         };
         addChildComponent (gain[i]);
         addChildComponent (pan[i]);
-        slider (gain[i], -60, 6, 0.5, 0, " dB", 62, "Pegel der Harmoniestimme. Doppelklick stellt 0 dB ein.");
+        slider (gain[i], -60, 6, 0.5, 0, " dB", 62, "Pegel der Akkordstimme. Doppelklick stellt 0 dB ein.");
         slider (pan[i], -100, 100, 1, 0, "", 40, "Stereo-Position relativ zur Verteilung. Links −100, rechts +100.");
         gain[i].onValueChange = [this, i] { app.settings.engine.voiceGainDb[i] = (float) gain[i].getValue(); app.pushSettings(); };
         pan[i].onValueChange = [this, i] { app.settings.engine.voicePan[i] = (float) pan[i].getValue() / 100; app.pushSettings(); };
@@ -153,21 +186,31 @@ void Studio::sync()
     source.setTooltip (tr ("Eingabegerät und Kanal in den Audio-Einstellungen auswählen."));
     monitor.setButtonText (e.soloEnabled() ? tr ("Abhören an") : tr ("Abhören aus"));
     monitor.setToggleState (e.soloEnabled(), quiet);
-    monitor.setTooltip (tr ("Die Geige über Audio Solo abhören. Bei einem offenen Mikrofon auf Rückkopplungen achten."));
+    const bool blocked = e.audioSoloBlocked() || (! e.splitChordChannels && e.triad && e.audioHarmony && e.audioIncludesSolo());
+    monitor.setEnabled (! blocked);
+    monitor.setTooltip (blocked ? tr ("Audio Solo ist gesperrt. Wähle unter Akkorde für Audio den Modus Nur Akkorde.")
+                                : tr ("Die Geige über Audio Solo abhören. Bei einem offenen Mikrofon auf Rückkopplungen achten."));
     diagnose.setButtonText (tr ("Diagnose öffnen …"));
     diagnose.setTooltip (tr ("Aufnahmestatus, verfügbare Länge und Protokoll der Erkennung öffnen."));
-    for (auto* b : { &monitor, &filters[0], &filters[1], &filters[2] })
-        b->setColour (juce::TextButton::buttonOnColourId, colour::emeraldDim);
-    const bool activeFilters[] = { e.preHighPass, e.preLowPass, e.preNotch };
-    const float values[] = { e.preHighHz, e.preLowHz, e.preNotchHz, e.preNotchQ };
-    const char* names[] = { "Hochpass", "Tiefpass", "Brummfilter" };
-    for (int i = 0; i < 4; ++i)
+    channels.setButtonText (tr ("MIDI-Einstellungen …"));
+    channels.setTooltip (tr ("MIDI-Kanäle für Solo und Akkorde sowie MPE in den Einstellungen wählen."));
+    filters->sync();
+    for (int i = 0; i < 2; ++i)
     {
-        hz[i].setValue (values[i], quiet);
-        if (i == 3) continue;
-        filters[i].setButtonText (tr (names[i]) + (activeFilters[i] ? tr (" · an") : tr (" · aus")));
-        filters[i].setToggleState (activeFilters[i], quiet);
-        filters[i].setTooltip (hz[i].getTooltip());
+        tolerance[i].setValue (i == 0 ? e.freezeSoloGraceMs : e.freezeGraceMs, quiet);
+        const bool include = i == 0 ? e.audioIncludesSolo() : e.midiIncludesSolo();
+        offset[i].setValue ((i == 0 && e.splitChordChannels ? e.audioChordsOffset : e.harmonyOffset) * 100.0, quiet);
+        offset[i].setEnabled (i != 0 || include);
+        channelMode[i][0].setButtonText (tr ("Solo + Akkorde"));
+        channelMode[i][1].setButtonText (tr ("Nur Akkorde"));
+        channelMode[i][0].setToggleState (include, quiet);
+        channelMode[i][1].setToggleState (! include, quiet);
+        channelMode[i][0].setTooltip (tr (i == 0
+            ? "Audio · Der Akkordkanal enthält den gespielten Ton. Audio Solo wird zum Schutz vor Phasenauslöschung stummgeschaltet."
+            : "MIDI · Der Akkordkanal enthält auch die gespielte Note. Auf demselben Kanal wird sie nur einmal gesendet."));
+        channelMode[i][1].setTooltip (tr (i == 0
+            ? "Audio · Nur die zusätzlichen Stimmen. Audio Solo kann separat eingeschaltet werden."
+            : "MIDI · Nur die zusätzlichen Stimmen. MIDI Solo bleibt unabhängig."));
     }
     for (int i = 0; i < 12; ++i)
     {
@@ -200,6 +243,12 @@ void Studio::meters (float p, float r, bool active, float db)
         source.setButtonText (input.isEmpty() ? tr ("Eingang wählen …") : input);
     }
     if (tab <= 1 || tab == 3) repaint (chart);
+}
+
+void Studio::soundMeters (float pitch, bool clipped, int openNote, int position, bool compared, float reduction)
+{
+    if (tab == 2) filters->meters (pitch, reduction, app.deviceManager.getCurrentAudioDevice());
+    if (tab == 5) rack->meters (pitch, clipped, openNote, position, compared);
 }
 
 void Studio::place (juce::Component& c, Rect r) { c.setBounds (r); c.setVisible (true); }
@@ -237,84 +286,85 @@ void Studio::resized()
     const int w = area.getWidth();
     if (tab == 0)
     {
-        auto r = column (w * 2 / 5, "Eingang");
+        auto r = column (w / 3, "Eingang");
         place (source, r.removeFromTop (30));
-        r.removeFromTop (16);
-        for (int i = 0; i < 3; ++i) item (0, i, r.removeFromTop (61));
+        r.removeFromTop (14);
+        item (0,0,r.removeFromTop (66));
+        item (0,2,r.removeFromTop (66));
+        heading (r, "Direktes Abhören");
+        place (monitor, r.removeFromTop (28));
+        auto gates = column (w / 3, "Erkennung · Schwellen");
+        gates.removeFromTop (6);
+        for (int i = 3; i <= 4; ++i) item (0,i,gates.removeFromTop (66));
+        item (0,1,gates.removeFromTop (58));
         auto right = column (area.getWidth(), "Pegel nach Verstärkung");
         chart = right.removeFromTop (150);
-        heading (right, "Direktes Abhören");
-        place (monitor, right.removeFromTop (28).withWidth (190));
     }
     if (tab == 1)
     {
         const int col = w / 4;
         auto r = column (col, "Ansprache");
-        for (int i = 3; i < 5; ++i) item (0, i, r.removeFromTop (55));
-        item (1, 0, r.removeFromTop (55));
-        item (1, 4, r.removeFromTop (55));
-        chart = r.removeFromTop (24);
+        item (1,0,r.removeFromTop (60));
+        item (1,3,r.removeFromTop (60));
+        chart = r.removeFromTop (32);
         place (diagnose, r.removeFromTop (26));
         auto l = column (col, "Instrument");
-        for (int i = 1; i < 4; ++i) item (1, i, l.removeFromTop (55));
-        item (2, 0, l.removeFromTop (55));
-        item (2, 2, l.removeFromTop (55));
+        for (int i = 1; i < 3; ++i) item (1,i,l.removeFromTop (55));
+        heading (l, "Mute-Toleranz · Step");
+        for (int i = 0; i < 2; ++i)
+        {
+            labels.push_back ({ l.removeFromTop (20), juce::String::fromUTF8 (i == 0 ? "Solo" : "Akkorde") });
+            place (tolerance[i], l.removeFromTop (27));
+        }
         auto pitch = column (col, "MIDI · Tonhöhe");
-        item (5, 0, pitch.removeFromTop (60));
-        item (5, 1, pitch.removeFromTop (60));
-        item (2, 1, pitch.removeFromTop (60));
+        for (int i = 0; i < 3; ++i) item (2,i,pitch.removeFromTop (60));
+        place (channels, pitch.removeFromTop (26));
         auto dynamics = column (area.getWidth(), "MIDI · Dynamik");
-        for (int i = 2; i < 5; ++i) item (5, i, dynamics.removeFromTop (60));
+        for (int i = 0; i < 3; ++i) item (5,i,dynamics.removeFromTop (60));
     }
-    if (tab == 2)
+    if (tab == 2) place (*filters, area.reduced (8,0));
+    if (tab == 3)
     {
-        const char* sections[] = { "Tiefe Frequenzen", "Hohe Frequenzen", "Netzbrummen" };
-        for (int i = 0; i < 3; ++i)
+        auto r = column (w / 3, "Tonart");
+        for (int i = 0; i < 5; ++i) item (3,i,r.removeFromTop (55));
+        auto k = column (area.getWidth(), "Grundton");
+        chart = k.removeFromTop (112);
+        k.removeFromTop (16);
+        const int keyWidth = k.getWidth() / 6;
+        for (int i = 0; i < 2; ++i)
         {
-            auto r = column (w / 3, sections[i]);
-            place (filters[i], r.removeFromTop (30));
-            r.removeFromTop (12);
-            place (hz[i], r.removeFromTop (26));
-            if (i == 2)
-            {
-                r.removeFromTop (8);
-                heading (r, "Güte");
-                place (hz[3], r.removeFromTop (24));
-            }
+            auto row = k.removeFromTop (54);
+            for (int j = 0; j < 6; ++j) place (roots[6*i+j], row.removeFromLeft (keyWidth).reduced (3));
         }
-        chart = body.reduced (30, 20).removeFromBottom (78);
     }
-    if (tab == 3 || tab == 4)
+    if (tab == 4)
     {
-        auto r = column (tab == 4 ? 265 : w / 3, tab == 4 ? "Harmonie" : "Tonart");
-        for (int i = 0; i < 5; ++i) item (tab, i, r.removeFromTop (55));
-        if (tab == 3)
+        auto r = column (220, "MIDI + Audio · Akkorde");
+        for (int i = 0; i < 3; ++i) item (4,i,r.removeFromTop (62));
+        auto routing = area.removeFromLeft (246).reduced (9,0);
+        for (int i = 0; i < 2; ++i)
         {
-            auto k = column (area.getWidth(), "Grundton");
-            chart = k.removeFromTop (112);
-            k.removeFromTop (16);
-            const int keyWidth = k.getWidth() / 6;
-            for (int i = 0; i < 2; ++i)
-            {
-                auto row = k.removeFromTop (54);
-                for (int j = 0; j < 6; ++j) place (roots[6*i+j], row.removeFromLeft (keyWidth).reduced (3));
-            }
+            heading (routing, i == 0 ? "Audio · Akkordkanal" : "MIDI · Akkordkanal");
+            auto row = routing.removeFromTop (29);
+            place (channelMode[i][0], row.removeFromLeft (row.getWidth() * 54 / 100));
+            place (channelMode[i][1], row);
+            routing.removeFromTop (8);
+            labels.push_back ({ routing.removeFromTop (22), juce::String::fromUTF8 (i == 0 ? "Audio · Akkord-Offset" : "MIDI · Akkord-Offset") });
+            place (offset[i], routing.removeFromTop (26));
+            routing.removeFromTop (16);
         }
-        else
+        const int width = area.getWidth() / 2;
+        for (int group = 0; group < 2; ++group)
         {
-            const int width = area.getWidth() / 2;
-            for (int group = 0; group < 2; ++group)
+            auto mix = column (width, "Audio · Pegel / Panorama");
+            for (int i = group*5; i < group*5+5; ++i)
             {
-                auto mix = column (width, "Stimme   ·   Pegel   /   Panorama");
-                for (int i = group*5; i < group*5+5; ++i)
-                {
-                    auto row = mix.removeFromTop (55).reduced (0, 14);
-                    place (mute[i], row.removeFromLeft (43));
-                    row.removeFromLeft (5);
-                    place (pan[i], row.removeFromRight (128));
-                    row.removeFromRight (6);
-                    place (gain[i], row);
-                }
+                auto row = mix.removeFromTop (55).reduced (0, 14);
+                place (mute[i], row.removeFromLeft (36));
+                row.removeFromLeft (4);
+                place (pan[i], row.removeFromRight (row.getWidth()*43/100));
+                row.removeFromRight (5);
+                place (gain[i], row);
             }
         }
     }
@@ -355,13 +405,6 @@ void Studio::paint (juce::Graphics& g)
         g.setColour (tracking ? colour::emerald : colour::secondary);
         g.setFont (font (13));
         g.drawText ((tracking ? tr ("Ton erkannt") : tr ("Kein Ton")) + "   " + db (level), chart, juce::Justification::centredLeft);
-    }
-    if (tab == 2)
-    {
-        g.setColour (colour::hairline);
-        g.fillRect (chart.withHeight (1));
-        g.setColour (colour::silver);
-        g.drawText (tr ("Die Filter wirken nur auf die Tonhöhenerkennung. Den hörbaren Klang bearbeitest du unter Effekte."), chart, juce::Justification::centredLeft);
     }
     if (tab == 3)
     {

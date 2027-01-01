@@ -32,8 +32,6 @@ struct LiveFrame
     char  chord[24] = {};      ///< chord symbol (UTF-8, chord::symbol), empty = none
 
     // 2.2: the timeline (a piano roll) and the chord the sounding notes form
-    int   note2 = -1;          ///< the second note sent (double-string beta), -1 if none
-    float pitch2 = 0.0f;       ///< its detected pitch
     int   audioVoiceCount = 0; ///< voices the audio harmonizer plays
     float audioVoice[vm::scale::kMaxVoices] = {};   ///< their pitches, fractional MIDI notes
     bool  jumpBlocked = false; ///< the jump guard held a leap back ("Sprung")

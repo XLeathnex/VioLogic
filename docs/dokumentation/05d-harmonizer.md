@@ -64,19 +64,21 @@ nennt zwei Gründe: Die Verzögerung bleibt bei etwa zwei Perioden (ein FFT-Verf
 Rahmen von 20–90 ms für gute Frequenzauflösung bei tiefen Tönen), und die Resonanz des Korpus bleibt
 stehen, während sich die Tonhöhe bewegt – die Stimmen klingen nach Geige, nicht nach
 „Micky Maus“. Voraussetzung ist ein einstimmiges Signal mit bekannter Periode, und genau das liefert
-die Erkennung ohnehin. Mit Doppelgriffen funktioniert PSOLA nicht; deshalb hat Double-String einen
-eigenen Oktav-Shifter (Kapitel 5.8).
+die Erkennung ohnehin. Gleichzeitige Töne auf mehreren Saiten können die
+Periodenschätzung stören. Spiele die Melodie einstimmig und wähle die Begleitstimmen
+unter **05 Akkorde**.
 :::
 
 ### Kurven über der Tonhöhe (2.0, `core/Curve.h`)
 
-Drei Parameter sind keine Zahlen, sondern **Kurven über der gespielten Tonhöhe** (MIDI 34 bis 88),
-im Harmonizer-Fenster mit der Maus editierbar (`app/CurveEditor.*`):
+Unter **06 Effekte → 01 Audio-Harmonizer** öffnest du die Kurven über der
+gespielten Tonhöhe (MIDI 34 bis 88) einzeln im Kurveneditor (`app/CurveEditor.*`).
+Jede Kurve hat einen eigenen Schalter. Ausschalten erhält alle Stützpunkte.
 
 | Kurve | Bereich | Wirkung |
 |---|---|---|
 | `formantCurve` | 0 … 1 | Anteil der Korpusresonanz, den die Stimmen behalten (1: bleibt, wo sie ist) |
-| `hiCutCurve` | 1 … 16 kHz | Grenzfrequenz eines Tiefpasses (12 dB/Oktave) nur auf den Stimmen |
+| `hiCutCurve` | 1 … 16 kHz | Grenzfrequenz eines Tiefpasses (12 dB/Oktave) für die verschobenen Stimmen und bei entsprechender Zuweisung für Solo Wet |
 | `harmonyLevelCurve` | −24 … +12 dB | Pegel der Stimmen zusätzlich zu `harmonyGainDb` |
 
 Eine Kurve hat bis zu 12 Punkte und wird monoton kubisch interpoliert (Fritsch–Butland): keine
@@ -110,9 +112,9 @@ stören bei tiefen Stimmen mehr als bei hohen. Ein einzelner Wert ist für den g
 - **Limiter:** Die nasse Summe läuft durch einen weichen Limiter, der alles unter etwa −3 dBFS
   unberührt lässt (Knie 0,708, Decke 0,98, Release 80 ms). Der getrimmte Eingang, die nasse Summe
   und der Ausgang schalten die Clip-Anzeige (`Meter::harmonyClip`).
-- **Trocken weglassen** (`dryKill`): Der Originalklang der Geige wird nicht ausgegeben, etwa wenn er
-  schon über einen anderen Weg zum Pult geht. „Grundton in Harmonien“ (`Frame::root`) mischt dann die
-  unverarbeitete Geige in die nasse Summe, damit der Grundton im Akkord bleibt.
+- **Phasenschutz** · Bei **Audio → Solo + Akkorde** führt der Akkordkanal den
+  gespielten Ton mit (`Frame::root`). Gleichzeitig wird der separate Soloweg
+  stumm. Bei **Nur Akkorde** kannst du die Geige über **Audio Solo** abhören.
 
 ### Akkordwechsel, Schleifen und Freeze
 
@@ -125,7 +127,7 @@ stören bei tiefen Stimmen mehr als bei hohen. Ein einzelner Wert ist für den g
 - **Tonende** beendet die Stimmen und den mitgeführten Grundton in 5 ms. Die kurze Rampe
   dient als Knackschutz. Eine gespielte Note wird dafür weder aufgezeichnet noch wiederholt.
   Nur die expliziten Effekte können nach dem Strich weiterklingen.
-- **Harmonie halten** übernimmt einen stabilen Abschnitt der jüngsten Perioden. Die
+- **Chord Freeze** übernimmt einen stabilen Abschnitt der jüngsten Perioden. Die
   Leseköpfe wechseln an zufälligen Punkten die Richtung, sodass das Vibrato natürlich
   weiterläuft. Eine Überblendung von 60 ms begleitet Beginn, Ende und einen neuen
   Step-Akkord (`Frame::refreeze`, `trackPeriod`).
@@ -162,32 +164,32 @@ der Erkennung (`inputGainDb`) erreicht ihn nicht. Den Ausgang wählt die App (`a
 2.1): Ausgabegerät und Kanalpaar (Out 1/2, 3/4, …) des Harmonizers sind App-weit gespeichert; ein
 nicht angeschlossenes Gerät wird benutzt, sobald es wieder da ist.
 
-**Piezo-EQ (2.4):** Seit 2.4 bekommt der Harmonizer seinen Eingang nicht mehr direkt, sondern über
-`Engine::renderVoices`: Das Rohsignal läuft in Stücken von 512 Samples durch den lagenabhängigen
-Piezo-EQ (`core/PiezoEq.*`) in einen eigenen Puffer, und diese Kopie geht an `Harmonizer::process`
-bzw. `OctaveShifter::process`. Der EQ liegt also vor Trim, Grains und Limiter; die trockene Geige
-und alle Stimmen bekommen ihn, die Erkennung nie. Gesteuert wird er vom String-Brightness-Index des
+**Piezo-EQ** · `Engine::renderVoices` führt das Rohsignal in Abschnitten von bis
+zu 512 Samples durch den lagenabhängigen Piezo-EQ (`core/PiezoEq.*`). Diese Kopie
+geht an den Harmonizer. Die Erkennung und der Ausgang Solo Dry umgehen den
+Piezo-EQ. Die Klangkorrektur folgt dem String-Brightness-Index des
 `StringToneEstimator` – eine Glocke 2,8…4,2 kHz bis −9 dB, ein High-Shelf ab 6,5 kHz bis −6 dB und
-eine Präsenz 1,8…2,8 kHz für die tiefen Saiten. Beides läuft nur, solange der Audio-Harmonizer an
-ist; mit „Piezo Harshness Tame“ 0 % und „Low-String Presence“ 0 dB ist der Ausgang bitgleich mit
-dem Stand ohne EQ. Einzelheiten in Kapitel 8.3.
+eine Präsenz 1,8…2,8 kHz für die tiefen Saiten. Bei aktiver Audioausgabe berechnet die Engine diese
+Korrektur. Mit 0 % Höhenzähmung und 0 dB zusätzlicher Präsenz auf den tiefen Saiten
+bleibt der Klang unverändert. Einzelheiten in Kapitel 8.3.
 
 ### Krächz-Filter vor den Stimmen (2.6)
 
-`Engine::renderVoices` übergibt den beiden Stimmenprozessoren separate Eingänge, wenn der
-Krächz-Filter eingeschaltet ist. Nur die Kopie für die Stimmen durchläuft `ArtifactGate`.
+`Engine::renderVoices` übergibt bei eingeschaltetem Krächzfilter eine Kopie des
+Signals an `ArtifactGate`. Die Filterung gilt für die bearbeiteten Audiostimmen.
 Periodizität, spektrale Flachheit zwischen 1,5 und 6 kHz und die Stabilität des Grundtons
 ergeben einen gemeinsamen Wert von 0 bis 1. Hält der Sprungschutz eine unsichere Tonhöhe
 zurück, sinkt der Wert. Unter der Schwelle fährt der Filter die Dämpfung weich hoch.
 Die maximale Absenkung beträgt 24 dB, die Zeitkonstanten liegen bei 3 und 60 ms.
 Dazu kommt ein Tiefpass mit beweglicher Grenzfrequenz zwischen 2,8 und 6 kHz. Die
 zuschaltbare Rumpelsperre setzt bei 92 % der tiefsten Saitenfrequenz an. Der Regler
-**Stärke** begrenzt die Dämpfung. Die Anzeige im Fenster zeigt ihre aktuelle Aktivität
-in Prozent. MIDI und die trockene Geige umgehen diese Stufe.
+**Stärke** begrenzt die Dämpfung. Unter **03 Filter** steht die aktuelle Dämpfung
+in Prozent. MIDI und Solo Dry umgehen diese Stufe.
 
-### Diffuser Hall und Crazy-Grains (2.7)
+### Diffuser Hall und Crazy-Grains im Signalweg von 2.7
 
-`Harmonizer` und `OctaveShifter` teilen sich denselben Aufbau. Die Audioziele
+Dieser Abschnitt beschreibt die frühere Verschaltung für ältere Presets.
+Die heutige Bedienung steht unter [06 Effekte](#effekte31). Die Audioziele
 `fxAudioSolo` und `fxAudioHarmony` speisen gemeinsam `HarmonyEffects` vor dem Limiter.
 Bei beiden Zielen zusammen zählt der Live-Grundton nur einmal. Das Solo kommt aus dem
 Eingang des Direktwegs vor dem Krächz-Filter. Bei ausgeschaltetem Audio-Harmonizer ist
@@ -195,8 +197,8 @@ nur der Solo-Effekt zu hören. Der Direktton kommt ausschließlich über das Mon
 Die MIDI-Ziele `fxMidiSolo` und `fxMidiHarmony` steuern Zusatznoten und den Hallanteil
 (CC 91) im getrennten MIDI-Pfad. Alle vier Ziele gehören zum Sound-Preset.
 
-Der **Harmonie-Offset** wirkt zwischen 0 und −50 % auf die Amplitude der Begleitung.
-Beide Stimmenprozessoren unterscheiden auch bei Freeze zwischen dem Grundton und den
+Der frühere gemeinsame Offset wirkt zwischen 0 und −50 % auf die Amplitude der Begleitung.
+Der Harmonizer unterscheidet auch bei Freeze zwischen der gespielten Note und den
 verschobenen Stimmen. Zur Pegelmessung des Limiters dienen der volle Akkord vor dem
 Offset und das tatsächliche Signal nach den Effekten. Auf diese Weise gleicht der
 Limiter die Absenkung bei lauten Akkorden nicht wieder aus.
@@ -312,37 +314,25 @@ Version 2.4 behält diesen Ablauf und erweitert ihn (ausführlich in Kapitel 8.2
   geschieht das praktisch nie.
 - **Protokoll:** vier Werte pro Hop für die Diagnose-Aufnahme (Kapitel 5.13).
 
-## Double-String-Erkennung (Beta): `DoubleString`, `OctaveShifter` {#doublestring}
+## Solo und Akkorde im Effektweg {#effektwege}
 
-Mit „Double-String-Erkennung (Beta)“ (2.2, `doubleString`) sucht VioLogic nach einem **zweiten
-gleichzeitig gestrichenen Ton** (Doppelgriff). Die Periodenerkennung kann das nicht: Zwei Töne
-haben keine gemeinsame klare Periode (oder die gemeinsame Subharmonische). `core/DoubleString.*`
-arbeitet deshalb im Spektrum:
+Seit 3.0 stellt `Engine::mixBuses` vier getrennte Stereopaare bereit. Unter
+**Einstellungen → Audio** legst du fest, welche davon das Interface ausgibt.
+Ein Effekt kann nur eine der beiden Spuren oder beide bearbeiten.
 
-- Alle ~11 ms ein Spektrum der letzten 85 ms (unter C3 170 ms), FFT bis 2048 Punkte auf einem auf
-  ~11–12 kHz heruntergerechneten Signal; bis zu 64 Spektralspitzen (`kMaxPeaks`).
-- Gesucht werden zwei harmonische Reihen. Die zweite muss **eigene Teiltöne** haben, die nicht zur
-  ersten gehören – sonst ist sie nur ein Oberton. Deshalb findet das Verfahren keine Oktave und keine
-  Duodezime (alle Teiltöne der oberen sind schon Teiltöne der unteren); die Oktavfälle werden über
-  `kOctaveBits` gesondert behandelt.
-- **Zusammenspiel mit dem Tracker** (`Engine::analyseHop`, Schritt 11): Ein stabiles Paar, das der
-  Tracker nicht als eine Periode hört, wird ihm als *tiefere* Note gegeben; eine Schätzung bei der
-  gemeinsamen Subharmonischen wird durch den tiefsten gefundenen Ton ersetzt; wo das Spektrum die
-  Schätzung bestätigt, wird ihre Klarheit angehoben (2.3: der Tracker blieb bei Doppelgriffen oft
-  still).
-- **Ausgabe:** Der zweite Ton geht über R10 der Ausgabestufe, seit 2.3 wahlweise auf einem eigenen
-  Kanal („2. Ton auf“), damit MainStage ihn mit einer zweiten Instanz des Solo-Klangs spielen kann.
-- **Einschränkungen** (`DoubleString::restrict`): Sprung-Wächter aus, Harmonie nur Oktaven, kein MPE.
-- **Audio:** Für Doppelgriffe kann PSOLA keine Stimmen bilden. Im Double-String-Modus spielt deshalb
-  der **`OctaveShifter`** (`core/OctaveShifter.*`): Oktavstimmen (−24, −12, +12, +24) über
-  Verzögerungsleitungen mit Leseköpfen bei ¼ bis 4-facher Geschwindigkeit, mit
-  Raised-Cosine-Überblendung beim Springen der Köpfe, die ganze Perioden auseinander gehalten
-  werden; ohne Formantkorrektur, mit eigener Freeze-Schleife. Beim Umschalten blendet die Engine
-  20 ms über.
+| Ausgang | Abgriff |
+|---|---|
+| Solo Dry | Das Eingangssignal der Geige mit Eingangsverstärkung. Es bleibt auch bei Solo Freeze live. |
+| Solo Wet | Solosignal nach der Klangformung, dem möglichen Solo Freeze und den zugewiesenen Effekten. |
+| Akkorde Dry | Der erzeugte Akkord einschließlich des Mischanteils von Platz 01, vor den übrigen Effektplätzen. |
+| Akkorde Wet | Der Akkord nach den ihm zugewiesenen Effekten. |
 
-::: inferenz
-Dass Double-String als „Beta“ am selben Tag wie 2.2 ausgeliefert wurde, ist eine bewusste
-Entscheidung gewesen (CHANGELOG 2.2 und 2.3: „Beta“, „Reparatur“). Die Einschränkungen in `restrict`
-zeigen, wo das Verfahren an Grenzen stößt: Ein Doppelgriff in Terzen lässt sich spektral trennen,
-eine Oktave nicht, und eine diatonische Harmonie über zwei Tönen wäre musikalisch nicht eindeutig.
-:::
+`FxRack` verarbeitet Solo und Akkorde mit eigenen Puffern. Die vier frei belegbaren
+Plätze 02 bis 05 wirken nacheinander. Für die normale Stereosumme führt die Engine
+die beiden Wet-Signale zusammen und begrenzt gemeinsame Spitzen. Die einzelnen
+Ausgänge bleiben für die getrennte Mischung verfügbar.
+
+Bei **Audio → Solo + Akkorde** schließt der Phasenschutz zusätzlich den
+Effektrückweg von Solo. So kann etwa das Echo eines Delays nach dem Umschalten
+keine zweite Kopie der Geige auf den Ausgang legen. Die Einstellungen der
+Effekte bleiben dabei erhalten.

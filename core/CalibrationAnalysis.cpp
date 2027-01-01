@@ -55,7 +55,6 @@ Settings neutralised (const Settings& before) noexcept
     s.bowAssist = false;
     s.mpe = false;
     s.enabled = true;
-    s.doubleString = false;   // 2.2: its restrictions (no jump guard, octave voices only) would hide what is measured
     s.piezoTame = 0.0f;       // 2.4: the adaptive piezo EQ follows the note; the harmonizer is measured without it
     s.lowPresenceDb = 0.0f;
     return s;

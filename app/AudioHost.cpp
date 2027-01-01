@@ -102,9 +102,8 @@ AudioHost::Meters AudioHost::takeMeters() noexcept
         m.chordKeys[i] = mChordKeys[i].load();
 
     // 2.2
-    m.note2 = mNote2.load();
-    m.pitch2 = mPitch2.load();
     m.harmonyStepState = mHarmonyStepState.load();
+    m.soloStepState = mSoloStepState.load();
     m.artifactReduction = mArtifactReduction.load();
     m.jumpBlocked = mJumpBlocked.exchange (false);
     m.glissHeld = mGlissHeld.exchange (false);
@@ -380,7 +379,10 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
         else
         {
             engine.process (block, n, settings, events);
-            if (! buses.enabled && ! wetOnly && vmpPort.dry.load() && settings.enabled && firstOut != nullptr && input != nullptr && live == nullptr)
+            // The VMP monitor bypasses the engine's solo bus. Respect the
+            // same phase guard even while the audio chord bus is muted.
+            if (! buses.enabled && ! wetOnly && ! settings.audioSoloBlocked() && vmpPort.dry.load()
+                && settings.enabled && firstOut != nullptr && input != nullptr && live == nullptr)
                 for (int i = 0; i < n; ++i)
                 {
                     const float x = std::isfinite (block[i]) ? std::clamp (block[i], -1.0f, 1.0f) : 0.0f;
@@ -440,6 +442,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
     for (int i = 0; i < vm::scale::kMaxVoices; ++i)
         mTriad[i].store (meter.triad[i]);
     mTriadCount.store (meter.triadCount);
+    mSoloStepState.store (((uint64_t) meter.soloStep << 1) | ((meter.frozenNote >= 0 || meter.soloPending) ? 1u : 0u));
     mHarmonyStepState.store (((uint64_t) meter.harmonyStep << 1) | ((meter.harmonyFrozen || meter.harmonyPending) ? 1u : 0u));
     mArtifactReduction.store (meter.artifactReduction);
     mFrozenNote.store (meter.frozenNote);
@@ -459,8 +462,6 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
         mChordKeys[i].store (meter.chordKeys[i]);
 
     // 2.2: the timeline's fields; the two flags stay set until takeMeters()
-    mNote2.store (meter.note2);
-    mPitch2.store (meter.pitch2);
     if (meter.jumpBlocked)
         mJumpBlocked.store (true);
     if (meter.glissHeld)
@@ -647,6 +648,7 @@ void AudioHost::audioDeviceStopped()
     mTriadCount.store (0);
     mArtifactReduction.store (0.0f);
     mHarmonyStepState.store (0);
+    mSoloStepState.store (0);
     mFrozenNote.store (-1);
     mVoiced.store (false);
     mNote.store (-1);

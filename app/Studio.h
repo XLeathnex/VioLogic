@@ -2,6 +2,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 class MainComponent;
 class RackPanel;
+class TrackingPanel;
 
 class Studio final : public juce::Component
 {
@@ -11,6 +12,7 @@ public:
     void show (int tab);
     void sync();
     void meters (float, float, bool, float);
+    void soundMeters (float pitch, bool clipped, int openNote, int position, bool compared, float reduction);
     void resized() override;
     void paint (juce::Graphics&) override;
 private:
@@ -22,8 +24,9 @@ private:
     };
     MainComponent& app;
     Tab tabs[6];
-    juce::TextButton source, monitor, filters[3], roots[12], mute[10], diagnose;
-    juce::Slider hz[4], gain[10], pan[10];
+    juce::TextButton source, monitor, roots[12], mute[10], diagnose, channels, channelMode[2][2];
+    juce::Slider tolerance[2], offset[2], gain[10], pan[10];
+    std::unique_ptr<TrackingPanel> filters;
     std::unique_ptr<RackPanel> rack;
     using Rect = juce::Rectangle<int>;
     Rect body, chart;

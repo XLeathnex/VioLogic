@@ -18,7 +18,7 @@ namespace
         explicit Sample (const juce::Typeface::Ptr& face)
         {
             const juce::Font f (juce::FontOptions (face).withPointHeight (24.0f));
-            const juce::String text ("Harmonie Erkennung 440");
+            const juce::String text ("Akkorde Erkennung 440");
             width = juce::GlyphArrangement::getStringWidth (f, text);
 
             juce::Image image (juce::Image::ARGB, 420, 48, true);

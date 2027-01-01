@@ -36,7 +36,7 @@ public:
         std::function<juce::String()> stateText;
     };
 
-    /** The chord keyboard's chord ("Externe Chords"). */
+    /** The chord keyboard's chord ("Externe Akkorde"). */
     struct ExternalChord
     {
         bool used = false;               ///< the harmony source is Externe Chords

@@ -12,7 +12,7 @@ Beziehungen der Module untereinander.
 
 ```
 VioLogic/
-├── CMakeLists.txt        Projekt ViolinMIDI, VERSION 2.7.0, Optionen, Ziele core/tests/tools
+├── CMakeLists.txt        Projekt ViolinMIDI, VERSION 3.1.0, Optionen, Ziele core/tests/tools
 ├── core/                 Bibliothek violinmidi_core: Signalverarbeitung und Logik, ohne Abhängigkeiten
 ├── app/                  JUCE-App ViolinMIDI.app: Audio, MIDI, Fenster, Kamera, Updater
 ├── tests/                violinmidi_tests: eigener Test-Harness, synthetische Geigensignale
@@ -40,7 +40,7 @@ nur einen C++17-Compiler. So lassen sich Kern, Tests und Werkzeuge auch auf Linu
 ```
 cmake -S . -B build -DVIOLINMIDI_BUILD_APP=OFF -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j2
-./build/violinmidi_tests          # „274 test group(s) run, 0 failed“ (Stand 01.01.2027)
+./build/violinmidi_tests          # „263 test group(s) run, 0 failed“
 ```
 
 ::: warum
@@ -61,11 +61,11 @@ Alle gemeinsamen Typen stehen in `core/Types.h`. Drei davon tragen das ganze Pro
 
 ### `vm::Settings` – die Einstellungen als Wert
 
-`Settings` ist eine schlichte Struktur mit Voreinstellungen (rund 120 Felder): Tonhöhen-Modus
+`Settings` ist eine schlichte Struktur mit Voreinstellungen für Tonhöhen-Modus
 (`bendMode`), Dynamik, Ansprache (`response`), Pegelschwellen (`gateDb`, `gateOffDb`), Tonumfang,
 Kammerton, MIDI-Kanal, die Wächter (Oktave, Sprung, Brücke), Tonart und Filter, Harmonie, Voicings,
-Harmonizer (inklusive drei Kurven vom Typ `Curve`), Double-String, Leersaiten-Dämpfung, MPE,
-die MIDI-Schalter und die Freezes. Seit 2.4 kommen die Saitendaten des Einmessens (`stringCal[7]`,
+Harmonizer mit drei Kurven vom Typ `Curve`, Effektkette, Leersaiten-Dämpfung, MPE,
+die Einschaltmatrix und die Freeze-Modi. Seit 2.4 kommen die Saitendaten des Einmessens (`stringCal[7]`,
 `stringTone[7][2]`), die Parameter der Leersaiten-Unterdrückung, des Piezo-EQ und von Auto-Scale
 dazu.
 
@@ -105,7 +105,7 @@ Weil `process` nie über diese Kapazität hinaus schreibt, gibt es im Audio-Thre
 Für die Anzeige liefert die Engine nach jedem Hop einen Datensatz `Engine::Meter`: Pegel, Klarheit,
 erkannte Tonhöhe (`pitch`, als gebrochene MIDI-Note), die an das Instrument gesendete Tonhöhe
 (`outputPitch`), die klingende Note, die Harmonie-Noten (`triad[]`), der eingefrorene Ton, der
-Akkord der externen Akkorde, der zweite Ton (Double-String), die Stimmen des Audio-Harmonizers und
+externe Akkord, die Stimmen des Audio-Harmonizers und
 seit 2.3 die Ebenen der Zeitleiste: `midiOut`, `audioOut` und `silentWhy` (warum trotz Pegel nichts
 gesendet wird, `enum class Silent`). Seit 2.4 kommen dazu die Protokollwerte der
 Leersaiten-Unterdrückung (`bleedDecay`, `bleedOpenHz`, `bleedSumHz`, `bleedTargetHz`,
@@ -117,7 +117,7 @@ Lage (`toneOpen`, `tonePosition`, `toneIndex`, `toneSpectral`). In der App wande
 Für den Harmonizer gibt es eine zweite Struktur, `Harmonizer::Frame`: ob die Geige klingt und mit
 welcher Periode (`periodSamples`), die Abstände der Stimmen in Halbtönen (`semitones[]`), ein
 Zähler der Anschläge (`attack`), `revoice` (der Akkord hat sich bewegt, nicht die Melodie),
-`frozen`, `root` (Grundton in Harmonien), seit 2.3 `trackPeriod`, `refreeze` und `mute`. Die Engine
+`frozen`, `root` (Solostimme im Audio-Akkordkanal), seit 2.3 `trackPeriod`, `refreeze` und `mute`. Die Engine
 setzt diesen Rahmen einmal pro Hop (`Engine::updateHarmonizerFrame`); der Harmonizer liest ihn an
 der nächsten Hop-Grenze.
 
@@ -134,13 +134,13 @@ der nächsten Hop-Grenze.
   <text x="340" y="70" text-anchor="middle" font-size="9" fill="#5d626b">Filter, Hops, Reihenfolge, Messwerte</text>
   <g font-size="10">
   <rect x="20" y="110" width="140" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="90" y="127" text-anchor="middle" font-weight="600">PitchDetector</text><text x="90" y="141" text-anchor="middle" font-size="8.5" fill="#5d626b">NSDF, Leersaiten, SIMD</text>
-  <rect x="180" y="110" width="140" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="250" y="127" text-anchor="middle" font-weight="600">NoteTracker</text><text x="250" y="141" text-anchor="middle" font-size="8.5" fill="#5d626b">B1–B7, D1–D5, C1–C3</text>
-  <rect x="340" y="110" width="140" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="410" y="127" text-anchor="middle" font-weight="600">OutputStage</text><text x="410" y="141" text-anchor="middle" font-size="8.5" fill="#5d626b">R0–R10</text>
+  <rect x="180" y="110" width="140" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="250" y="127" text-anchor="middle" font-weight="600">NoteTracker</text><text x="250" y="141" text-anchor="middle" font-size="8.5" fill="#5d626b">B1–B7, D1–D4, C1–C3</text>
+  <rect x="340" y="110" width="140" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="410" y="127" text-anchor="middle" font-weight="600">OutputStage</text><text x="410" y="141" text-anchor="middle" font-size="8.5" fill="#5d626b">R0–R12</text>
   <rect x="500" y="110" width="160" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="580" y="127" text-anchor="middle" font-weight="600">Harmonizer</text><text x="580" y="141" text-anchor="middle" font-size="8.5" fill="#5d626b">TD-PSOLA, Ensemble, Limiter</text>
   <rect x="20" y="180" width="140" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="90" y="197" text-anchor="middle" font-weight="600">BleedGuard</text><text x="90" y="211" text-anchor="middle" font-size="8.5" fill="#5d626b">Leersaiten-Dämpfung</text>
-  <rect x="180" y="180" width="140" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="250" y="197" text-anchor="middle" font-weight="600">DoubleString</text><text x="250" y="211" text-anchor="middle" font-size="8.5" fill="#5d626b">FFT, zweiter Ton (Beta)</text>
+  <rect x="180" y="180" width="140" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="250" y="197" text-anchor="middle" font-weight="600">SoloFreeze</text><text x="250" y="211" text-anchor="middle" font-size="8.5" fill="#5d626b">Schleife für Solo Wet</text>
   <rect x="340" y="180" width="140" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="410" y="197" text-anchor="middle" font-weight="600">Scale.h · Chord</text><text x="410" y="211" text-anchor="middle" font-size="8.5" fill="#5d626b">Skalen, Voicings, Akkorde</text>
-  <rect x="500" y="180" width="160" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="580" y="197" text-anchor="middle" font-weight="600">OctaveShifter</text><text x="580" y="211" text-anchor="middle" font-size="8.5" fill="#5d626b">Oktaven für Double-String</text>
+  <rect x="500" y="180" width="160" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="580" y="197" text-anchor="middle" font-weight="600">FxRack</text><text x="580" y="211" text-anchor="middle" font-size="8.5" fill="#5d626b">Effekte für Solo und Akkorde</text>
   <rect x="340" y="240" width="140" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="410" y="257" text-anchor="middle" font-weight="600">ChordTracker</text><text x="410" y="271" text-anchor="middle" font-size="8.5" fill="#5d626b">Keyboard → Akkord, Kontext</text>
   <rect x="180" y="240" width="140" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="250" y="257" text-anchor="middle" font-weight="600">AudioGuards.h</text><text x="250" y="271" text-anchor="middle" font-size="8.5" fill="#5d626b">PitchGuard, CertainGate</text>
   <rect x="500" y="240" width="160" height="40" rx="5" fill="#f4f5f7" stroke="#47494e"/><text x="580" y="257" text-anchor="middle" font-weight="600">GlissDetector · ChordFreeze</text><text x="580" y="271" text-anchor="middle" font-size="8.5" fill="#5d626b">G1–G4, Step-Freeze</text>
@@ -167,7 +167,7 @@ der nächsten Hop-Grenze.
   </g>
   <rect x="20" y="368" width="640" height="78" rx="6" fill="#fbfbfc" stroke="#d6d9de"/>
   <text x="30" y="386" font-weight="600">Neben der Echtzeit-Kette</text>
-  <text x="30" y="404" font-size="9.5">calib::… (Calibration*.cpp) – Protokoll, Auswertung, Klangwerte, Bericht, Beispiele · Profiles – Geigen-/Sound-Presets</text>
+  <text x="30" y="404" font-size="9.5">calib::… (Calibration*.cpp) – Protokoll, Auswertung, Klangwerte, Bericht, Beispiele · Profiles – Geigen-, Sound- und Effekt-Presets</text>
   <text x="30" y="420" font-size="9.5">SettingsText – Text-Format und Grenzen aller Felder · StatusFeedback – Zustandsrückmeldung · DiagRing/DiagExport – Diagnose</text>
   <text x="30" y="436" font-size="9.5">SpscRing – lock-freie Ringpuffer · WavFile.h – WAV lesen/schreiben (Werkzeuge, Einmessen, Diagnose)</text>
 </svg>
@@ -183,11 +183,11 @@ der nächsten Hop-Grenze.
 | `OutputStage.h/.cpp` | `vm::OutputStage` | Filter, Harmonie, Freeze, MPE, Nachklingen, externe Akkorde | 1.3 (als Filter), 1.4 |
 | `Scale.h` | `vm::scale` | 13 Skalen, 13 Voicings, Stimmen-Masken, diatonische Stufen | 1.3/1.4/2.0 |
 | `Chord.h/.cpp`, `ChordTracker.h/.cpp` | `vm::chord`, `vm::ChordTracker` | Akkord-Erkennung, Akkord-Skalen, Tonart-Kontext, Keyboard-Zustand | 2.1 |
-| `ChordFreeze.h` | `vm::ChordFreeze` | Toggle/Step-Freeze-Logik (Taster lang/kurz) | 2.3 |
+| `ChordFreeze.h` | `vm::ChordFreeze` | Druck und Freigabe für Hold und Step | 2.3 |
 | `GlissDetector.h` | `vm::GlissDetector` | Glissando-Erkennung für die Glissando-Sperre (G1–G4) | 2.2 |
 | `AudioGuards.h` | `AudioPitchGuard`, `CertainGate` | gehörte Tonhöhe und Stummschaltung für den Harmonizer | 2.3 |
 | `Harmonizer.h/.cpp` | `vm::Harmonizer` | TD-PSOLA-Stimmen, Formant, High-Cut, Ensemble, Freeze-Loops, Limiter | 1.5, neu 2.0 |
-| `OctaveShifter.h/.cpp` | `vm::OctaveShifter` | Oktav-Stimmen für Double-String | 2.2 |
+| `SoloFreeze.h` | `vm::SoloFreeze` | Soloton aufnehmen, in einer Schleife halten und überblenden | 3.1 |
 | `BleedGuard.h/.cpp` | `vm::BleedGuard` | Leersaiten-Dämpfung (Kammfilter, zweiter Detektor); seit 2.4 eingemessene Saiten, Stärke, Abklingfenster, Re-Trigger, Summenfrequenz | 2.3, erweitert 2.4 |
 | `ArtifactGate.h` | `vm::ArtifactGate` | Periodizität, Tonhöhenstabilität, Flachheit und Eingangsfilter der Effektstimmen | 2.6 |
 | `HarmonyEffects.h/.cpp`, `HallPresets.h` | `vm::HarmonyEffects` | Stereo-Hall, Granulareffekte und vier Voreinstellungen | 2.6 |
@@ -199,10 +199,10 @@ der nächsten Hop-Grenze.
 | `Intonation.h/.cpp` | `vm::Intonation` | Zielton, vibratofreie Abweichung in Cent, Vibrato-Breite, temperiert oder rein | 2.4 |
 | `StringTone.h/.cpp` | `vm::tone`, `vm::StringToneEstimator` | Klang-Fingerabdruck einer Saite und Lage; Schätzung von Saite, Lage und String-Brightness-Index beim Spielen | 2.4 |
 | `PiezoEq.h/.cpp` | `vm::PiezoEq` | lagenabhängiger Piezo-EQ auf dem Eingang des Harmonizers (Glocke, High-Shelf, Präsenz) | 2.4 |
-| `DoubleString.h/.cpp` | `vm::DoubleString` | Spektrale Suche nach dem zweiten Ton | 2.2 (Beta) |
+| `EffectRack.h/.cpp`, `FxParameters.cpp` | `vm::FxRack`, `vm::fx` | Frei belegbare Effekte für Solo und Akkorde | 3.0 |
 | `Calibration*.{h,cpp}` | `vm::calib` | Einmessen: Protokoll, Analyse, Klang, Bericht, Text, Beispiele; 2.4 `CalibrationTone.cpp` (Saitendaten) | 2.1 |
 | `Profiles.h/.cpp` | `vm::profile` | Geigen-Preset/Sound-Preset-Werte, was beim Laden bleibt | 2.1/2.2 |
-| `SettingsText.h/.cpp` | `vm::settingsText` | `Settings` ↔ Text, Feldtabelle mit Grenzen | 1.4 |
+| `SettingsText.h/.cpp` | `vm::settingsfile` | `Settings` ↔ Text, Feldtabelle mit Grenzen | 1.4 |
 | `StatusFeedback.h/.cpp` | `vm::StatusFeedback` | welche zugewiesenen Schalter sich geändert haben | 2.2 |
 | `DiagRing.h`, `DiagExport.h` | `vm::diag` | 10-Minuten-Ringpuffer, Export als WAV/CSV/MIDI | 2.3 |
 | `Curve.h` | `vm::Curve` | Kurven mit bis zu 12 Punkten (Fritsch–Butland) | 2.0 |
@@ -219,8 +219,8 @@ Sie teilt sich in fünf Gruppen:
 |---|---|---|
 | **Start und Fenster** | `Main.cpp`, `WindowRoot.*`, `WindowLayout.*`, `SplashOverlay.*`, `Theme.*`, `Brand.*` | Programmstart, Kommandozeile, Fenster, eigener Vollbildmodus, Start-Animation, Farben |
 | **Audio und MIDI** | `AudioHost.*`, `AudioHostParts.h`, `AudioPanel.*`, `MidiRemote.*`, `ChordInput.*`, `OutputRouting.*` | Audio-Callback, virtueller MIDI-Port, MIDI-Lernen und Statusrückmeldung, Akkord-Keyboard, Ausgangskanäle |
-| **Bedienung** | `MainComponent.*`, `Params.*`, `Widgets.*`, `SettingsPanel.*`, `SettingsFields.*`, `TrackingPanel.*`, `VoicingPanel.*`, `CurveEditor.*`, `ChordPanel.*`, `MappingPanel.*`, `PerformanceView.*`, `PadHud.*`, `FreezeBadge.*`, `DescribedMenu.*`, `AboutPanel.*`, `AutoScalePanel.*` (2.4), `IntonationView.*` (2.4) | Hauptfenster, 75 MIDI-steuerbare Parameter, Live-Anzeige, Harmonizer-Fenster, Voicing-Matrix, Performance-Ansicht, Auto-Scale-Fenster, Intonationsanzeige |
-| **Speichern** | `SettingsStore.*`, `PresetStore.*`, `ProfileStore.*` | Einstellungsdatei, Presets 1–128, Geigen-/Sound-Presets |
+| **Bedienung** | `MainComponent.*`, `Studio.*`, `RackPanel.*`, `Params.*`, `Widgets.*`, `SettingsPanel.*`, `SettingsFields.*`, `TrackingPanel.*`, `VoicingPanel.*`, `CurveEditor.*`, `ChordPanel.*`, `MappingPanel.*`, `PerformanceView.*`, `PadHud.*`, `FreezeBadge.*`, `DescribedMenu.*`, `AboutPanel.*`, `AutoScalePanel.*` (2.4), `IntonationView.*` (2.4) | Hauptfenster, MIDI-steuerbare Parameter, Live-Anzeige, Effektplätze, Voicing-Matrix, Performance-Ansicht, Auto-Scale-Fenster, Intonationsanzeige |
+| **Speichern** | `SettingsStore.*`, `PresetStore.*`, `ProfileStore.*`, `FxPresets.*` | Einstellungsdatei, Presets 1–128, Geigen-, Sound- und Effekt-Presets |
 | **Peripherie** | `CameraTracker_mac.mm`, `CameraTracker_stub.cpp`, `CameraLogic.*`, `CameraMarker.*`, `CameraBow.*`, `CameraPanel.*`, `CameraSettings.h`, `CalibrationSession.*`, `CalibrationWizard.*`, `Diagnosis.*`, `DiagnosisPage.h`, `Updater.*`, `UpdatePolicy.*`, `UpdateManager.*`, `SelfTest.*`, `LayoutCheck.*` | Kamera (AVFoundation + Vision), Einmessen, Diagnose, Updates, Selbsttest |
 
 Einige App-Dateien sind bewusst **JUCE-frei** gehalten (`CameraLogic`, `CameraMarker`, `CameraBow`,
@@ -250,7 +250,7 @@ nicht, die OutputStage nicht den Harmonizer. Die Engine reicht die Ergebnisse we
 Die Stern-Struktur ist im Code nicht ausdrücklich begründet. Aus der Geschichte (Kapitel 7) lässt
 sich schließen, dass sie gewachsen ist, weil fast jede Version eine neue Stufe zwischen Erkennung und
 Ausgabe eingefügt hat (Tonart-Filter 1.3, Harmonie und Freeze 1.4, Harmonizer 1.5, externe Akkorde
-2.1, Double-String und Glissando-Sperre 2.2, Leersaiten-Dämpfung 2.3, Auto-Scale,
+2.1, Glissando-Sperre 2.2, Leersaiten-Dämpfung 2.3, Auto-Scale,
 Intonationsmessung und Saiten-Schätzer 2.4). Mit einer zentralen
 Reihenfolge lässt sich eine Stufe einfügen, ohne die Nachbarn zu ändern.
 :::

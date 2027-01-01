@@ -40,9 +40,10 @@ public:
                                       ///< voices anew (a new stroke on the same note), crossfading into a new layer
         bool  revoice = false;        ///< 2.1: the voices moved because the chord did (OutputStage R9d), not the
                                       ///< melody: the same number of voices glides in place. An attack wins.
-        bool  root = false;           ///< 2.2: the unison is part of the harmony (Settings::rootInHarmony): the
+        bool  root = false;           ///< 2.2: the unison is part of the harmony (the audio chord selector): the
                                       ///< violin itself, unprocessed, joins the voices in the wet sum (only with
-                                      ///< dryKill; otherwise it is already there). Not counted in `semitones`.
+                                      ///< dryKill; otherwise it is already there). A frozen chord loops the
+                                      ///< unison separately. It never uses a place in 'semitones'.
         // 2.3: step freezing (Chord Freeze)
         float trackPeriod = 0.0f;     ///< while frozen: the period of the tone played now (0 = none); the analysis
                                       ///< follows it, so a new take loops the tone as it is (the level stays the frozen tone's)
@@ -72,7 +73,7 @@ public:
         voice at its own target pitch), harmonyLevelCurve (at the pitch being
         played, on top of harmonyGainDb), harmonyTrimDb (the voices and the
         root, not the dry), ensemble, stereoSpread, harmonyGainDb, dryKill,
-        harmonyOffset and effects. (audioHarmony, vibratoCoupling, dropVoicing, rootInHarmony
+        audioOffset() and effects. (audioHarmony, vibratoCoupling, dropVoicing, audioIncludesSolo()
         and glissLock are the caller's business: it decides whether to call
         this at all and where the voices lie.)
 

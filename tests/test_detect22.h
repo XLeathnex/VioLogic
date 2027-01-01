@@ -220,7 +220,7 @@ void detectOnsetOctave()
 
 //==============================================================================
 // jumpHeld() and D5: the double-string detection turns the jump guard off.
-void detectJumpHeldDoubleString()
+void detectJumpHeld()
 {
     auto run = [] (const vm::Settings& s, int* heldHops)
     {
@@ -255,19 +255,7 @@ void detectJumpHeldDoubleString()
     const Events p = run (plain, &heldPlain);
     check (heldPlain == 0, "jumpHeld() true %d hops without the jump guard", heldPlain);
 
-    vm::Settings dbl = guarded;
-    dbl.doubleString = true;
-    int heldDbl = 0;
-    const Events d = run (dbl, &heldDbl);
-    check (heldDbl == 0, "jumpHeld() true %d hops with the double-string detection", heldDbl);
-    check (t2Same (d, p), "double-string detection: the jump guard still acted");
     check (! t2Same (g, p), "the jump guard did nothing in this scenario");
-
-    // doubleString off: exactly the guarded behaviour
-    vm::Settings dblOff = guarded;
-    dblOff.doubleString = false;
-    int heldOff = 0;
-    check (t2Same (run (dblOff, &heldOff), g), "doubleString = false changed the jump guard");
 }
 
 //==============================================================================

@@ -245,8 +245,6 @@ const std::vector<Field>& table()
         flag   ("rootInHarmony", &E::rootInHarmony),
         flag   ("glissLock",     &E::glissLock),
         number ("harmonyTrimDb", &E::harmonyTrimDb, -24.0, 12.0),
-        flag   ("doubleString",  &E::doubleString),
-        whole  ("doubleChannel", &E::doubleChannel, 0, 16),   // 2.3
         flag   ("midiMain",      &E::midiMain),      // 2.2: MIDI outputs
         flag   ("midiHarmony",   &E::midiHarmony),
         // since 2.3
@@ -294,6 +292,8 @@ const std::vector<Field>& table()
         flag   ("fxMidiHarmony",    &E::fxMidiHarmony),
         number ("grainDucking",     &E::grainDucking, 0.0, 1.0),
         number ("freezeGraceMs",    &E::freezeGraceMs, 0.0, 300.0),
+        flag   ("freezeSoloStepMode", &E::freezeSoloStepMode),
+        number ("freezeSoloGraceMs", &E::freezeSoloGraceMs, 0.0, 300.0),
         // 2.6: Smart Voicing
         flag   ("smartVoicing",     &E::smartVoicing),
         choice ("smartChord",       &E::smartChord, static_cast<int> (SmartChord::Count)),
@@ -358,6 +358,12 @@ const std::vector<Field>& table()
         number ("preNotchHz", &E::preNotchHz, 40, 120),
         number ("preNotchQ", &E::preNotchQ, 2, 40),
         flag   ("slot1Enabled", &E::slot1Enabled),
+        flag   ("splitChordChannels", &E::splitChordChannels),
+        flag   ("audioChordsWithSolo", &E::audioChordsWithSolo),
+        number ("audioChordsOffset", &E::audioChordsOffset, -0.5, 0),
+        flag   ("formantEnabled", &E::formantEnabled),
+        flag   ("hiCutEnabled", &E::hiCutEnabled),
+        flag   ("levelCurveEnabled", &E::levelCurveEnabled),
     });
     return list;
 }
@@ -616,7 +622,7 @@ bool stringToneFromText (const std::string& value, Settings& into)
 bool fromText (const std::string& text, Settings& into, std::vector<std::string>* unknown)
 {
     bool ok = true, hasVoices = false, hasGateOff = false, hasSource = false;
-    bool hasSpace = false, hasRouting = false;
+    bool hasSpace = false, hasRouting = false, has31 = false, hasRumble = false;
     int voicesOf = -1;   // missing: the voices belong to no voicing (1.5 knows neither key)
 
     std::istringstream lines (text);
@@ -652,6 +658,8 @@ bool fromText (const std::string& text, Settings& into, std::vector<std::string>
             f->set (into, f->type == Field::Type::Flag ? (std::abs (v) >= 1.0 ? 1.0 : 0.0) : std::clamp (v, f->low, f->high));
             hasSpace |= key == "grainSpace";
             hasRouting |= key == "fxAudioSolo";
+            has31 |= key == "splitChordChannels";
+            hasRumble |= key == "artifactRumble";
             hasGateOff = hasGateOff || key == "gateOffDb";
             hasSource = hasSource || key == "harmonySource";
         }
@@ -690,6 +698,8 @@ bool fromText (const std::string& text, Settings& into, std::vector<std::string>
     }
 
     // The rules of the settings file for data of older versions (app/SettingsFields.cpp, load()).
+    if (hasRumble && ! has31 && ! into.artifactGate)
+        into.artifactRumble = false;
     if (hasSpace && ! hasRouting)
         into.grainSpace *= 0.30f;   // 2.6 full send is now the lower 30% of Space
     if (! hasVoices)

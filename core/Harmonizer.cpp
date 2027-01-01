@@ -195,6 +195,9 @@ namespace
 //==============================================================================
 struct Harmonizer::Impl
 {
+    // A held unison needs its own grain stream. The ten companion slots
+    // and their mixer indices are identical before and during Freeze.
+    static constexpr int kLayerVoices = kMaxVoices + 1;
     struct Mark
     {
         double pos = 0.0;       // absolute input sample index (fractional)
@@ -263,7 +266,7 @@ struct Harmonizer::Impl
         double fadeX = 0.0, fadeInc = 0.0;
         int maxDelay = 0, drain = 0;     // longest delay of its voices; samples left while draining
         bool dryRoot = false;            // 2.2: the violin itself is the root of this chord (Frame::root)
-        Voice voices[kMaxVoices];
+        Voice voices[kLayerVoices];
     };
 
     // --- configuration
@@ -290,7 +293,7 @@ struct Harmonizer::Impl
     int pendingHops = 0;
     bool sounding = false, frozen = false;
     int prevCount = 0;
-    float prevSemis[kMaxVoices] = {};
+    float prevSemis[kLayerVoices] = {};
     int live = -1;
     unsigned lastAttack = 0;      // Frame::attack of the previous frame
     unsigned lastRefreeze = 0;    // 2.3: Frame::refreeze of the previous frame
@@ -329,6 +332,7 @@ struct Harmonizer::Impl
     float offsetGain = 1;
     float rootGain = 0.0f, rootRise = 0.001f;
     float comparison = 0.0f, changeStep = 0.0f;
+    float cutMix = 1.0f, formantMix = 1.0f;
     bool wasSplit = false;
 
     //==========================================================================
@@ -354,7 +358,7 @@ struct Harmonizer::Impl
 
         delaySize = (int) nextPow2 ((uint32_t) std::ceil (kEnsembleMaxDelayMs * 0.001 * fs) + 4);
         delayMask = (uint32_t) delaySize - 1;
-        delayBuf.assign ((size_t) kLayers * kMaxVoices * (size_t) delaySize, 0.0f);
+        delayBuf.assign ((size_t) kLayers * kLayerVoices * (size_t) delaySize, 0.0f);
 
         const uint32_t capSize = nextPow2 ((uint32_t) (kCaptureSec * fs) + 64);
         for (Capture& c : caps)
@@ -795,7 +799,8 @@ struct Harmonizer::Impl
         l.maxDelay = l.drain = 0;
         l.dryRoot = root;
         const float src = sourceNote (l);
-        for (int i = 0; i < kMaxVoices; ++i)
+        // Keep the 3.0 ensemble seed sequence for ordinary chords.
+        for (int i = 0; i < std::max (count, kMaxVoices); ++i)
         {
             Voice& v = l.voices[i];
             v.semis = i < count ? semis[i] : 0.0f;
@@ -849,12 +854,15 @@ struct Harmonizer::Impl
         if (followLive)
             period = (double) in.trackPeriod;
         int count = std::min (std::max (in.voiceCount, 0), kMaxVoices);
-        float semis[kMaxVoices] = {};
+        float semis[kLayerVoices] = {};
         for (int i = 0; i < count; ++i)
         {
             const float s = in.semitones[i];
             semis[i] = std::isfinite (s) ? std::min (kMaxSemis, std::max (-kMaxSemis, s)) : 0.0f;
         }
+
+        if (in.frozen && in.root)
+            semis[count++] = 0.0f;
 
         // --- octave errors: a big jump of the period must last a few hops
         bool jumpPending = false;   // 2.3
@@ -887,10 +895,10 @@ struct Harmonizer::Impl
         // 2.3: while such a jump is not yet believed, the voices keep the intervals that belong to the
         // period still in use (they came with the jump and were measured from it: a wrong shift, and a
         // new layer for every stray hop)
-        if (jumpPending && tracking && sounding && ! in.frozen)
+        if (jumpPending && tracking && sounding && ! in.frozen && ! frozen)
         {
             count = prevCount;
-            for (int i = 0; i < kMaxVoices; ++i)
+            for (int i = 0; i < kLayerVoices; ++i)
                 semis[i] = prevSemis[i];
         }
 
@@ -912,7 +920,7 @@ struct Harmonizer::Impl
             change = true;
 
         // 2.2: the violin joining as the root (or leaving) is a change of chord
-        const bool root = in.root;
+        const bool root = in.root && ! in.frozen;
         const bool rootChange = root != prevRoot;
         if (rootChange)
             change = true;
@@ -1064,7 +1072,7 @@ struct Harmonizer::Impl
         prevRoot = root;
         rootLive = root && sounding && ! frozen;
         rootFall = (float) (sounding ? dryStep : 1.0 / (kStopFadeMs * 0.001 * fs));
-        for (int i = 0; i < kMaxVoices; ++i)
+        for (int i = 0; i < kLayerVoices; ++i)
             prevSemis[i] = i < count ? semis[i] : 0.0f;
     }
 
@@ -1094,7 +1102,7 @@ struct Harmonizer::Impl
 
     float* delayLine (int layer, int voice) noexcept
     {
-        return delayBuf.data() + ((size_t) layer * kMaxVoices + (size_t) voice) * (size_t) delaySize;
+        return delayBuf.data() + ((size_t) layer * kLayerVoices + (size_t) voice) * (size_t) delaySize;
     }
 
     /** Starts the next grain of a voice if it is due. Returns false when nothing is due. */
@@ -1110,7 +1118,7 @@ struct Harmonizer::Impl
         // ensemble detune: a slow sine, its phase from the output clock
         const double cents = ensemble * v.lfoDepth * std::sin (v.lfoPhase + 2.0 * kPi * v.lfoRate * t / fs);
         double r = std::exp2 ((double) v.semis / 12.0 + cents / 1200.0);
-        double f = v.unison ? 1.0 : std::pow (r, 1.0 - v.bodyKeep);
+        double f = v.unison ? 1.0 : std::pow (r, 1.0 - v.bodyKeep * formantMix);
         f = std::min (4.0, std::max (0.25, f));
 
         Capture* c = loop ? &caps[l.capture] : nullptr;
@@ -1233,13 +1241,13 @@ struct Harmonizer::Impl
 
         auto clampf = [] (float x, float lo, float hi) { return std::isfinite (x) ? std::min (hi, std::max (lo, x)) : lo; };
         ensemble  = (double) clampf (s.ensemble, 0.0f, 1.0f);
-        const float offsetTarget = 1 + clampf (s.harmonyOffset, -0.5f, 0);
+        const float offsetTarget = 1 + clampf (s.audioOffset(), -0.5f, 0);
         if (split != wasSplit)
             effects.reset();
         wasSplit = split;
         const bool fx = ! split && ! s.rackEnabled && effects.configure (s);
         const float spread = clampf (s.stereoSpread, 0.0f, 1.0f);
-        const float dryTarget = s.dryKill ? 0.0f : 1.0f;
+        const float dryTarget = s.dryKill || s.audioSoloBlocked() ? 0.0f : 1.0f;
         // 2.2: the trim acts on what the voices are made from (and the root they bring), not on the dry violin
         const float trimTarget = (float) std::pow (10.0, (double) clampf (s.harmonyTrimDb, -24.0f, 12.0f) / 20.0);
 
@@ -1268,12 +1276,14 @@ struct Harmonizer::Impl
         const float keyNote = keyPeriod > 0.0 ? noteOfPeriod (keyPeriod) : curve::kLowNote;   // 2.3: keyPeriod
         const float gainDb = clampf (s.harmonyGainDb, -200.0f, 6.0f);
         const float gainTarget = gainDb <= -60.0f ? 0.0f
-                               : (float) std::pow (10.0, (double) (gainDb + curve::levelDbAt (levelC, keyNote)) / 20.0);
+                               : (float) std::pow (10.0, (double) (gainDb + (s.levelCurveEnabled ? curve::levelDbAt (levelC, keyNote) : 0.0f)) / 20.0);
 
         const double cutSmooth = 1.0 - std::exp (-(double) numSamples / (kHiCutSmoothMs * 0.001 * fs));
         if (firstBlock)
         {
             comparison = s.harmonizerB ? 1.0f : 0.0f;
+            cutMix = s.hiCutEnabled ? 1.0f : 0.0f;
+            formantMix = s.formantEnabled ? 1.0f : 0.0f;
             offsetGain = offsetTarget;
             gain = gainTarget;
             dryGain = dryTarget;
@@ -1299,8 +1309,9 @@ struct Harmonizer::Impl
                 const float width = n == 1 ? 0.5f : (float) ((i >> 1) + 1) / (float) pairs;
                 Voice& v = l.voices[i];
                 const float automatic = spread * width * ((i & 1) == 0 ? -1.0f : 1.0f);
-                const float pan = v.unison ? automatic : companion::pan (s, i, automatic);
-                const float level = v.unison ? 1.0f : companion::gain (s, i);
+                const bool independent = v.unison || i >= kMaxVoices;
+                const float pan = independent ? automatic : companion::pan (s, i, automatic);
+                const float level = independent ? 1.0f : companion::gain (s, i);
                 const double theta = ((double) pan + 1.0) * 0.25 * kPi;
                 const float tl = level * (float) (std::sqrt (2.0) * std::cos (theta));
                 const float tr = level * (float) (std::sqrt (2.0) * std::sin (theta));
@@ -1314,6 +1325,7 @@ struct Harmonizer::Impl
                 const float ramp = v.customMix ? (float) std::min (1.0, numSamples / (0.005 * fs)) : 1.0f;
                 v.dL = (tl - v.gL) * inv * ramp;
                 v.dR = (tr - v.gR) * inv * ramp;
+                if (s.hiCutEnabled && cutMix <= 0.0f) v.cut.reset();
                 updateTone (v, src, cutSmooth);
             }
         }
@@ -1323,8 +1335,13 @@ struct Harmonizer::Impl
             const float raw = input[i];
             const float wetInput = std::isfinite (raw) ? raw : 0.0f;
             const float dry = dryInput ? (std::isfinite (dryInput[i]) ? dryInput[i] : 0) : wetInput;
-            comparison = s.harmonizerB ? std::min (1.0f, comparison + changeStep)
-                                       : std::max (0.0f, comparison - changeStep);
+            const auto glide = [this] (float current, bool enabled)
+            {
+                return enabled ? std::min (1.0f, current + changeStep) : std::max (0.0f, current - changeStep);
+            };
+            comparison = glide (comparison, s.harmonizerB);
+            formantMix = glide (formantMix, s.formantEnabled);
+            cutMix = glide (cutMix, s.hiCutEnabled);
             offsetGain += (offsetTarget - offsetGain) * (float) gainCoeff;
             if (differs (trim, trimTarget))
             {
@@ -1398,8 +1415,11 @@ struct Harmonizer::Impl
                                 break;
                         y = voiceSample (v) * layerGain;
                     }
-                    if (! v.unison)
-                        y = (float) v.cut.process ((double) y);
+                    if (! v.unison && cutMix > 0.0f)
+                    {
+                        const float low = (float) v.cut.process ((double) y);
+                        y = cutMix >= 1.0f ? low : y + cutMix * (low - y);
+                    }
 
                     if (v.delay > 0)
                     {

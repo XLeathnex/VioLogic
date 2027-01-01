@@ -50,7 +50,7 @@
 // D4  Within 40 ms of a note's start, an octave correction downwards to an
 //     estimate of clarity 0.98 or more, clearly above the start's, bypasses the
 //     octave and the jump guards (an attack that began on an overtone).
-// D5  Settings::doubleString: the jump guard is off.
+// D5  Retired in 3.1.
 // D6  A rise already accepted as a fresh stroke by D3 or B6 is not tested
 //     against the stricter same-pitch tail threshold for a second time.
 // D7  A fast attack crossing In and rapidly decaying above Out may finish

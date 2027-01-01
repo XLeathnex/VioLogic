@@ -22,7 +22,7 @@ public:
         is outside the dead zone right now. Called with every camera frame. */
     void setState (float x, float y, bool active);
 
-    /** What the two axes control, e.g. "CC 1", "Harmonie-Mix", "aus". */
+    /** What the two axes control, e.g. "CC 1", "Akkord-Mix", "aus". */
     void setAxisNames (const juce::String& x, const juce::String& y);
 
     /** The size the HUD is made for. With less room it shrinks to fit; with

@@ -152,13 +152,13 @@ namespace
 
     const char* const kTargetXTip =
         "Wohin die seitliche Bewegung der Schnecke geht: ein beliebiger MIDI-Controller (CC 0 bis 127) oder der "
-        "Harmonie-Mix, der die Harmoniestimmen zwischen leise (0 %) und der eingestellten Lautst\xc3\xa4rke (100 %) "
+        "Akkord-Mix, der die Akkordstimmen zwischen leise (0 %) und der eingestellten Lautst\xc3\xa4rke (100 %) "
         "blendet. Rechts au\xc3\x9f" "erhalb des Ovals w\xc3\xa4" "chst der Wert, links davon sinkt er. Die Prozentzahl "
         "dar\xc3\xbc" "ber zeigt, wo er gerade steht.";
 
     const char* const kTargetYTip =
         "Wohin das Heben und Senken der Schnecke geht: ein beliebiger MIDI-Controller (CC 0 bis 127) oder der "
-        "Harmonie-Mix, der die Harmoniestimmen zwischen leise (0 %) und der eingestellten Lautst\xc3\xa4rke (100 %) "
+        "Akkord-Mix, der die Akkordstimmen zwischen leise (0 %) und der eingestellten Lautst\xc3\xa4rke (100 %) "
         "blendet. Oberhalb des Ovals w\xc3\xa4" "chst der Wert, unterhalb sinkt er. Die Prozentzahl dar\xc3\xbc" "ber "
         "zeigt, wo er gerade steht.";
 
@@ -185,7 +185,7 @@ namespace
         "F\xc3\xbcnftel des Bildes au\xc3\x9f" "erhalb des Ovals; n\xc3\xa4her daran wandert der Wert langsamer.";
 
     const char* const kGestureTip =
-        "Kopf-Gesten: Nicken und Kopfsch\xc3\xbctteln schalten freih\xc3\xa4ndig Harmonie, Halten, Presets oder die "
+        "Kopf-Gesten: Nicken und Kopfsch\xc3\xbctteln schalten freih\xc3\xa4ndig Akkorde, Halten, Presets oder die "
         "Erkennung, w\xc3\xa4hrend beide H\xc3\xa4nde an der Geige sind.";
 
     const char* const kNodTip =
@@ -251,7 +251,7 @@ namespace
 
     const char* const kBowTip =
         "Erkennt den Richtungswechsel deiner Bogenhand (Ab-/Aufstrich) \xc3\xbc" "ber die Kamera: Wechselt die Tonh\xc3\xb6he, springt "
-        "die Harmonie sauber mit; bleibt der Ton gleich, wird er beim Bogenwechsel rhythmisch neu angeschlagen "
+        "die Akkorde sauber mit; bleibt der Ton gleich, wird er beim Bogenwechsel rhythmisch neu angeschlagen "
         "(Re-Trigger).";
 
     const char* const kBowThresholdTip =
@@ -285,7 +285,7 @@ namespace
     const char* const kTabTips[] = { kPadTip, kPipetteTip, kGesturesTabTip, kBowTip };
 
     // The actions, in the order of CameraSettings::Action.
-    const char* const kActionNames[] = { "Keine Aktion", "Harmonie an/aus", "Solo halten", "Harmonie halten",
+    const char* const kActionNames[] = { "Keine Aktion", "Akkorde an/aus", "Solo halten", "Akkorde halten",
                                          "N\xc3\xa4" "chstes Preset", "Vorheriges Preset", "Erkennung an/aus" };
     static_assert (sizeof (kActionNames) / sizeof (kActionNames[0]) == CameraSettings::numActions, "one name per action");
 
@@ -294,7 +294,7 @@ namespace
     static_assert (cam::PadTracker::numResponses == 3, "one segment per response curve");
 
     //==========================================================================
-    // The target lists: 1 "Kein Ziel", 2 "Harmonie-Mix", then CC 0 .. 127 as 3 .. 130.
+    // The target lists: 1 "Kein Ziel", 2 "Akkord-Mix", then CC 0 .. 127 as 3 .. 130.
     int idForTarget (int target) noexcept
     {
         if (target == CameraSettings::targetHarmonyMix)
@@ -335,7 +335,7 @@ namespace
     juce::String hudName (int target)
     {
         if (target == CameraSettings::targetHarmonyMix)
-            return "Harmonie-Mix";
+            return "Akkord-Mix";
         if (target >= 0 && target <= 127)
             return "CC " + juce::String (target);
         return "aus";
@@ -736,7 +736,7 @@ void CameraPanel::fillActionList (juce::ComboBox& box)
 void CameraPanel::fillTargetList (juce::ComboBox& box)
 {
     box.addItem ("Kein Ziel", idForTarget (CameraSettings::targetNone));
-    box.addItem ("Harmonie-Mix", idForTarget (CameraSettings::targetHarmonyMix));
+    box.addItem ("Akkord-Mix", idForTarget (CameraSettings::targetHarmonyMix));
     box.addSeparator();
 
     for (int cc = 0; cc <= 127; ++cc)

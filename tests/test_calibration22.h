@@ -185,17 +185,15 @@ void calib22Protocol()
     const auto in = cal::Instrument::withStrings (4);
     const auto normal = cal::protocol (in);
     const auto pro = cal::protocol (in, true);
-    // 2.4: the 3rd position (Step value 9) is step 8 on the page, the double stops step 9
-    check (pro.size() == normal.size() + 3 && cal::lastStep (normal) == 9 && cal::lastStep (pro) == 9
-           && cal::stepCount (normal) == 8 && cal::stepCount (pro) == 9,
-           "Profimodus: three double-stop takes, step 8 (%zu vs %zu)", pro.size(), normal.size());
-    check (cal::takeName (pro.back(), in) == "s8-doppel-terz-sexte" && cal::takeName (pro[pro.size() - 3], in) == "s8-doppel-quinte",
-           "double-stop names");
-    const auto oct = cal::doubleStopOf (pro[pro.size() - 2], in);
-    check (oct.count == 1 && oct.low[0] == 55 && oct.high[0] == 67, "the octave: G3 + G4");
-    check (cal::instruction (pro.back(), in).find ("Sexte") != std::string::npos, "step 8 instruction");
-
-    // the flow ends after step 8 in Profimodus, after step 7 otherwise
+    check (pro.size() == normal.size() && cal::lastStep (normal) == 9 && cal::lastStep (pro) == 9
+           && cal::stepCount (normal) == 8 && cal::stepCount (pro) == 8,
+           "Profimodus skips retired Double takes (%zu vs %zu)", pro.size(), normal.size());
+    cal::TakeId archived;
+    archived.step = cal::Step::doubleStop;
+    archived.variant = 1;
+    const auto oct = cal::doubleStopOf (archived, in);
+    check (oct.count == 1 && oct.low[0] == 55 && oct.high[0] == 67, "archived octave: G3 + G4");
+    archived.variant = 0;
     for (int mode = 0; mode < 2; ++mode)
     {
         cal::detail::TakeFlow f;
@@ -209,7 +207,7 @@ void calib22Protocol()
             if (! f.complete() && f.next())
                 ++steps;
         }
-        check (f.complete() && steps == (mode == 1 ? 9 : 8), "mode %d: complete after %d steps", mode, steps);   // 2.4: + the 3rd position
+        check (f.complete() && steps == 8, "mode %d: complete after %d steps", mode, steps);   // 2.4: + the 3rd position
     }
 
     // the live counter: a double stop counts as a steady tone, whatever note the detector follows
@@ -218,7 +216,7 @@ void calib22Protocol()
         Synth s (fs, 31);
         const auto sig = s.render ({ rest (0.3), tone (50, 3.6, -20.0, 0.03), rest (0.3) }, Timbre());   // the common period of D4 + A4
         cal::LiveCounter lc;
-        lc.begin (pro[pro.size() - 3], in, fs, -85.0f);
+        lc.begin (archived, in, fs, -85.0f);
         for (size_t pos = 0; pos < sig.samples.size(); pos += 512)
             lc.push (sig.samples.data() + pos, (int) std::min<size_t> (512, sig.samples.size() - pos));
         check (lc.progress().done && lc.progress().wrongNotes == 0, "double stop: done (%.1f s), no wrong notes (%d)",
@@ -337,19 +335,12 @@ void calib22LevelCurve()
         return same;
     };
 
-    // neutralised and the probes switch Double-String off (its restrictions would hide what is measured)
     vm::Settings ds;
-    ds.doubleString = true;
     ds.jumpGuard = true;
-    check (! cal::neutralised (ds).doubleString && ! cal::detail::probeBase (ds, 55).doubleString,
-           "neutralised and probeBase: doubleString off");
     check (cal::neutralised (ds).jumpGuard, "neutralised keeps the jump guard the search starts from");
 
-    // G and D with the harmony on; the loaded Sound-Preset has Double-String on and the Geigen-Preset an
-    // old level curve; a double stop is recorded too (Profimodus step 8, only stored)
     vm::Settings before;
     before.triad = true;
-    before.doubleString = true;
     const vm::Curve old = vm::curve::make ({ { 55.0f, 6.0f }, { 62.0f, -5.0f } });
     before.harmonyLevelCurve = old;
     auto in = calSoundSession (false, before);
@@ -365,16 +356,16 @@ void calib22LevelCurve()
     const auto r = calRun (in);
     check (r.ok && r.soundMeasured, "the session is analysed");
 
-    // Double-String in the Sound-Preset changes nothing: the same values as without it
+    // A legacy double-stop take changes nothing: the same values as without it
     cal::Inputs inOff = in;
-    inOff.before.doubleString = false;
+    inOff.takes.pop_back();
     const auto rOff = calRun (inOff);
-    check (r.soundVoices == 2 && rOff.soundVoices == 2, "the harmonizer is measured with its 2 voices, not the octave shifter (%d / %d)",
+    check (r.soundVoices == 2 && rOff.soundVoices == 2, "the harmonizer is measured with its 2 voices (%d / %d)",
            r.soundVoices, rOff.soundVoices);
     check (vm::sameProfileValues (r.detectionAfter, rOff.detectionAfter) && r.soundAfter.level == rOff.soundAfter.level
                && r.soundAfter.formant == rOff.soundAfter.formant && std::abs (r.soundAfter.harmonyGainDb - rOff.soundAfter.harmonyGainDb) < 1.0e-6f
                && r.after.notes == rOff.after.notes && r.findings.size() == rOff.findings.size(),
-           "Double-String in the Sound-Preset: the same result as without it");
+           "A legacy double-stop take: the same result as without it");
 
     // the measured curve: one point per played string, carried by the profile values too
     const auto* g = calChange (r, "harmonyLevelCurve@55");

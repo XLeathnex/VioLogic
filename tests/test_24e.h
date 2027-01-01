@@ -695,46 +695,4 @@ void stringData24Absolute()
     check (r.detectionAfter.stringCal[cal::kMaxStrings - 5].openHz == 0.0f, "the skipped C string has no value");
 }
 
-// review 2.4: switching double-string mode cross-fades the outgoing processor; it goes on getting the EQ'd input,
-// so the fade has no step in it with the piezo EQ on
-void piezoEq24ModeFade()
-{
-    const double fs = 48000.0;
-    Synth synth (fs, 4);
-    Timbre bright;
-    bright.rolloff = 0.7;
-    const Signal sig = synth.render ({ rest (0.2), tone (81, 1.6), rest (0.2) }, bright, -80.0);
-    const size_t toggleAt = (size_t) (0.9 * fs) / 64 * 64;
-    for (int dir = 0; dir < 2; ++dir)
-        for (int pass = 0; pass < 3; ++pass)
-        {
-            const float tame = pass == 0 ? 0.0f : (pass == 1 ? 0.65f : 1.0f);
-            const float pres = pass == 0 ? 0.0f : (pass == 1 ? 2.0f : 6.0f);
-            vm::Settings s = baseSettings();
-            s.audioHarmony = true;
-            s.piezoTame = tame;
-            s.lowPresenceDb = pres;
-            vm::Engine engine;
-            engine.prepare (fs);
-            vm::MidiEventList ev;
-            ev.reserve ((size_t) engine.maxEventsFor (64));
-            std::vector<float> out, l (64), r (64);
-            for (size_t pos = 0; pos + 64 <= sig.samples.size(); pos += 64)
-            {
-                ev.clear();
-                s.doubleString = dir == 0 ? pos >= toggleAt : pos < toggleAt;
-                engine.process (sig.samples.data() + pos, 64, s, ev, l.data(), r.data());
-                out.insert (out.end(), l.begin(), l.end());
-            }
-            double before = 0.0, at = 0.0;
-            for (size_t i = toggleAt - (size_t) (0.05 * fs); i < toggleAt - 1; ++i)
-                before = std::max (before, (double) std::abs (out[i + 1] - out[i]));
-            for (size_t i = toggleAt - 1; i < toggleAt + 4; ++i)
-                at = std::max (at, (double) std::abs (out[i + 1] - out[i]));
-            info ("%s, tame %.2f presence %.1f: largest step before %.4f, at the switch %.4f", dir == 0 ? "on" : "off", tame, pres, before, at);
-            check (before > 0.0 && at <= 1.3 * before, "no step at the switch (%s, tame %.2f): %.4f against %.4f",
-                   dir == 0 ? "on" : "off", tame, at, before);
-        }
-}
-
 } // namespace

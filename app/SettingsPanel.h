@@ -17,7 +17,8 @@ class SettingsPanel final : public juce::Component,
 public:
     SettingsPanel (juce::AudioDeviceManager& deviceManager, UpdateManager& updateManager, MidiRemote& remote, int page = 0,
                    DiagnosisRecorder* diagnosis = nullptr, juce::Component* vmp = nullptr,
-                   juce::Component* midiMonitor = nullptr, BusPanel* buses = nullptr);
+                   juce::Component* midiMonitor = nullptr, BusPanel* buses = nullptr,
+                   juce::ComboBox* soloChannel = nullptr, juce::ComboBox* chordsChannel = nullptr);
     ~SettingsPanel() override;
 
     void paint (juce::Graphics&) override;
@@ -45,6 +46,9 @@ private:
     std::unique_ptr<BusPanel> router;
     juce::Viewport devices;
     MappingPanel mapping;
+    // The main editor owns both choices, including their MIDI bindings.
+    juce::ComboBox* channels[2];
+    juce::Label channelNames[2];
     std::unique_ptr<DiagnosisPage> diagnosisPage;   // 2.3
 
     juce::Label runningLabel, statusLabel;

@@ -1,4 +1,4 @@
-// The MIDI input of the chord keyboard (2.1, "Externe Chords"), e.g. the
+// The MIDI input of the chord keyboard (2.1, "Externe Akkorde"), e.g. the
 // Network MIDI session of the keyboardist's Mac. Every channel counts. The port
 // is opened by name and reopened when it appears again, like MidiRemote's; the
 // messages that matter for chords (note on/off, CC 64/120/121/123) go to the

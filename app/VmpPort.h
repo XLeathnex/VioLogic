@@ -219,7 +219,7 @@ public:
       });
     }
     for (auto &m : events)
-      if (vm::melody(m, s, engine.meter().note, engine.meter().note2)) {
+      if (vm::melody(m, s)) {
         snapshot.accept(m);
         Event e{epoch.load(), m};
         if (!recovering && !notes.push(&e, 1))

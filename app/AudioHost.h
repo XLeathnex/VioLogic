@@ -50,9 +50,8 @@ public:
         uint32_t chordKeys[4] = {};  ///< held keys of the chord keyboard, bit n = key n
 
         // --- 2.2: the timeline and the performance view
-        int   note2 = -1;            ///< the second note (double-string beta) or -1
-        float pitch2 = 0.0f;
         uint64_t harmonyStepState = 0;
+        uint64_t soloStepState = 0;
         float artifactReduction = 0.0f;
         bool  jumpBlocked = false;   ///< the jump guard held a leap back since the last snapshot
         bool  glissHeld = false;     ///< the glissando lock held the harmony since the last snapshot
@@ -237,6 +236,7 @@ private:
     std::atomic<int>   mTriad[vm::scale::kMaxVoices];
     std::atomic<bool>  mVoiced { false }, mActive { false }, mHeld { false }, mRunning { false }, mHasInput { false };
     std::atomic<uint64_t> mHarmonyStepState { 0 };
+    std::atomic<uint64_t> mSoloStepState { 0 };
     std::atomic<float> mArtifactReduction { 0.0f };
     std::atomic<double> mSampleRate { 0.0 };
     std::atomic<unsigned int> mMidiMessages { 0 };
@@ -282,11 +282,10 @@ private:
     std::atomic<uint32_t> mChordKeys[4] { { 0 }, { 0 }, { 0 }, { 0 } };
 
     // 2.2: the timeline's fields (the flags stay set until the window takes them) and the load
-    std::atomic<int>   mNote2 { -1 }, mAudioVoiceCount { 0 };
+    std::atomic<int>   mAudioVoiceCount { 0 };
     std::atomic<int>   mToneOpen { -1 }, mTonePosition { 0 };   // 2.4
     std::atomic<float> mToneIndex { 0.5f };
     std::atomic<bool>  mToneSpectral { false };
-    std::atomic<float> mPitch2 { 0.0f };
     std::atomic<float> mAudioVoice[vm::scale::kMaxVoices];
     std::atomic<bool>  mJumpBlocked { false }, mGlissHeld { false };
     std::atomic<bool>  mMidiOut { false }, mAudioOut { false };   // 2.3, latched until takeMeters()

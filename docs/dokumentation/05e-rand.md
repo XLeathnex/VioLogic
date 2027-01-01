@@ -21,13 +21,14 @@ Hand sucht. Seit 2.4 misst es außerdem die leeren Saiten und den Klang jeder Sa
 
 ### Das Protokoll
 
-Vor Schritt 1 kommt eine **Ruhe-Messung** (Grundrauschen). Dann die sieben Schritte von 2.1
-(`kSteps = 7`), jeder mit einer Aufnahme pro Saite; Schritt 7 nur auf der E-Saite, in drei
-Varianten. Seit 2.4 folgt als Schritt 8 die 3. Lage auf jeder Saite unter E, und im Profimodus
-kommen zuletzt die Doppelgriffe (seit 2.2: offene Quinte, Oktave, Terz und Sexte).
-Die Nummer auf der Seite ist die Spielreihenfolge (`stepOrder`, `stepCount`); im Code bleiben die
-Werte der Aufzählung `Step` fest (Doppelgriffe 8, 3. Lage 9, `kStepMax = 9`); so stehen sie auch
-in der Datei `takes.tsv` eines Profimodus-Ordners:
+Nach der **Ruhe-Messung** für das Grundrauschen folgen sieben Spielschritte
+und die Aufnahme in der dritten Lage auf allen Saiten unterhalb der E-Saite.
+Schritt 7 umfasst drei Varianten auf der E-Saite.
+
+Die Oberfläche nummeriert die Schritte nach der Spielreihenfolge
+(`stepOrder`, `stepCount`). In `takes.tsv` hat die dritte Lage weiterhin
+die Kennung 9. Die Kennung 8 bleibt für Doppelgriff-Aufnahmen älterer
+Profimodus-Ordner lesbar. Neue Messungen enden nach der dritten Lage.
 
 | Schritt | Titel (`stepTitle`) | Wozu (`stepTarget`) |
 |--|-------|------------|
@@ -40,7 +41,6 @@ in der Datei `takes.tsv` eines Profimodus-Ordners:
 | 6 | Lauf auf jeder Saite, staccato | schnelle Notenfolgen, Oktavsprung-Sicherheit, Neuanschlag |
 | 7 | E-Saite, 3. Lage | High-Cut- und Formant-Kurve im oberen Register; 2.4 auch der Fingerabdruck der 3. Lage auf E |
 | 8 | 3. Lage auf jeder Saite (2.4) | Klang-Fingerabdruck der 3. Lage: Saite und Lage für den Piezo-EQ erkennen |
-| 9 | Doppelgriffe (Profimodus) | Aufnahmen für die Doppelgriff-Erkennung (noch ohne Auswertung) |
 
 Seit 2.2 kann man sich jeden Schritt vorspielen lassen: `CalibrationExample` synthetisiert ein
 kurzes Beispiel (höchstens 4,5 s, Spitze 0,35), das der `AudioHost` als „One-Shot“ in den Ausgang
@@ -119,7 +119,7 @@ Bild wird nur berechnet, wenn das Kamera-Fenster zu sehen ist oder die Kamera et
 
 ## Statusrückmeldung und MIDI-Fernsteuerung {#fernsteuerung}
 
-**Fernsteuerung (1.3, `app/MidiRemote.*`):** Jedes der 113 Bedienelemente (`app/Params.cpp`, Stand 2.7)
+**Fernsteuerung** · Jedes in `app/Params.cpp` aufgeführte Bedienelement
 kann per „Lernen“ einem Controller oder einer Note eines MIDI-Eingangs zugewiesen werden
 (Rechtsklick → MIDI lernen, dann den Regler am Controller bewegen). Schalter reagieren auf
 Note-on/off oder Controller ≥ 64 / < 64, Auswahlfelder schalten weiter oder wählen direkt, Regler
@@ -156,7 +156,7 @@ VioLogic speichert auf drei Ebenen, mit klar getrennten Zuständigkeiten:
   <text x="22" y="110" font-size="9">Harmonie, Voicing, Kanäle, MPE</text>
   <text x="22" y="126" font-size="9">Harmonizer: Kurven, Pegel, Ensemble, EQ</text>
   <text x="22" y="142" font-size="9">Effektziele, Step-Toleranz, Ansprache</text>
-  <text x="22" y="158" font-size="9">MIDI-Schalter, Double-String</text>
+  <text x="22" y="158" font-size="9">Einschaltmatrix und Freeze</text>
   <rect x="235" y="20" width="210" height="150" rx="8" fill="#fff" stroke="#22b07c" stroke-width="1.4"/>
   <text x="340" y="40" text-anchor="middle" font-weight="700">Geigen-Preset (Profil)</text>
   <text x="340" y="56" text-anchor="middle" font-size="8.5" fill="#5d626b">„instrumentProfiles“ in der Einstellungsdatei</text>

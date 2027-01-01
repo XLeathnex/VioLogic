@@ -1,4 +1,4 @@
-// The callout of "Externe Chords" (see ChordPanel.h).
+// The callout of "Externe Akkorde" (see ChordPanel.h).
 #include "Language.h"
 #include "ChordPanel.h"
 
@@ -34,7 +34,7 @@ namespace
         "Alle MIDI-Kan\xc3\xa4le des Ger\xc3\xa4ts werden ausgewertet, z. B. die Network-MIDI-Session aus dem Audio-MIDI-Setup.";
     const char* const kRangeTip =
         "Begrenzt die Akkorderkennung auf den Bereich unterhalb der gew\xc3\xa4hlten Trenn-Note (z. B. C4), damit Melodien und "
-        "Soli in der rechten Hand die Harmonie nicht ver\xc3\xa4ndern.";
+        "Soli in der rechten Hand die Akkorde nicht ver\xc3\xa4ndern.";
     const char* const kSplitExtra = " C4 ist das mittlere C (MIDI 60); MainStage und Logic nennen es C3.";
     const char* const kLearnTip = "Dr\xc3\xbc" "cke danach auf dem Keyboard die erste Taste, die nicht mehr zum Akkordbereich geh\xc3\xb6rt.";
     const char* const kLatchTip =
@@ -299,7 +299,7 @@ juce::String ChordPanel::hintText() const
         return U ("Dasselbe Ger\xc3\xa4t ist auch f\xc3\xbcr die MIDI-Steuerung gew\xc3\xa4hlt: Noten-Zuweisungen dort reagieren "
                   "auch auf Akkordtasten.");
     if (current.input.isEmpty())
-        return U ("Kein Eingang gew\xc3\xa4hlt: Die Harmonie folgt der Start-Tonart.");
+        return U ("Kein Eingang gew\xc3\xa4hlt: Die Akkorde folgen der Start-Tonart.");
     if (! current.inputOpen)
         return U ("\xe2\x80\x9e") + current.input + U ("\xe2\x80\x9c ist nicht verbunden. Sobald das Ger\xc3\xa4t wieder da ist, wird "
                                                      "es ge\xc3\xb6" "ffnet.");
@@ -360,7 +360,7 @@ void ChordPanel::paint (juce::Graphics& g)
     // Title, and on the right the state of the input with an activity dot.
     g.setColour (colour::text);
     g.setFont (font (15.0f, true));
-    g.drawText (lang::tr ("Externe Chords"), juce::Rectangle<int> (kPad, kTitleY, kContentW, kTitleH), juce::Justification::centredLeft, false);
+    g.drawText (lang::tr ("Externe Akkorde"), juce::Rectangle<int> (kPad, kTitleY, kContentW, kTitleH), juce::Justification::centredLeft, false);
 
     juce::Colour stateColour;
     const juce::String state = statusText (stateColour);

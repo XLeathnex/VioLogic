@@ -33,10 +33,11 @@ namespace
     constexpr int kTopNote = 88;
     constexpr int kViewBelow = 2;   // semitones shown below the lowest string
 
-    /** "G", "C", "A#" ...: the note name without its octave. */
-    juce::String letterOf (int note)
+    // Match the calibration and string-level controls on seven-string instruments.
+    juce::String curveNote (int note)
     {
-        return noteName (note).trimCharactersAtEnd ("0123456789-");
+        if (note == 34) return lang::english() ? juce::String::fromUTF8 ("B♭1") : "B1";
+        return noteName (note);
     }
 
     juce::Rectangle<float> circle (juce::Point<float> centre, float radius)
@@ -83,6 +84,7 @@ CurveEditor::CurveEditor (const juce::String& title, float yLow, float yHigh, bo
     setInstrument (55);   // the four strings of a standard violin until the app says otherwise (2.2)
 
     standardButton.setWantsKeyboardFocus (false);
+    standardButton.setButtonText (U ("Standard"));
     standardButton.onClick = [this] { restoreDefault(); };
     addChildComponent (standardButton);
 }
@@ -274,7 +276,7 @@ int CurveEditor::nodeAt (juce::Point<float> pos) const
 
 juce::String CurveEditor::readout (float note, float value) const
 {
-    return noteName (juce::roundToInt (note)) + U (" \xc2\xb7 ") + format (value);
+    return curveNote (juce::roundToInt (note)) + U (" \xc2\xb7 ") + format (value);
 }
 
 //==============================================================================
@@ -658,8 +660,8 @@ void CurveEditor::paintGrid (juce::Graphics& g, juce::Rectangle<float> graph, ju
         }
 
         const auto nameFont = font (10.5f);
-        const auto letter = letterOf (openNotes[k]);
-        const auto full = letter + "-Saite";
+        const auto letter = curveNote (openNotes[k]).trimCharactersAtEnd ("0123456789-");
+        const auto full = letter + (lang::english() ? " string" : "-Saite");
         const auto name = juce::GlyphArrangement::getStringWidth (nameFont, full) + 6.0f < x1 - x0 ? full : letter;
         g.setFont (nameFont);
         g.setColour (colour::tertiary);
@@ -716,7 +718,7 @@ void CurveEditor::paintGrid (juce::Graphics& g, juce::Rectangle<float> graph, ju
     for (int k = 0; k <= strings; ++k)
     {
         const int n = k < strings ? openNotes[k] : kTopNote;
-        g.drawText (noteName (n), juce::Rectangle<float> (xForNote ((float) n) - 20.0f, plot.getBottom() + 6.0f, 40.0f, 14.0f),
+        g.drawText (curveNote (n), juce::Rectangle<float> (xForNote ((float) n) - 20.0f, plot.getBottom() + 6.0f, 40.0f, 14.0f),
                     juce::Justification::centred, false);
     }
 }

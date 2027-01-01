@@ -1,353 +1,199 @@
-#include "Language.h"
 #include "TrackingPanel.h"
-
 #include "Brand.h"
+#include "Language.h"
+#include "PerformanceView.h"
 #include "Theme.h"
 
+using namespace brand;
 namespace
 {
-    constexpr int kWidth = 400;
-    constexpr int kMargin = 16;
-    constexpr int kContentW = kWidth - 2 * kMargin;     // 368
-
-    constexpr int kHeadingY = 14, kHeadingH = 20;
-    constexpr int kNameH = 18;
-    constexpr int kRowOffset = 22, kRowH = 26;           // row below a name line
-    constexpr int kSwitchW = 96, kSwitchGap = 14;
-
-    // Group tops (name line) and the hairlines between the groups.
-    constexpr int kGroup1Y = 46;                         // row to 94
-    constexpr int kSep1Y = 106;
-    constexpr int kGroup2Y = 118;                        // row to 166
-    constexpr int kSep2Y = 178;
-    constexpr int kGroup3Y = 190;                        // name line to 208
-    constexpr int kJumpSwitchY = kGroup3Y + kRowOffset;  // 212 .. 238
-    constexpr int kSubRow1Y = 248, kSubRowPitch = 28, kSubRowH = 24;   // 248, 276, 304 (to 328)
-    constexpr int kSep3Y = 340;
-    constexpr int kGroup4Y = 352;                        // row to 400
-    constexpr int kSep4Y = 412;                          // 2.3
-    constexpr int kGroup5Y = 424;                        // 2.3: Leersaiten-Daempfung, row to 472
-    constexpr int kBleedRow1Y = 482;                     // 2.4: its sub rows, 482, 510, 538 (to 562)
-    constexpr int kGraceY = kBleedRow1Y + 3 * kSubRowPitch + 8;
-    constexpr int kHeight = kGraceY + kRowOffset + kRowH + kHeadingY;
-
-    // Sub rows: name left (110), slider, value right (76).
-    constexpr int kSubNameW = 110, kSubValueW = 76, kSubGap = 6;
-    constexpr int kSubSliderX = kMargin + kSubNameW + kSubGap;                      // 132
-    constexpr int kSubSliderW = kContentW - kSubNameW - kSubValueW - 2 * kSubGap;    // 170
-    constexpr int kSubValueX = kMargin + kContentW - kSubValueW;                    // 308
-
-    juce::String U (const char* utf8) { return lang::tr (juce::String::fromUTF8 (utf8)); }
-}
-
-//==============================================================================
-TrackingPanel::Switch::Switch (int radioGroup, const juce::String& tip)
-{
-    for (auto* b : { &offButton, &onButton })
+    constexpr auto quiet = juce::dontSendNotification;
+    using S = vm::Settings;
+    using Rect = juce::Rectangle<int>;
+    struct Text { const char* de; const char* en; };
+    juce::String tr (Text v) { return juce::String::fromUTF8 (lang::english() ? v.en : v.de); }
+    struct Toggle { bool S::*field; Text title, tip; };
+    const Toggle controls[] {
+        { &S::preNotch, { "Brummfilter", "Hum filter" }, { "Entfernt Netzbrummen vor der Erkennung. Üblich sind 50 oder 60 Hz.", "Remove mains hum from detection, usually at 50 or 60 Hz." } },
+        { &S::preHighPass, { "Hochpass", "High-pass" }, { "Dämpft tiefe Störgeräusche vor der Erkennung.", "Cut low-frequency noise before detection." } },
+        { &S::preLowPass, { "Tiefpass", "Low-pass" }, { "Dämpft hohe Störgeräusche vor der Erkennung.", "Cut high-frequency noise before detection." } },
+        { &S::artifactRumble, { "Rumpelsperre", "Rumble filter" }, { "Dämpft im Audio-Signal Griff- und Korpusgeräusche unterhalb der tiefsten Saite.", "Reduce handling and body noise below the lowest string in the audio signal." } },
+        { &S::artifactGate, { "Krächzfilter", "Scratch filter" }, { "Dämpft raue und instabile Anteile vor der Tonverschiebung. Solo Dry bleibt unverändert.", "Reduce harsh and unstable components before pitch shifting. Solo Dry is unchanged." } },
+        { &S::octaveAttackGuard, { "Anstreich-Schutz", "Bow attack guard" }, { "Wartet bei Oktavzweifeln am Tonanfang höchstens die eingestellte Zeit.", "Wait up to this time if the octave is ambiguous at note onset." } },
+        { &S::octaveSustainGuard, { "Oktavsprung-Sperre", "Octave guard" }, { "Erst ein stabiler Oktavsprung innerhalb einer Note wird übernommen.", "Accept an octave change during a note only after it stays stable." } },
+        { &S::jumpGuard, { "Sprungschutz", "Jump guard" }, { "Fängt unbeabsichtigte große Sprünge kurz nach dem Anstreichen ab.", "Suppress accidental wide jumps just after a bow attack." } },
+        { &S::bleedSuppression, { "Leersaiten-Dämpfung", "Open-string damping" }, { "Blendet nachklingende Leersaiten aus der Erkennung aus. Die aktuelle Saite bleibt erhalten.", "Suppress ringing open strings in detection while keeping the current string." } }
+    };
+    struct Range { float S::*field; int S::*whole; double lo, hi, step, reset, scale; const char* unit; Text tip; };
+    const Range values[] {
+        { &S::preNotchHz, nullptr, 40,120,1,50,1," Hz", { "Frequenz des Netzbrummens in Hertz.", "Mains hum frequency in hertz." } },
+        { &S::preNotchQ, nullptr, 2,40,.5,12,1,"", { "Güte Q. Je höher der Wert, desto schmaler der Filter.", "Higher Q narrows the notch." } },
+        { &S::preHighHz, nullptr, 20,200,1,58,1," Hz", { "Grenzfrequenz des Hochpasses für die Erkennung.", "High-pass cut-off for pitch detection." } },
+        { &S::preLowHz, nullptr, 1500,18000,50,9200,1," Hz", { "Grenzfrequenz des Tiefpasses für die Erkennung.", "Low-pass cut-off for pitch detection." } },
+        { &S::artifactStrength, nullptr,0,100,1,75,100," %", { "Maximale Dämpfung rauer Anteile im Audio-Signal.", "Maximum reduction of rough components in the audio signal." } },
+        { &S::artifactThreshold, nullptr,0,100,1,55,100," %", { "Bei hohen Werten greift der Krächzfilter früher ein.", "Higher values engage the scratch filter sooner." } },
+        { &S::octaveAttackMs, nullptr,0,60,1,50,1," ms", { "Maximale Prüfzeit bei einem unsicheren Tonanfang.", "Maximum wait for an ambiguous onset." } },
+        { &S::octaveSustainMs, nullptr,0,100,1,11,1," ms", { "So lange muss ein Oktavsprung stabil sein.", "An octave jump must remain stable for this long." } },
+        { nullptr,&S::jumpIntervalSemis,5,24,1,7,1,"", { "Kleinster geschützter Sprung in Halbtönen.", "Minimum protected interval in semitones." } },
+        { &S::jumpWindowMs, nullptr,10,200,1,80,1," ms", { "Zeitfenster für den Sprungschutz nach dem Tonbeginn.", "Jump guard window after note onset." } },
+        { &S::jumpLockMs, nullptr,20,150,1,50,1," ms", { "Ein großer Sprung muss so lange bestehen bleiben.", "A wide jump must persist for this long." } },
+        { &S::bridgeMs, nullptr,0,200,1,30,1," ms", { "Überbrückt kurze Lücken der Erkennung beim Bogenwechsel, solange der Pegel über Out bleibt.", "Bridge short tracking gaps on bow changes while above the Out threshold." } },
+        { &S::bleedStrength, nullptr,0,100,1,75,100," %", { "Bestimmt, wie stark die vorherige Leersaite unterdrückt wird.", "Amount of suppression for the previous open string." } },
+        { &S::bleedWindowMs, nullptr,100,2500,10,900,1," ms", { "Zeitraum für den Nachklang der Leersaite. Das Geigenprofil passt ihn je Saite an.", "Open-string decay time. The instrument profile adjusts it for each string." } }
+    };
+    constexpr int gutters = 18;
+    Rect section (Rect all, int i)
     {
-        b->setClickingTogglesState (true);
-        b->setRadioGroupId (radioGroup);
-        b->setWantsKeyboardFocus (false);
-        b->setTooltip (tip);
-        row.add (*b);
+        const int stride = (all.getWidth() + gutters) / 4;
+        return { i * stride, 0, stride - gutters, all.getHeight() };
     }
-    offButton.setConnectedEdges (juce::Button::ConnectedOnRight);
-    onButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
-    setSwitchStyle (row, SwitchStyle::status);   // AN emerald, AUS crimson, like every switch
 }
 
-void TrackingPanel::Switch::set (bool on)
+TrackingPanel::TrackingPanel (vm::Settings& settings, std::function<void()> changed)
+    : s (settings), onChange (std::move (changed))
 {
-    onButton.setToggleState (on, juce::dontSendNotification);
-    offButton.setToggleState (! on, juce::dontSendNotification);
-}
-
-//==============================================================================
-void TrackingPanel::setupSlider (juce::Slider& s, double low, double high, double step, double defaultValue, const juce::String& tip)
-{
-    s.setSliderStyle (juce::Slider::LinearHorizontal);
-    s.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
-    s.setRange (low, high, step);
-    s.setDoubleClickReturnValue (true, defaultValue);
-    s.setWantsKeyboardFocus (false);
-    s.setTooltip (tip);
-    s.onValueChange = [this] { changed(); };
-    addAndMakeVisible (s);
-}
-
-TrackingPanel::TrackingPanel (const Values& v)
-    : current (v),
-      attackSwitch (1, U ("Anstreich-Schutz (Attack): Wartet beim Bogenansatz kurz ab und pr\xc3\xbc" "ft auf den tieferen Grundton, "
-                          "damit tiefe Saiten beim Anstreichen nicht versehentlich eine Oktave zu hoch starten.")),
-      sustainSwitch (2, U ("Oktavsprung-Sperre (Sustain): Filtert kurze, versehentliche Oktav-Ausrei\xc3\x9f" "er w\xc3\xa4hrend eines "
-                           "gehaltenen Tons heraus. H\xc3\xb6here Werte machen den Ton stabiler, reagieren aber etwas tr\xc3\xa4ger "
-                           "auf gewollte Oktavspr\xc3\xbcnge.")),
-      jumpSwitch (3, U ("Filtert versehentlich angerissene Nachbarsaiten heraus, indem ungew\xc3\xb6hnlich gro\xc3\x9f" "e "
-                        "Intervallspr\xc3\xbcnge kurzzeitig zur\xc3\xbc" "ckgehalten werden.")),
-      bleedSwitch (4, U ("Leersaiten-D\xc3\xa4mpfung: Klingt eine eben gespielte leere Saite weiter, wenn auf einer anderen "
-                         "Saite ein neuer Ton beginnt, wird sie (Grundton und Obert\xc3\xb6ne) aus der Tonh\xc3\xb6henerkennung "
-                         "ausgeblendet \xe2\x80\x93 f\xc3\xbcr MIDI und den Audio-Harmonizer. Eine neu angestrichene leere Saite "
-                         "wird nie unterdr\xc3\xbc" "ckt. Geh\xc3\xb6rt zum Geigen-Preset."))
-{
-    setupSlider (attackSlider, 0.0, 60.0, 1.0, 50.0,
-                 U ("Anstreich-Schutz (Attack): Wartet beim Bogenansatz kurz ab und pr\xc3\xbc" "ft auf den tieferen Grundton, "
-                    "damit tiefe Saiten beim Anstreichen nicht versehentlich eine Oktave zu hoch starten."));
-    setupSlider (sustainSlider, 0.0, 100.0, 1.0, 11.0,
-                 U ("Oktavsprung-Sperre (Sustain): Filtert kurze, versehentliche Oktav-Ausrei\xc3\x9f" "er w\xc3\xa4hrend eines "
-                    "gehaltenen Tons heraus. H\xc3\xb6here Werte machen den Ton stabiler, reagieren aber etwas tr\xc3\xa4ger "
-                    "auf gewollte Oktavspr\xc3\xbcnge."));
-    setupSlider (intervalSlider, 5.0, 24.0, 1.0, 7.0,
-                 U ("Mindestabstand in Halbt\xc3\xb6nen zum aktuellen Ton, ab dem ein pl\xc3\xb6tzlicher Tonh\xc3\xb6hensprung "
-                    "als m\xc3\xb6gliche Fehlsaite gepr\xc3\xbc" "ft wird."));
-    setupSlider (windowSlider, 10.0, 200.0, 5.0, 80.0,
-                 U ("Zeitfenster nach einem Tonansatz oder Tonwechsel, innerhalb dessen gro\xc3\x9f" "e Intervallspr\xc3\xbcnge abgefangen werden."));
-    setupSlider (lockSlider, 20.0, 150.0, 5.0, 50.0,
-                 U ("Dauer, f\xc3\xbcr die ein erkannter gro\xc3\x9f" "er Intervallsprung unterdr\xc3\xbc" "ckt wird. "
-                    "H\xc3\xa4lt der neue Ton l\xc3\xa4nger an, wird er als gewollt gespielt."));
-    setupSlider (bridgeSlider, 0.0, 200.0, 5.0, 30.0,
-                 U ("H\xc3\xa4lt den aktuellen Ton bei kurzen Erkennungsl\xc3\xbc" "cken (z. B. beim Bogenwechsel) fest, "
-                    "solange der Pegel \xc3\xbc" "ber der Out-Schwelle bleibt. Auf den tiefen Saiten wirkt sie erst ab etwa 45 ms, "
-                    "weil dort ohnehin so lange gewartet wird."));
-
-    setupSlider (graceSlider, 0.0, 300.0, 1.0, 100.0,
-                 U ("Step wartet beim gleichzeitigen Treten und Anstreichen so lange auf einen erkannten Akkord. "
-                    "Bleibt es still, endet die Harmonie. 0 ms löst sofort. Im Sound-Preset gespeichert."));
-    graceSlider.setValue (current.freezeGraceMs, juce::dontSendNotification);
-    attackSwitch.set (current.attackOn);
-    sustainSwitch.set (current.sustainOn);
-    jumpSwitch.set (current.jumpOn);
-    bleedSwitch.set (current.bleedOn);   // 2.3
-    attackSlider.setValue (current.attackMs, juce::dontSendNotification);
-    sustainSlider.setValue (current.sustainMs, juce::dontSendNotification);
-    intervalSlider.setValue (current.jumpInterval, juce::dontSendNotification);
-    windowSlider.setValue (current.jumpWindowMs, juce::dontSendNotification);
-    lockSlider.setValue (current.jumpLockMs, juce::dontSendNotification);
-    bridgeSlider.setValue (current.bridgeMs, juce::dontSendNotification);
-
-    // 2.4: the open-string suppression's options
-    setupSlider (strengthSlider, 0.0, 100.0, 1.0, 75.0,
-                 U ("Stärke der Leersaiten-Unterdrü" "ckung: wie tief der Kammfilter die klingende leere Saite samt "
-                    "Obertönen absenkt und wie schnell der neue Ton sie ersetzt. 0 % = keine Unterdrü" "ckung, "
-                    "75 % = etwa wie in 2.3."));
-    setupSlider (decaySlider, 100.0, 2500.0, 10.0, 900.0,
-                 U ("Abklingfenster: so lange nach dem Verlassen einer leeren Saite gilt sie als bekannte Stö" "rfrequenz "
-                    "und der neue Ton wird zusä" "tzlich ü" "ber die Summenfrequenz gesucht. Die Dä" "mpfung wie in 2.3 "
-                    "bleibt, bis die Saite verklungen ist. Mit eingemessenen Saiten wird das Fenster je Saite nach ihrer "
-                    "gemessenen Abklingzeit skaliert (tiefe Saiten klingen lä" "nger)."));
-    strengthSlider.setValue (current.bleedStrength * 100.0, juce::dontSendNotification);
-    decaySlider.setValue (current.bleedWindowMs, juce::dontSendNotification);
+    static_assert (std::size (controls) == switchCount && std::size (values) == valueCount);
+    for (int i = 0; i < switchCount; ++i)
     {
-        const char* const names[3] = { "Niedrig", "Mittel", "Hoch" };
-        const juce::String tip = U ("Re-Trigger-Empfindlichkeit: wie leise ein neuer Strich auf derselben leeren Saite sein darf, "
-                                    "damit die Unterdrü" "ckung sofort endet. Hoch: schon ein leiser Neuansatz; "
-                                    "Niedrig: nur ein deutlicher. Mittel = wie in 2.3.");
-        for (int i = 0; i < 3; ++i)
+        auto& b = buttons[i];
+        addAndMakeVisible (b);
+        setSwitchStyle (b, SwitchStyle::status);
+        b.setComponentID ("filter" + juce::String (i));
+        b.onClick = [this,i] { auto& v = s.*controls[i].field; v = ! v; onChange(); };
+    }
+    for (int i = 0; i < valueCount; ++i)
+    {
+        auto& sl = sliders[i];
+        addAndMakeVisible (sl);
+        const auto& v = values[i];
+        sl.setRange (v.lo, v.hi, v.step);
+        sl.setTextBoxStyle (juce::Slider::TextBoxRight, false, i == lowHz ? 78 : 65, 22);
+        sl.setTextValueSuffix (v.unit);
+        sl.setDoubleClickReturnValue (true, v.reset);
+        sl.onValueChange = [this,i]
         {
-            auto& b = retriggerButtons[i];
-            b.setButtonText (names[i]);
-            b.setClickingTogglesState (true);
-            b.setRadioGroupId (5);
-            b.setWantsKeyboardFocus (false);
-            b.setTooltip (tip);
-            b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0) | (i < 2 ? juce::Button::ConnectedOnRight : 0));
-            b.setToggleState (i == juce::jlimit (0, 2, current.bleedRetrigger), juce::dontSendNotification);
-            b.onClick = [this] { changed(); };
-            retriggerRow.add (b);
-        }
-        setSwitchStyle (retriggerRow, SwitchStyle::plain);
-        addAndMakeVisible (retriggerRow);
+            const auto& spec = values[i];
+            const double n = sliders[i].getValue() / spec.scale;
+            if (spec.whole) s.*spec.whole = juce::roundToInt (n);
+            else s.*spec.field = (float) n;
+            onChange();
+        };
     }
-
-    for (auto* s : { &attackSwitch, &sustainSwitch, &jumpSwitch, &bleedSwitch })
+    addAndMakeVisible (retrigger);
+    for (int i = 1; i <= 3; ++i) retrigger.addItem (juce::String (i), i);
+    retrigger.onChange = [this] { s.bleedRetrigger = juce::jlimit (0, 2, retrigger.getSelectedId()-1); onChange(); };
+    for (auto* l : { &amount, &latency })
     {
-        addAndMakeVisible (s->row);
-        s->offButton.onClick = [this] { changed(); };
-        s->onButton.onClick = [this] { changed(); };
+        addAndMakeVisible (l);
+        l->setFont (font (14.0f, true));
+        l->setColour (juce::Label::textColourId, colour::silver);
+        l->setJustificationType (juce::Justification::centredLeft);
     }
-
-    // The enabled state follows the switches.
-    attackSlider.setEnabled (current.attackOn);
-    sustainSlider.setEnabled (current.sustainOn);
-    for (auto* s : { &intervalSlider, &windowSlider, &lockSlider })
-        s->setEnabled (current.jumpOn);
-    for (auto* s : { &strengthSlider, &decaySlider })   // 2.4
-        s->setEnabled (current.bleedOn);
-    retriggerRow.setEnabled (current.bleedOn);
-
-    setSize (kWidth, kHeight);
+    sync();
 }
 
-void TrackingPanel::setJumpLocked (bool locked, const juce::String& why)
+void TrackingPanel::sync()
 {
-    juce::SettableTooltipClient* const tipped[] = { &jumpSwitch.offButton, &jumpSwitch.onButton,
-                                                    &intervalSlider, &windowSlider, &lockSlider };
-    if (locked && ! jumpLocked)
+    for (int i = 0; i < switchCount; ++i)
     {
-        unlockedTips.clear();
-        for (auto* c : tipped)
-            unlockedTips.add (c->getTooltip());
+        auto& b = buttons[i];
+        const bool on = s.*controls[i].field;
+        b.setButtonText (tr (controls[i].title) + tr (on ? Text { "  ·  An", "  ·  On" } : Text { "  ·  Aus", "  ·  Off" }));
+        b.setToggleState (on, quiet);
+        b.setTooltip (tr (controls[i].tip));
     }
-    else if (! locked && jumpLocked)
+    for (int i = 0; i < valueCount; ++i)
     {
-        for (int i = 0; i < unlockedTips.size(); ++i)
-            tipped[i]->setTooltip (unlockedTips[i]);
+        const auto& v = values[i];
+        sliders[i].setTooltip (tr (v.tip));
+        sliders[i].setValue (v.scale * (v.whole ? double (s.*v.whole) : double (s.*v.field)), quiet);
     }
-    if (locked)
-        for (auto* c : tipped)
-            c->setTooltip (why);
-
-    jumpLocked = locked;
-    jumpSwitch.row.setEnabled (! locked);
-    for (auto* b : { &jumpSwitch.offButton, &jumpSwitch.onButton })
-        b->setEnabled (! locked);
-    for (auto* s : { &intervalSlider, &windowSlider, &lockSlider })
-        s->setEnabled (current.jumpOn && ! locked);
+    retrigger.changeItemText (1, tr ({ "Niedrig", "Low" }));
+    retrigger.changeItemText (2, tr ({ "Mittel", "Medium" }));
+    retrigger.changeItemText (3, tr ({ "Hoch", "High" }));
+    retrigger.setSelectedId (s.bleedRetrigger + 1, quiet);
+    retrigger.setTooltip (tr ({ "Höher erkennt auch schwächere neue Striche auf der ausklingenden Leersaite.", "Higher sensitivity allows softer new strokes on a ringing open string." }));
+    amount.setTooltip (tr ({ "Momentane Aktivität des Krächzfilters von 0 bis 100 Prozent.", "Current scratch filter activity from 0 to 100 percent." }));
+    latency.setTooltip (tr ({ "Schätzung aus Tonhöhe, Ansprache, Analysefenster und Tonverschiebung. Mit Gerät einschließlich gemeldeter Treiberlatenz. Zusätzliche Wartezeiten bei unsicheren Tönen sind situationsabhängig.", "Estimate based on pitch, response, analysis window and pitch shift. Includes reported driver latency when available. Ambiguous notes can add a variable wait." }));
+    showLatency();
     repaint();
 }
 
-void TrackingPanel::changed()
+void TrackingPanel::meters (float pitch, float reduction, juce::AudioIODevice* device)
 {
-    current.attackOn = attackSwitch.isOn();
-    current.attackMs = (float) attackSlider.getValue();
-    current.sustainOn = sustainSwitch.isOn();
-    current.sustainMs = (float) sustainSlider.getValue();
-    current.jumpOn = jumpSwitch.isOn();
-    current.jumpInterval = juce::roundToInt (intervalSlider.getValue());
-    current.jumpWindowMs = (float) windowSlider.getValue();
-    current.jumpLockMs = (float) lockSlider.getValue();
-    current.freezeGraceMs = (float) graceSlider.getValue();
-    current.bridgeMs = (float) bridgeSlider.getValue();
-    current.bleedOn = bleedSwitch.isOn();   // 2.3
-    current.bleedStrength = (float) (strengthSlider.getValue() / 100.0);   // 2.4
-    current.bleedWindowMs = (float) decaySlider.getValue();
-    for (int i = 0; i < 3; ++i)
-        if (retriggerButtons[i].getToggleState())
-            current.bleedRetrigger = i;
+    const int next = s.artifactGate ? juce::jlimit (0, 100, juce::roundToInt (100 * reduction)) : 0;
+    const bool changed = activity != next;
+    if (changed) { activity = next; repaint (section (getLocalBounds(),1).withY (224).withHeight (6)); }
+    const double sr = device ? device->getCurrentSampleRate() : 48000.0;
+    int a = device ? device->getInputLatencyInSamples() : -1;
+    int b = device ? device->getOutputLatencyInSamples() : -1;
+    if (! juce::approximatelyEqual (sr, rate) || ! juce::approximatelyEqual (lastPitch, pitch) || in != a || out != b || changed)
+    {
+        rate = sr; lastPitch = pitch; in = a; out = b;
+        showLatency();
+    }
+}
 
-    attackSlider.setEnabled (current.attackOn);
-    sustainSlider.setEnabled (current.sustainOn);
-    for (auto* s : { &intervalSlider, &windowSlider, &lockSlider })
-        s->setEnabled (current.jumpOn && ! jumpLocked);
-    for (auto* s : { &strengthSlider, &decaySlider })   // 2.4
-        s->setEnabled (current.bleedOn);
-    retriggerRow.setEnabled (current.bleedOn);
-    repaint();
-
-    if (onChange)
-        onChange (current);
+void TrackingPanel::showLatency()
+{
+    const bool live = lastPitch > 0;
+    const auto estimate = PerformanceView::dspLatency (s, live ? lastPitch : 69.0f, rate);
+    const bool hw = in >= 0 && out >= 0 && rate > 1000;
+    const double midi = estimate.detectionMs + (hw ? in * 1000.0 / rate : 0.0);
+    const double audio = midi + (hw ? out * 1000.0 / rate : 0.0);
+    auto ms = [] (double n) { auto v = juce::String (n,1); return lang::english() ? v : v.replaceCharacter ('.',','); };
+    auto value = tr ({ "Theoretische Latenz", "Estimated latency" }) + "  ·  "
+                 + (live ? tr ({ "live", "live" }) : juce::String ("A4")) + (hw ? tr ({ " inkl. Treiber", " incl. driver" }) : juce::String::fromUTF8 ("  ·  DSP"))
+                 + "        MIDI   " + ms (midi) + " ms        " + tr ({ "Audio-Akkorde   ", "Audio chords   " }) + ms (audio + estimate.harmonizerMs);
+    if (estimate.harmonizerMaxMs > estimate.harmonizerMs + 0.05f)
+        value += juce::String::fromUTF8 ("–") + ms (audio + estimate.harmonizerMaxMs);
+    latency.setText (value + " ms", quiet);
+    amount.setText (tr ({ "Dämpfung   ", "Reduction   " }) + juce::String (s.artifactGate ? activity : 0) + " %", quiet);
 }
 
 void TrackingPanel::resized()
 {
-    const auto placeBlock = [this] (Switch& sw, juce::Slider& slider, int top)
-    {
-        const int y = top + kRowOffset;
-        sw.row.setBounds (kMargin, y, kSwitchW, kRowH);
-
-        const int sliderX = kMargin + kSwitchW + kSwitchGap;
-        slider.setBounds (sliderX, y, getWidth() - kMargin - sliderX, kRowH);
-    };
-    placeBlock (attackSwitch, attackSlider, kGroup1Y);
-    placeBlock (sustainSwitch, sustainSlider, kGroup2Y);
-
-    jumpSwitch.row.setBounds (kMargin, kJumpSwitchY, kSwitchW, kRowH);
-    int y = kSubRow1Y;
-    for (auto* s : { &intervalSlider, &windowSlider, &lockSlider })
-    {
-        s->setBounds (kSubSliderX, y, kSubSliderW, kSubRowH);
-        y += kSubRowPitch;
-    }
-
-    graceSlider.setBounds (kMargin, kGraceY + kRowOffset, kContentW, kRowH);
-    bridgeSlider.setBounds (kMargin, kGroup4Y + kRowOffset, kContentW, kRowH);
-    bleedSwitch.row.setBounds (kMargin, kGroup5Y + kRowOffset, kSwitchW, kRowH);   // 2.3
-    strengthSlider.setBounds (kSubSliderX, kBleedRow1Y, kSubSliderW, kSubRowH);     // 2.4
-    decaySlider.setBounds (kSubSliderX, kBleedRow1Y + kSubRowPitch, kSubSliderW, kSubRowH);
-    retriggerRow.setBounds (kSubSliderX, kBleedRow1Y + 2 * kSubRowPitch, kContentW - kSubNameW - kSubGap, kSubRowH);
+    const auto bounds = getLocalBounds();
+    auto put = [&] (juce::Component& c, int col, int y, int indent=0)
+    { c.setBounds (section (bounds,col).withY (y).withHeight (25).withTrimmedLeft (indent)); };
+    put (buttons[hum],0,36); put (sliders[notchHz],0,64); put (sliders[quality],0,92,60);
+    put (buttons[high],0,130); put (sliders[highHz],0,158);
+    put (buttons[low],0,196); put (sliders[lowHz],0,224);
+    put (buttons[rumble],1,36); put (buttons[scratch],1,74);
+    put (sliders[strength],1,108,66); put (sliders[threshold],1,139,66);
+    put (amount,1,195);
+    put (buttons[attack],2,36); put (sliders[onset],2,63);
+    put (buttons[octave],2,92); put (sliders[sustain],2,119);
+    put (buttons[jump],2,148);
+    put (sliders[interval],2,175,84); put (sliders[window],2,202,84);
+    put (sliders[block],2,229,84);
+    put (sliders[bridge],3,36,101);
+    put (buttons[bleed],3,74); put (sliders[depth],3,108,98); put (sliders[decay],3,139,98);
+    put (retrigger,3,174,98);
+    latency.setBounds (bounds.withTrimmedTop (266).withHeight (34));
 }
 
 void TrackingPanel::paint (juce::Graphics& g)
 {
-    using namespace brand;
-
-    g.setColour (colour::text);
-    g.setFont (font (13.0f, true));
-    g.drawText (lang::tr ("Tracking-Filter"), juce::Rectangle<int> (kMargin, kHeadingY, kContentW, kHeadingH),
-                juce::Justification::centredLeft, false);
-
-    for (const int y : { kSep1Y, kSep2Y, kSep3Y, kSep4Y })
+    const auto bounds = getLocalBounds();
+    auto label = [&] (int col, int y, Text name, bool header=false)
     {
-        g.setColour (colour::hairline);
-        g.fillRect (kMargin, y, kContentW, 1);
-    }
-
-    // Name line with the value on the right; dimmed while the control is off.
-    const auto nameLine = [&g] (const juce::String& name, const juce::String& value, int top, bool enabled)
-    {
-        const float alpha = enabled ? 1.0f : 0.5f;
-        const juce::Rectangle<int> line (kMargin, top, kContentW, kNameH);
-
-        g.setFont (font (12.5f));
-        g.setColour (colour::secondary.withMultipliedAlpha (alpha));
-        g.drawText (name, line, juce::Justification::centredLeft, false);
-
-        g.setColour (colour::text.withMultipliedAlpha (alpha));
-        g.drawText (value, line, juce::Justification::centredRight, false);
+        auto r = section (bounds,col).withY (y).withHeight (25);
+        g.setColour (header ? colour::text : colour::silver);
+        g.setFont (font (header ? 14.5f : 13.0f, header));
+        g.drawText (tr (name), r, juce::Justification::centredLeft);
     };
-
-    nameLine (U ("Anstreich-Schutz"), juce::String (juce::roundToInt (attackSlider.getValue())) + " ms",
-              kGroup1Y, current.attackOn);
-    nameLine (U ("Oktavsprung-Sperre"), juce::String (juce::roundToInt (sustainSlider.getValue())) + " ms",
-              kGroup2Y, current.sustainOn);
-    nameLine (U ("\xc3\x9c" "berbr\xc3\xbc" "ckung (Haltezeit)"), juce::String (juce::roundToInt (bridgeSlider.getValue())) + " ms",
-              kGroup4Y, true);
-    nameLine (U ("Harmonie halten · Mute-Toleranz (Step)"),
-              juce::String (juce::roundToInt (graceSlider.getValue())) + " ms", kGraceY, true);
-    // 2.3: open-string bleed suppression, a switch only
-    nameLine (U ("Leersaiten-D\xc3\xa4mpfung"), current.bleedOn ? U ("an") : U ("aus"), kGroup5Y, current.bleedOn);
-    g.setFont (font (11.5f));
-    g.setColour (colour::secondary.withMultipliedAlpha (current.bleedOn ? 1.0f : 0.6f));
-    g.drawText (U ("klingende leere Saite ausblenden"),
-                juce::Rectangle<int> (kMargin + kSwitchW + kSwitchGap, kGroup5Y + kRowOffset, kContentW - kSwitchW - kSwitchGap, kRowH),
-                juce::Justification::centredLeft, false);
-
-    // 2.4: the open-string suppression's sub rows
-    {
-        const float a = current.bleedOn ? 1.0f : 0.5f;
-        const auto bleedRow = [&g, a] (const juce::String& name, const juce::String& value, int top)
-        {
-            g.setFont (font (12.5f));
-            g.setColour (colour::secondary.withMultipliedAlpha (a));
-            g.drawText (name, juce::Rectangle<int> (kMargin, top, kSubNameW, kSubRowH), juce::Justification::centredLeft, false);
-            if (value.isNotEmpty())
-            {
-                g.setColour (colour::text.withMultipliedAlpha (a));
-                g.drawText (value, juce::Rectangle<int> (kSubValueX, top, kSubValueW, kSubRowH), juce::Justification::centredRight, false);
-            }
-        };
-        bleedRow (U ("Stärke"), juce::String (juce::roundToInt (strengthSlider.getValue())) + " %", kBleedRow1Y);
-        bleedRow (U ("Abklingfenster"), juce::String (juce::roundToInt (decaySlider.getValue())) + " ms", kBleedRow1Y + kSubRowPitch);
-        bleedRow (U ("Re-Trigger"), {}, kBleedRow1Y + 2 * kSubRowPitch);
-    }
-
-    // Jump guard: heading line, then the three sub rows.
-    g.setFont (font (12.5f));
-    g.setColour (colour::secondary);
-    g.drawText (jumpLocked ? U ("Sprungschutz \xe2\x80\x93 gesperrt durch Double-String") : U ("Sprungschutz"),
-                juce::Rectangle<int> (kMargin, kGroup3Y, kContentW, kNameH), juce::Justification::centredLeft, false);
-
-    const float alpha = current.jumpOn && ! jumpLocked ? 1.0f : 0.5f;
-    const auto subRow = [&g, alpha] (const juce::String& name, const juce::String& value, int top)
-    {
-        g.setFont (font (12.5f));
-        g.setColour (colour::secondary.withMultipliedAlpha (alpha));
-        g.drawText (name, juce::Rectangle<int> (kMargin, top, kSubNameW, kSubRowH), juce::Justification::centredLeft, false);
-
-        g.setColour (colour::text.withMultipliedAlpha (alpha));
-        g.drawText (value, juce::Rectangle<int> (kSubValueX, top, kSubValueW, kSubRowH), juce::Justification::centredRight, false);
-    };
-    subRow (U ("Sprung-Intervall"), juce::String (juce::roundToInt (intervalSlider.getValue())) + U (" Halbt\xc3\xb6ne"),
-            kSubRow1Y);
-    subRow (U ("Sprung-Fenster"), juce::String (juce::roundToInt (windowSlider.getValue())) + " ms", kSubRow1Y + kSubRowPitch);
-    subRow (U ("Sprung-Sperrzeit"), juce::String (juce::roundToInt (lockSlider.getValue())) + " ms", kSubRow1Y + 2 * kSubRowPitch);
+    label (0,2,{"Erkennung · Frequenzfilter","Detection · Frequency"},true);
+    label (1,2,{"Audio · Störfilter","Audio · Noise filtering"},true);
+    label (2,2,{"MIDI + Akkorde · Tracking","MIDI + chords · Tracking"},true);
+    label (3,2,{"MIDI + Akkorde · Saiten","MIDI + chords · Strings"},true);
+    label (0,92,{"Güte Q","Q"});
+    label (1,108,{"Stärke","Strength"}); label (1,139,{"Schwelle","Threshold"});
+    label (2,175,{"Intervall (HT)","Interval (st)"}); label (2,202,{"Fenster","Window"}); label (2,229,{"Sperrzeit","Lock time"});
+    label (3,36,{"Überbrückung","Bridge"}); label (3,108,{"Stärke","Strength"});
+    label (3,139,{"Abklingfenster","Decay window"}); label (3,174,{"Re-Trigger","Retrigger"});
+    g.setColour (colour::hairline); g.fillRect (0,262,getWidth(),1);
+    auto bar = section (bounds,1).withY (224).withHeight (6);
+    g.setColour (colour::controlHi); g.fillRect (bar);
+    g.setColour (colour::emerald); g.fillRect (bar.withWidth (s.artifactGate ? bar.getWidth()*activity/100 : 0));
 }

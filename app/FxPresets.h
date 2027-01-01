@@ -10,7 +10,10 @@ namespace vm { struct Settings; }
 class FxPresets final : public juce::Component
 {
 public:
-    FxPresets (const juce::File& appFolder, vm::Settings& liveSettings, std::function<void()> changed);
+    enum class Kind { chain, hall, grains };
+    FxPresets (const juce::File& appFolder, vm::Settings& liveSettings, std::function<void()> changed,
+               Kind kind = Kind::chain);
+    void showSlot (int index);
     void sync();
     void resized() override;
     static bool selfTest (const juce::File& temporaryFolder);
@@ -23,6 +26,8 @@ private:
         std::vector<double> values;
     };
 
+    Kind kind;
+    int slot = -1;
     juce::File folder;
     vm::Settings& live;
     std::function<void()> onChange;
@@ -32,6 +37,9 @@ private:
 
     std::vector<Entry> list() const;
     bool modified() const;
+    bool correctSlot() const;
+    std::vector<double> capture() const;
+    void applySingle (vm::Settings&) const;
     bool store (juce::String label, const juce::File& file, bool renameOnly);
     bool removeSelected();
     void load (Entry);

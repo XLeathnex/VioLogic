@@ -11,15 +11,14 @@
 #include "InputFilter.h"
 #include "BleedGuard.h"     // 2.3
 #include "ChordTracker.h"
-#include "DoubleString.h"   // 2.2
-#include "EffectRack.h"
 #include "Harmonizer.h"
 #include "Intonation.h"     // 2.4
 #include "MpeOutput.h"
 #include "MidiEffects.h"
 #include "NoteTracker.h"
-#include "OctaveShifter.h"  // 2.2
+#include "EffectRack.h"
 #include "OutputStage.h"
+#include "SoloFreeze.h"
 #include "PiezoEq.h"         // 2.4
 #include "PitchDetector.h"
 #include "StringTone.h"      // 2.4
@@ -64,7 +63,7 @@ public:
         uint32_t chordKeys[4] = {}; ///< held keys of the chord keyboard, bit n = key n (display)
         // 2.1: new strokes the camera's bow cue helped with (NoteTracker B3/B4); counts up
         unsigned bowStrokes = 0;
-        // 2.2 beta (doubleString): the second note sounding on the main channel, or -1
+        // Reserved fields in the diagnostics format. No second note since 3.1.
         int   note2 = -1;
         float pitch2 = 0.0f;
         // 2.2: the audio harmonizer's input after its trim reached full scale since the app last looked (clip LED)
@@ -73,6 +72,8 @@ public:
         bool  harmonyFrozen = false;    ///< acknowledgment of the latest Step
         bool  harmonyPending = false;   ///< still waiting for a simultaneous bow stroke
         unsigned harmonyStep = 0;
+        bool  soloPending = false;
+        unsigned soloStep = 0;
         float artifactReduction = 0.0f;
         float audioHarmTargetRatio = 0;  ///< first shifted voice, 1 for unison alone
         bool audioHarmJumpHoldActive = false;
@@ -210,8 +211,6 @@ public:
     // 2.2: seconds spent in the audio harmonizer since prepare() (the performance view's CPU
     // figures); two clock reads per hop while it runs
     double harmonizerSeconds() const noexcept                { return harmonizerSec; }
-    /** 2.2 beta: the double-string analysis (for tests and tools). */
-    const DoubleString& doubleString() const noexcept        { return doubles; }
     /** 2.3: the open-string bleed suppression (Settings::bleedSuppression; for tests and tools). */
     const BleedGuard& bleedGuard() const noexcept            { return bleed; }
     /** 2.4: the intonation meter (for tests and tools). */
@@ -233,8 +232,6 @@ private:
     void fillChordMeter() noexcept;
     void pushTrace (const PitchDetector::Result& r, const NoteTracker::Input& in, float levelDb);
     void tuneHop (const Settings& s, bool voiced, float pitch, float levelDb) noexcept;   // 2.4
-    // 2.2 beta: the second string, after the output stage (DoubleString)
-    void doubleHop (const Settings& s);
     // 2.4: Auto-Scale. It hears the tracker's notes before the key filter; the output stage (and
     // through its chord the audio voices) gets the key it found as keyRoot / scaleMode.
     void autoScaleHop (const Settings& s, float levelDb) noexcept;
@@ -243,7 +240,7 @@ private:
     AutoScale autoKey;
     Settings keyedSettings;
     bool autoOn = false;
-    bool autoChosen = false, autoWasChosen = false;   // the user's choice (double-string mode switches it off for a while)
+    bool autoChosen = false, autoWasChosen = false;   // the user's choice
     int  autoStartRoot = -1, autoStartMode = -1;   // the start key it began from
 
     double fsIn = 48000.0, fs = 48000.0;
@@ -275,7 +272,7 @@ private:
     unsigned frozenTakes = 0;        // OutputStage::freezeTakes() at the last frame
     bool takePending = false;        // 2.3: a take of the stage not yet looped (waits while the tracker holds a leap)
     bool stageWasFrozen = false;     // 2.3: OutputStage::harmonyFrozen() at the last frame
-    bool heldMute = false;           // 2.3: "Ganz sicher" muted the note when the tracker let it go (certainMutes)
+    bool heldMute = false;           // 2.3: "Ganz sicher" muted the note when the tracker let it go
     unsigned refreezes = 0;          // Harmonizer::Frame::refreeze
     MidiEventList hopEvents;      // what the tracker produced in one hop
     MpeOutput mpeOutput;
@@ -300,14 +297,6 @@ private:
     uint32_t lastRevoices = 0;       // OutputStage::revoiceCount() at the last harmonizer frame
     double harmonizerSec = 0.0;      // 2.2: harmonizerSeconds()
 
-    // 2.2 beta: two strings at once (Settings::doubleString); nothing of it runs while that is off
-    DoubleString doubles;
-    long long doubleLastHop = -2;    // the last hop the analysis ran in (a gap resets it)
-    long long doubleNoteHop = 0, doubleSettleHops = 150;   // since when the tracker holds doubleNote
-    int doubleNote = -1;
-    OctaveShifter octaves;           // the audio voices in that mode: whole octaves of everything played
-    bool octaveOn = false;
-
     // 2.2: the notes the audio voices aim at: the stage's chord, taken at once (it holds through the
     // jump guard and, with Settings::glissLock, through a slide: OutputStage::harmonyHeld(), the one
     // hold decision for MIDI and audio). trackSlide only finds where the pitch rests (vibrato).
@@ -315,11 +304,11 @@ private:
     void  trackSlide (float pitch, bool restart) noexcept;
     void  fillAudioMeter (bool audio) noexcept;
     void  fillOutputMeter (const Settings& s) noexcept;   // 2.3: midiOut, audioOut, silentWhy
-    void  tapHop (const Settings& s, int offset, bool audio, bool octaveAudio) noexcept;   // 2.3: the diagnosis recording
+    void  tapHop (const Settings& s, int offset, bool audio) noexcept;   // 2.3: the diagnosis recording
     HopTap* hopTap = nullptr;                             // 2.3
     // 2.4: the audio voices and the dry violin through the piezo EQ (in chunks of eqBuffer); the detection
     // keeps the raw input. toneEst follows the raw input while the audio harmonizer runs.
-    void  renderVoices (bool octaveAudio, const float* input, float* left, float* right, int offset,
+    void  renderVoices (const float* input, float* left, float* right, int offset,
                         int numSamples, const Settings& s, AudioBuses* buses) noexcept;
     // The rack sees only the wet buses. Its two inputs and both dry taps
     // are independent of any physical device routing.
@@ -327,8 +316,11 @@ private:
                     int count, const Settings& s, AudioBuses* buses) noexcept;
     FxRack rack;
     Biquad soloCut;
+    SoloFreeze soloHold;
+    float soloCutMix = 1;
     std::vector<float> soloL, soloR, harmL, harmR;
     float soloLevel = 1, soloHz = 0, soloMix = 0, harmonyMix = 0, soloMonitor = 0;
+    float soloReturn = 1;   // phase guard after the rack, including delay and hall tails
     float soloPitch = 60.0f;
     bool splitOutput = false, firstMix = true;
     StringToneEstimator toneEst;
@@ -346,22 +338,15 @@ private:
     bool  sliding = false, glissLocked = false;
     float lockBend = 0.0f;
     float vibWeight = 0.0f;                  // 2.2: share of the coupled vibrato while locked (0 while sliding)
-    // 2.2: switching double-string mode while the audio harmony sounds: the outgoing processor plays
-    // on for a short crossfade (no click); its output goes through these buffers (allocated in prepare)
     // 2.3: the input pitch the audio voices are measured from (AudioPitchGuard), the pitch smoothing
     // of their correction (Settings::harmonyPitchSmoothing) and "Ganz sicher" (CertainGate)
     void  updateCertainGate (const Settings& s) noexcept;
-    bool  certainMutes (const Settings& s) const noexcept;   // 2.3: Double-String octave voices under "Ganz sicher"
     NoteTracker::Input hopInput;             // the detector's estimate at the last hop
     AudioPitchGuard heardGuard;
     float corrSmooth = 0.0f;
     bool  corrValid = false;
     CertainGate certain;
     bool  certainGating = false;             // the timeline's Silent::uncertain
-    std::vector<float> fadeL, fadeR;
-    int  modeFadePos = 0, modeFadeLen = 0;   // modeFadePos < modeFadeLen: a crossfade runs
-    bool fadeFromOctaves = false;            // the outgoing processor: OctaveShifter (else Harmonizer)
-
     // 2.2: the MIDI outputs (Settings::midiMain "MIDI-Hauptstimme", midiHarmony "MIDI-Harmonien").
     // At the end of process() (and shutdown()) the events of a switched-off output are dropped:
     //  - main voice: midiChannel; with mpe channel 1 and every member channel except the harmony
@@ -380,7 +365,7 @@ private:
     bool  midiChannelOn (const Settings& s, int channel, bool mainOn, bool harmonyOn) const noexcept;
     void  midiOutputsReset() noexcept;
     static constexpr int kOutCtl = 122;          // controllers 0..119, then channel pressure, then bend
-    uint8_t outNote[16][128] = {};               // who made a note sound at the receiver: 0 none, 1 main, 2 harmony
+    uint8_t outNote[16][128] = {};               // 0 none, 1 main, 2 chord
     uint8_t outCompanion[16][128] = {};          // one-based voice index at note-on
     unsigned mutedVoices = 0;
     int16_t outWant[16][kOutCtl] = {};           // the last value the engine produced, -1 none

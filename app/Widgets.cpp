@@ -97,7 +97,7 @@ namespace
 
     const char* const kNoteTip =
         "Die gespielte Note: orange, solange MIDI gesendet wird, gr\xc3\xbcn, solange nur der Audio-Harmonizer "
-        "spielt, grau, wenn sie nur geh\xc3\xb6rt wird. Rechts daneben, solange Harmonien klingen, der Akkord, den "
+        "spielt, grau, wenn sie nur geh\xc3\xb6rt wird. Rechts daneben, solange Akkorde klingen, der Akkord, den "
         "alle klingenden T\xc3\xb6ne zusammen bilden, und darunter seine einzelnen T\xc3\xb6ne. Darunter die "
         "Stimmung von \xe2\x88\x92" "50 bis +50 Cent und die Frequenz oder, eingeblendet, die Intonationsanzeige (dann ist "
         "die Note ihr Zielton), ganz unten, was gerade hinausgeht.";
@@ -113,8 +113,8 @@ namespace
         "solange MIDI gesendet wird, gr\xc3\xbcn, solange der Audio-Harmonizer spielt (beides zugleich: oben orange, "
         "unten gr\xc3\xbcn), rot, wo der Pegel \xc3\xbc" "ber der In-Schwelle liegt, aber nichts erklingt; dort steht, "
         "wenn Platz ist, der Grund (kein Ton, Sprung, Tonart, unsicher). In Pausen unter der "
-        "In-Schwelle bleibt er neutral. Orange Balken: die MIDI-Noten, kr\xc3\xa4" "ftig die Hauptnote mit ihrem Namen "
-        "(mit Double-String zwei Balken), heller die Harmonien auf dem Harmonie-Kanal. Gr\xc3\xbcne Balken: die "
+        "In-Schwelle bleibt er neutral. Orange Balken: die MIDI-Noten, kr\xc3\xa4" "ftig die Hauptnote mit ihrem Namen"
+        ", heller die Akkorde auf dem Akkordkanal. Gr\xc3\xbcne Balken: die "
         "Stimmen des Audio-Harmonizers. Ein grauer Balken ist die erkannte Note, solange die MIDI-Hauptstimme nicht "
         "sendet. Gestrichelte Balken zeigen, wo der Sprungschutz (\xe2\x80\x9eSprung\xe2\x80\x9c) oder die "
         "Glissando-Sperre (\xe2\x80\x9eGliss\xe2\x80\x9c) etwas zur\xc3\xbc" "ckgehalten hat.";
@@ -225,7 +225,6 @@ std::vector<int> soundingNotes (const LiveFrame& f)
     if (f.active)
     {
         add (f.note);
-        add (f.note2);
     }
     add (f.frozenNote);
     for (int i = 0; i < juce::jmin (f.triadCount, vm::scale::kMaxVoices); ++i)
@@ -840,16 +839,6 @@ void LiveDisplay::paintNote (juce::Graphics& g, juce::Rectangle<float> r)
         g.drawSingleLineText (octave, juce::roundToInt (r.getX() + wBig + 1.0f), juce::roundToInt (baseline));
         noteRight = r.getX() + wBig + 1.0f + juce::GlyphArrangement::getStringWidth (small, octave);
 
-        // 2.3: Double-String: the second note sent, beside the first ("+ D4"), so a double stop is seen at once
-        if (f.active && f.note2 >= 0 && f.note2 != shown)
-        {
-            const auto second = font (36.0f);
-            const auto text2 = "+ " + noteName (f.note2);
-            g.setColour (colour::crimson);
-            g.setFont (second);
-            g.drawSingleLineText (text2, juce::roundToInt (noteRight + 10.0f), juce::roundToInt (baseline));
-            noteRight += 10.0f + juce::GlyphArrangement::getStringWidth (second, text2);
-        }
     }
 
     // 2.2: the chord all sounding notes form, large, with its notes under it
@@ -910,7 +899,6 @@ void LiveDisplay::paintNote (juce::Graphics& g, juce::Rectangle<float> r)
     g.setColour (f.active || f.frozenNote >= 0 ? colour::secondary : colour::tertiary);
     g.drawText (f.frozenNote >= 0 ? text ("Solo eingefroren: ") + noteName (f.frozenNote)
                 : ! f.active      ? text ("Keine MIDI-Note")
-                : f.note2 >= 0    ? text ("MIDI-Noten ") + juce::String (f.note) + " + " + juce::String (f.note2)   // 2.2: double-string
                                   : text ("MIDI-Note ") + juce::String (f.note) + (f.held ? text (", gehalten") : juce::String()),
                 out, juce::Justification::centredLeft);
 
@@ -921,7 +909,7 @@ void LiveDisplay::paintNote (juce::Graphics& g, juce::Rectangle<float> r)
         while (length < (int) sizeof (f.chord) && f.chord[length] != 0)
             ++length;
         const auto symbol = juce::String::fromUTF8 (f.chord, length);
-        juce::String line = text (f.harmonyFrozen ? "Harmonie eingefroren" : "Harmonie");
+        juce::String line = text (f.harmonyFrozen ? "Akkorde eingefroren" : "Akkorde");
         if (symbol.isNotEmpty())
             line << text (" \xc2\xb7 Akkord extern ") << symbol;
         if (f.audioVoiceCount > 0)
@@ -931,16 +919,16 @@ void LiveDisplay::paintNote (juce::Graphics& g, juce::Rectangle<float> r)
     }
     else if (f.triadCount > 0)
     {
-        // with external chords the chord symbol: "Harmonie Am7: A4 C5 E5"
+        // with external chords the chord symbol: "Akkorde Am7: A4 C5 E5"
         int length = 0;
         while (length < (int) sizeof (f.chord) && f.chord[length] != 0)
             ++length;
         const auto symbol = juce::String::fromUTF8 (f.chord, length);
         juce::String line;
         if (symbol.isEmpty())
-            line = text (f.harmonyFrozen ? "Harmonie eingefroren:" : "Harmonie");
+            line = text (f.harmonyFrozen ? "Akkorde eingefroren:" : "Akkorde");
         else
-            line = f.harmonyFrozen ? text ("Harmonie eingefroren (") + symbol + "):" : text ("Harmonie ") + symbol + ":";
+            line = f.harmonyFrozen ? text ("Akkorde eingefroren (") + symbol + "):" : text ("Akkorde ") + symbol + ":";
         for (int i = 0; i < juce::jmin (f.triadCount, vm::scale::kMaxVoices); ++i)
             line << " " << noteName (f.triad[i]);
         g.setColour (colour::secondary);
@@ -1273,7 +1261,6 @@ void LiveDisplay::paintPitch (juce::Graphics& g, const Layout& l)
     }
 
     juce::Path raw;
-    for (int which = 0; which < 2; ++which)
     {
         std::vector<juce::Point<float>> points;
         points.reserve ((size_t) frameSpan + 2);
@@ -1286,7 +1273,7 @@ void LiveDisplay::paintPitch (juce::Graphics& g, const Layout& l)
         for (int age = frameSpan; age >= 0; --age)
         {
             const auto& f = frameAt (age);
-            const float p = which == 0 ? f.pitch : (f.note2 >= 0 ? f.pitch2 : 0.0f);
+            const float p = f.pitch;
             if (! f.heard || p <= 0.0f)
             {
                 flush();
@@ -1377,7 +1364,6 @@ void LiveDisplay::paintVoices (juce::Graphics& g, const Layout& l, bool onMainRo
         if (f.active)
         {
             put (s.main, f.note);
-            put (s.main, f.note2);
         }
         any = any || f.triadCount > 0 || f.audioVoiceCount > 0;
     }
@@ -1466,7 +1452,7 @@ void LiveDisplay::paintVoices (juce::Graphics& g, const Layout& l, bool onMainRo
 void LiveDisplay::paintMainNotes (juce::Graphics& g, const Layout& l)
 {
     // 2.2: the note(s) of the main voice as strong bars; where a bar begins inside the view, its name
-    // ("A4") at its start. With double-string a second bar for the second note. 2.3: orange while they
+    // ("A4") at its start. 2.3: orange while they
     // go out as MIDI ("MIDI-Hauptstimme"), a dim grey bar while they are only tracked.
     const auto plot = l.pitch;
     const float span = spanSemitones();
@@ -1481,13 +1467,12 @@ void LiveDisplay::paintMainNotes (juce::Graphics& g, const Layout& l)
     g.reduceClipRegion (plot.toNearestInt());
     const auto labelFont = font (juce::jlimit (9.0f, 11.0f, barH - 2.0f), true);
 
-    for (int which = 0; which < 2; ++which)
     {
         // 2.3: the note and whether it goes out, as note * 2 + out, -1 for none
-        const auto noteAt = [this, which] (int age)
+        const auto noteAt = [this] (int age)
         {
             const auto& f = frameAt (age);
-            const int n = f.active ? (which == 0 ? f.note : f.note2) : -1;
+            const int n = f.active ? f.note : -1;
             return n >= 0 ? n * 2 + (f.mainOut ? 1 : 0) : -1;
         };
 

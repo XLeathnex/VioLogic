@@ -111,6 +111,52 @@ inline void buses()
             const double ratio = ofRms (quiet.l[bus], hz, .2, .5) / ofRms (a.l[bus], hz, .2, .5);
             check (std::abs (ratio - .5) < .02, "string level on bus %d at %d Hz, ratio %.5f", bus, hz, ratio);
         }
+        // Each switch must neutralise its complete curve without erasing any
+        // anchors, changing the other two curves, or leaking into MIDI.
+        b = s;
+        b.formantCurve = vm::curve::flat (1);
+        b.formantEnabled = false;
+        auto reference = s;
+        reference.formantCurve = vm::curve::flat (0);
+        const auto noBody = render (sig, b);
+        const auto plain = render (sig, reference);
+        check (noBody.l[2] == plain.l[2] && noBody.r[2] == plain.r[2] && noBody.l[1] == plain.l[1]
+               && matching (noBody, plain), "3.1: bypassing formants uses the shifted body at %d Hz", hz);
+
+        b = s;
+        b.levelCurveEnabled = false;
+        b.harmonyLevelCurve = vm::curve::flat (-15.0f);
+        const auto noLevel = render (sig, b);
+        const auto standard = render (sig, s);
+        check (noLevel.l[1] == standard.l[1] && noLevel.l[2] == standard.l[2] && matching (noLevel, standard),
+               "3.1: string level bypass is unity on both wet paths at %d Hz", hz);
+
+        b = s;
+        b.hiCutEnabled = false;
+        const auto open = render (sig, b);
+        b.hiCutCurve = vm::curve::flat (1200);
+        const auto stillOpen = render (sig, b);
+        check (open.l[0] == standard.l[0] && open.l[1] != standard.l[1] && open.l[2] != standard.l[2]
+               && open.l[1] == stillOpen.l[1] && open.l[2] == stillOpen.l[2] && matching (open, standard),
+               "3.1: High Cut bypass is independent of every cutoff and spares Solo Dry at %d Hz", hz);
+
+        const auto toggled = render (sig, s, true, [] (vm::Settings& live, double t)
+        {
+            live.formantEnabled = live.hiCutEnabled = live.levelCurveEnabled = t < 0.18 || t >= 0.35;
+        });
+        check (toggled.allocations == 0 && matching (toggled, standard) && toggled.l[0] == standard.l[0]
+               && std::all_of (toggled.l[4].begin(), toggled.l[4].end(), [] (float v) { return std::isfinite (v); }),
+               "3.1: switching all curves live is finite and allocation-free at %d Hz", hz);
+
+        auto stopped = sig;
+        std::fill (stopped.samples.begin() + hz / 4, stopped.samples.end(), 0.0f);
+        const auto resumed = render (stopped, s, true, [] (vm::Settings& live, double t)
+        {
+            live.hiCutEnabled = t < 0.18 || t >= 0.4;
+        });
+        check (ofRms (resumed.l[1], hz, .39, .49) < 1e-10,
+               "3.1: high cut resumes in silence without replaying the old bow at %d Hz", hz);
+
         b = s;
         b.audioHarmony = false;
         const auto solo = render (sig, b);
@@ -202,7 +248,7 @@ inline void comparison()
         s.rootInHarmony = false;
         for (bool octave : { false, true })
         {
-            s.doubleString = octave;
+            if (octave) s.voicing = 10;
             s.harmonizerB = false;
             const auto original = render (sig, s);
             s.harmonizerB = true;

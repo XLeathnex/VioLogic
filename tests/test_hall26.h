@@ -182,7 +182,7 @@ inline void hall26Offset()
         const double phase = i * 6.28318530718 * 220.0 / fs;
         signal[(size_t) i] = (float) (0.08 * std::sin (phase) + 0.04 * std::sin (2 * phase));
     }
-    for (bool octave : { false, true })
+    for (bool revised : { false, true })
     {
         const auto render = [&] (float offset, bool root, bool freeze, bool loud)
         {
@@ -194,8 +194,8 @@ inline void hall26Offset()
                 s.harmonyLevelCurve = vm::curve::flat (12);
             }
             vm::Harmonizer h;
-            vm::OctaveShifter o;
-            if (octave) o.prepare (fs); else h.prepare (fs);
+            s.harmonizerB = revised;
+            h.prepare (fs);
             std::vector<float> y (frames);
             float right[64];
             for (int i = 0; i < frames; i += 64)
@@ -203,13 +203,6 @@ inline void hall26Offset()
                 // Move the knob while the chord is already sounding or held.
                 s.harmonyOffset = i >= 28032 ? offset : 0;
                 const bool held = freeze && i >= fs / 2;
-                if (octave)
-                {
-                    o.setState (root ? 0u : 4u, root, true, 57);
-                    o.setFrozen (held);
-                    o.process (signal.data() + i, y.data() + i, right, 64, s);
-                }
-                else
                 {
                     auto f = hzFrame (true, fs / 220.0, { root ? 0.0f : 12.0f }, held);
                     if (root && ! held)
@@ -229,9 +222,9 @@ inline void hall26Offset()
                 {
                     const double base = render (0, root, freeze, loud), half = render (-0.5f, root, freeze, loud);
                     check (base > (loud ? 0.1 : 0.001) && std::abs (half / base - (root ? 1 : 0.5)) < 0.001,
-                           "live offset gain %.4f, octave %d root %d freeze %d loud %d", half / base, octave, root, freeze, loud);
+                           "live offset gain %.4f, revised %d root %d freeze %d loud %d", half / base, revised, root, freeze, loud);
                     if (loud && ! freeze)
-                        info ("offset in limiter, octave %d root %d: %.5f -> %.5f RMS", octave, root, base, half);
+                        info ("offset in limiter, revised %d root %d: %.5f -> %.5f RMS", revised, root, base, half);
                 }
     }
 }
@@ -249,7 +242,7 @@ inline void hall27Routing()
     check (! bus.configure (s), "MIDI-only Hall must bypass audio");
     s.fxMidiSolo = s.fxMidiHarmony = false;
     s.fxAudioSolo = true;
-    for (bool octave : { false, true })
+    for (bool revised : { false, true })
         for (bool harmonizer : { false, true })
         {
             // No pitch or chord, muted harmony input. Only the solo send
@@ -257,20 +250,19 @@ inline void hall27Routing()
             s.audioHarmony = harmonizer;
             s.harmonyGainDb = -60;
             vm::Harmonizer h;
-            vm::OctaveShifter o;
-            if (octave) o.prepare (48000); else h.prepare (48000);
+            s.harmonizerB = revised;
+            h.prepare (48000);
             float silent[64] {}, dry[64] {}, l[64], r[64];
             double leak = 0, tail = 0;
             for (int i = 0; i < 48000; i += 64)
             {
                 for (int j = 0; j < 64; ++j)
                     dry[j] = i < 1920 ? (float) (0.1 * std::sin (0.045 * (i + j))) : 0;
-                if (octave) o.process (silent, l, r, 64, s, dry);
-                else h.process (silent, l, r, 64, s, dry);
+                h.process (silent, l, r, 64, s, dry);
                 for (int j = 0; j < 64; ++j)
                     (i < 2400 ? leak : tail) += l[j] * l[j] + r[j] * r[j];
             }
-            check (leak == 0 && tail > 0.001, "solo send, octave %d harmonizer %d: direct %.5f tail %.5f", octave, harmonizer, leak, tail);
+            check (leak == 0 && tail > 0.001, "solo send, revised %d harmonizer %d: direct %.5f tail %.5f", revised, harmonizer, leak, tail);
         }
 
     // Selecting both destinations must not feed a live root twice.
