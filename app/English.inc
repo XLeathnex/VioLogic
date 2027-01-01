@@ -114,7 +114,7 @@
 { "An – sobald die Kamera läuft, wird der Sticker gesucht", "On – tracking starts when the camera turns on" },
 { "An: Der Bericht bleibt auf dem Schreibtisch, auch wenn du abbrichst. Aus: „Abbrechen“ legt ihn in den Papierkorb.", "When enabled, the report stays on your Desktop even if you cancel. When disabled, canceling moves it to the Trash." },
 { "An: Ein Preset-Wechsel geht auch als Program Change hinaus (Preset 001 = Program 0), auf dem Kanal von „Presets per Program Change“, sonst auf Kanal 1. Ein Wechsel, der selbst per Program Change kam, wird nicht zurückgeschickt.", "When enabled, switching presets also sends a MIDI Program Change (preset 001 = program 0). VioLogic uses the preset recall channel if set, otherwise channel 1. Incoming Program Changes are never sent back." },
-{ "An: Zu Beginn jedes Schritts spielt VioLogic einmal über den Hauptausgang vor, wie der Schritt klingen soll – passend zur Saitenzahl, zu den Tönen und zur Spielweise. Die Aufnahme beginnt erst danach.", "When enabled, VioLogic plays one example through the main output before recording each step. The example matches your string count, notes and playing technique." },
+{ "Vor jedem Schritt erklingt ein passendes Hörbeispiel. Danach beginnt die Aufnahme. Bei aktiver Ausgangsmatrix hörst du das Beispiel nur über die Ausgänge von Solo Wet.", "Before each step, VioLogic plays an example, then starts recording. With the output matrix enabled, examples play only on the Solo Wet outputs." },
 { "Analysefenster", "Analysis window" },
 { "Andere Programme (Summe)", "Other apps (total)" },
 { "Angehalten · Erkennung aus", "Stopped · Detection off" },

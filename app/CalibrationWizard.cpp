@@ -100,8 +100,7 @@ namespace
         "Papierkorb.";
     const char* const kRevealTip = "Zeigt den Diagnose-Ordner im Finder.";
     const char* const kExamplesTip =
-        "An: Zu Beginn jedes Schritts spielt VioLogic einmal \xc3\xbc" "ber den Hauptausgang vor, wie der Schritt klingen soll "
-        "\xe2\x80\x93 passend zur Saitenzahl, zu den T\xc3\xb6nen und zur Spielweise. Die Aufnahme beginnt erst danach.";
+        "Vor jedem Schritt erklingt ein passendes Hörbeispiel. Danach beginnt die Aufnahme. Bei aktiver Ausgangsmatrix hörst du das Beispiel nur über die Ausgänge von Solo Wet.";
     const char* const kExampleTip =
         "Spielt das H\xc3\xb6rbeispiel dieses Schritts noch einmal vor. Die Aufnahme dieser Saite beginnt danach von vorn.";
     const char* const kMeterTip =

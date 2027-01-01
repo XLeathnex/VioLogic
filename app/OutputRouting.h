@@ -109,6 +109,8 @@ class BusMixer
 {
 public:
     void prepare (double rate, uint32_t activeMask) noexcept;
+    // Calibration uses only the Solo Wet destinations in multi-output mode.
+    std::array<float*, 2> exampleOutputs (const Matrix& assignment, float* const* outputs, int count) const noexcept;
     void mix (const Matrix& assignment, const float* const* sources, float* const* outputs,
               int count, int start, int n) noexcept;
 private:

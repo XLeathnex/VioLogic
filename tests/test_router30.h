@@ -74,6 +74,25 @@ inline void routing30Mixer()
     }
     clear();
     mixer.prepare (44100, (1u << 3) | (1u << 8) | (1u << 15));
+    // Calibration must not leak onto unassigned hardware or double a mono send.
+    const auto checkExample = [&] (int l, int r, int count, float* expectedL, float* expectedR)
+    {
+        m.channels = { 4, 9, l, r, 4, 16, 9, 16 };
+        const auto example = mixer.exampleOutputs (m, dest, count);
+        check (example[0] == expectedL && example[1] == expectedR,
+               "3.0: calibration follows only Solo Wet %d/%d (%d buffers)", l, r, count);
+    };
+    checkExample (0, 0, 3, nullptr, nullptr);
+    checkExample (1, 2, 3, nullptr, nullptr);
+    checkExample (9, 16, 3, dest[1], dest[2]);
+    checkExample (16, 9, 3, dest[2], dest[1]);
+    checkExample (9, 9, 3, dest[1], nullptr);
+    checkExample (0, 16, 3, dest[2], nullptr);
+    checkExample (9, 16, 2, dest[1], nullptr);
+    checkExample (16, 16, 2, nullptr, nullptr);
+    dest[1] = nullptr;
+    checkExample (9, 16, 3, dest[2], nullptr);
+    clear();
     m.channels = { 4, 4, 0, 0, 9, 16, 9, 1 };
     mixer.mix (m, src, dest, 3, 0, n);
     check (std::abs (dest[0][0] - .09375f) < 1e-6f && std::abs (dest[1][0] - .75f) < 1e-6f

@@ -60,7 +60,7 @@ public:
         float audioVoice[vm::scale::kMaxVoices] = {};   ///< their pitches, fractional MIDI notes
         // --- 2.2
         bool  harmonyClip = false;   ///< the harmonizer's input (after its trim) clipped since the last snapshot
-        bool  hasOutput = false;     ///< 2.2: the device has an active output channel (the calibration's examples)
+        bool  hasOutput = false;     ///< 2.2: a destination is available for calibration examples
         // --- 2.3: the timeline's layers, each since the last snapshot
         bool  midiOut = false;       ///< MIDI was sent
         bool  audioOut = false;      ///< the audio harmonizer played
@@ -176,11 +176,11 @@ public:
     std::atomic<uint64_t>& bowCueSlot() noexcept   { return bowCue; }
 
     //==========================================================================
-    // 2.2: a one-shot sound on the main output (the calibration's examples)
+    // 2.2: calibration examples on the main pair or, with the matrix, Solo Wet
 
     /** The longest one-shot in samples (about 5 s at 192 kHz); longer sounds are cut. */
     static constexpr int kOneShotMax = 1 << 20;
-    /** Message thread: plays these samples (mono) once over the main output, mixed in after the
+    /** Message thread: plays these samples (mono) once over the example output, mixed in after the
         engine, whether the harmonizer is on or not. A sound still playing stops first. The samples
         are copied into a buffer the host keeps (allocated at the first call). */
     void playOneShot (const float* samples, int count);
@@ -271,7 +271,7 @@ private:
     std::atomic<const float*> shotData { nullptr };
     std::atomic<int> shotLength { 0 }, shotPos { 0 };
     std::atomic<bool> shotReading { false };       // the audio thread is inside its mix
-    std::atomic<bool> mHasOutput { false };        // 2.2: the callback has an output channel
+    std::atomic<bool> mHasOutput { false };        // 2.2: the example has an assigned output
     void mixOneShot (float* left, float* right, int numSamples) noexcept;
 
     // meters (2.1)

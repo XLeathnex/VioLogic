@@ -57,6 +57,9 @@ Einzelkanäle zuweisen. Ein ausgeschalteter Kanal bleibt stumm.
 | Harmonie Dry | 5 und 6 | Summe der Stimmen einschließlich Formanten und Klangformung, vor den vier freien Plätzen. |
 | Harmonie Wet | 7 und 8 | Summe der Stimmen nach allen auf AH geschalteten Effekten. |
 
+Beim Einmessen hörst du die Beispiele bei aktiver Matrix nur über die Ausgänge von
+**Solo Wet**. Ist dort kein verfügbarer Kanal zugewiesen, beginnt die Aufnahme ohne Beispiel.
+
 Wenn beide Seiten eines Busses denselben Kanal belegen, bildet VioLogic daraus Mono.
 Wenn mehrere Busse einen Kanal verwenden, erscheint ein Hinweis und die Signale werden
 addiert. Bei parallelen Dry- und Wet-Wegen auf demselben Lautsprecher auf Pegel und
@@ -66,30 +69,24 @@ Bedarf die Funktion des separaten VMP-Direktsignals.
 
 ### Sprache und Ansicht
 
-Die Schaltfläche **DE** wechselt zu Englisch. **EN** führt zurück zur deutschen
-Oberfläche. Die gewählte Sprache, der Darstellungsstil und die Ausgangsmatrix gehören
-zu den globalen Einstellungen. Das Laden eines Sound-Presets lässt sie unverändert.
-**Klassisch Pur** ist die Standardansicht. Die Schaltfläche unten schaltet zwischen der
-flachen Darstellung und der stärker hervorgehobenen Auswahl von **Klassisch** um.
+**DE** wechselt zu Englisch, **EN** zurück zu Deutsch. Unten wechselst du zwischen
+der Standardansicht **Klassisch Pur** und **Klassisch** mit stärkerer Hervorhebung.
+Sprache, Ansicht und Ausgangsmatrix bleiben beim Laden eines Sound-Presets erhalten.
 
 ### Prüfung der Version
 
-Die 274 Kerntestgruppen umfassen die Erkennung, den Klangvergleich und die
-Effektverarbeitung. Eigene Tests prüfen Pegel, Filter und die Ausgangsmatrix mit
-Kanalnummern bis 16. Der Selbsttest der App kontrolliert unter anderem die getrennten
-Schalter, die Sicherung der Ausgangskanäle und den Wechsel zwischen den Effekt-Presets.
-Die Layoutprüfung läuft über alle sechs Bereiche. Eine Prüfung mit dem Instrument und
-dem konkreten Audio-Interface bleibt sinnvoll.
+274 Kerntestgruppen prüfen unter anderem Erkennung, Klang, Pegel, Filter, Effekte und
+die Matrix bis Kanal 16. Der Selbsttest prüft Schalter, gespeicherte Ausgänge und
+Effekt-Presets. Die Layoutprüfung umfasst alle sechs Bereiche. Prüfe vor dem Auftritt
+das Zusammenspiel von Instrument und Audio-Interface.
 
 ### Bedienkonzept und technische Umsetzung
 
-`Studio` ordnet die vorhandenen Regler den sechs Bereichen zu. Ihre Zustände und
-MIDI-Bindungen liegen weiter in `MainComponent`. `RackPanel` bearbeitet eine Kopie
-des jeweiligen Platzes und übergibt die Änderung über den bisherigen Einstellungsweg.
-`BusPanel` sichert die Verdrahtung unabhängig davon in `SettingsStore`. Die
-Audioverarbeitung liest die Kanalzuordnung als einen atomaren Wert. `BusMixer` übersetzt
-die physischen Kanalnummern in die aktiven Ausgabepuffer. Beim Umlegen der Kanäle
-blendet er in sieben Millisekunden zur neuen Zuordnung über.
+`Studio` verteilt die Regler auf sechs Bereiche. Zustände und MIDI-Bindungen bleiben
+in `MainComponent`. `RackPanel` bearbeitet eine Kopie des gewählten Platzes.
+`BusPanel` sichert die Kanäle in `SettingsStore`. `BusMixer` liest die Zuordnung als
+atomaren Wert, ordnet den physischen Kanälen die aktiven Ausgabepuffer zu und
+blendet in sieben Millisekunden zur neuen Zuordnung über.
 
 Die Anordnung folgt den Hinweisen von Apple zu
 [macOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos)

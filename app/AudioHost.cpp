@@ -418,9 +418,11 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
     }
     capCounter += numSamples;
 
-    // 2.2: the calibration's example, on top of whatever the engine put out
-    mixOneShot (firstOut, secondOut, numSamples);
-    mHasOutput.store (firstOut != nullptr);
+    // Opening all hardware channels for the matrix must not send examples to an unused pair.
+    const auto example = buses.enabled ? busMixer.exampleOutputs (buses, outputChannelData, numOutputChannels)
+                                       : std::array<float*, 2> { firstOut, secondOut };
+    mixOneShot (example[0], example[1], numSamples);
+    mHasOutput.store (example[0] != nullptr);
 
     mInputRms.store (std::isfinite (energy) && numSamples > 0 ? (float) std::sqrt (energy / numSamples) : 0);
     if (peak > mInputPeak.load())
@@ -546,8 +548,15 @@ void AudioHost::stopOneShot() noexcept
 void AudioHost::mixOneShot (float* left, float* right, int numSamples) noexcept
 {
     shotReading.store (true);
-    if (const float* data = shotData.load(); data != nullptr && left != nullptr)
+    if (const float* data = shotData.load())
     {
+        if (! left)
+        {
+            // A disconnected example must not resume later on a new assignment.
+            shotData.compare_exchange_strong (data, nullptr);
+            shotReading.store (false);
+            return;
+        }
         const int pos = shotPos.load (std::memory_order_relaxed);
         const int n = std::max (0, std::min (numSamples, shotLength.load (std::memory_order_relaxed) - pos));
         if (right != nullptr)

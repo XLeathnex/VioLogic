@@ -218,6 +218,21 @@ void BusMixer::prepare (double rate, uint32_t mask) noexcept
     fresh = true;
 }
 
+std::array<float*, 2> BusMixer::exampleOutputs (const Matrix& m, float* const* out, int count) const noexcept
+{
+    const auto channel = [&] (int number) -> float*
+    {
+        if (! out || number < 1 || number > 16) return nullptr;
+        const int dest = index[number - 1];
+        return dest >= 0 && dest < count ? out[dest] : nullptr;
+    };
+    float* left = channel (m.channels[2]);
+    float* right = channel (m.channels[3]);
+    // The example is mono. Mix it once, even if both sides share one channel.
+    if (! left) return { right, nullptr };
+    return { left, left == right ? nullptr : right };
+}
+
 void BusMixer::mix (const Matrix& m, const float* const* src, float* const* out,
                     int count, int start, int n) noexcept
 {

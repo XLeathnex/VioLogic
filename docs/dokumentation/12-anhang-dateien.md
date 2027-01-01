@@ -74,14 +74,14 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | Datei | Zeilen | Kopfkommentar der Datei (Original, gekürzt) |
 |--------------|----|-------------------------------|
 | `AboutPanel.h/cpp` | 282 | The window "Ueber VioLogic" (About): the emblem large, the word mark, the version, what the app does and its earlier names, the licence and the project's address. |
-| `AudioHost.h/cpp` | 959 | Connects the audio interface to the engine and the engine to the virtual MIDI port. |
+| `AudioHost.h/cpp` | 968 | Connects the audio interface to the engine and the engine to the virtual MIDI port. |
 | `AudioHostParts.h` | 133 | The parts of AudioHost that decide something, as plain C++ without JUCE, so the tests can check them (2.1): the chord meter packed into one word, the level's lowest … |
 | `AudioPanel.h/cpp` | 1437 | The audio harmonizer (the harmony voices made from the violin's own sound), the content of its own window "Audio-Harmonizer". |
 | `AutoScalePanel.h/cpp` | 312 | The callout of "Auto-Scale" (2.4, the "..." next to "Harmonie-Quelle" while Auto-Scale is chosen): the confidence threshold, the analysis window, "Lock Scale" and the … |
 | `Brand.h/cpp` | 320 | Name, colours, type and the logo. |
 | `BusPanel.h/cpp` | 231 | BusPanel |
 | `CalibrationSession.h/cpp` | 1685 | One run of the automatic calibration (2.1, "Einmessen"): the state machine behind the wizard, the capture thread that cuts the input into takes, and the analysis and … |
-| `CalibrationWizard.h/cpp` | 1610 | The window of the automatic calibration (2.1, "Einmessen", 760 x 560): the intro (mode, strings), one page per step with the strings, the instruction, the level and … |
+| `CalibrationWizard.h/cpp` | 1609 | The window of the automatic calibration (2.1, "Einmessen", 760 x 560): the intro (mode, strings), one page per step with the strings, the instruction, the level and … |
 | `CameraBow.h/cpp` | 496 | The bow hand (2.1, "Bogenhand-Erkennung"). |
 | `CameraLogic.h/cpp` | 1010 | What the camera's picture means: where the violin scroll is moved to (two axes, like an XY pad), and whether the player nods or shakes the head. |
 | `CameraMarker.h/cpp` | 497 | The colour marker on the violin scroll (2.1): the pipette that learns a sticker's colour from the preview, and the finder that looks for it in every camera frame. |
@@ -107,7 +107,7 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `MappingPanel.h/cpp` | 593 | The MIDI remote page of the settings window: which port the foot controller is on, and which controller or note moves which parameter. |
 | `MidiRemote.h/cpp` | 784 | Remote control: a MIDI input port, one binding per parameter and MIDI learn. |
 | `MidiTxPanel.h/cpp` | 342 | MidiTxPanel |
-| `OutputRouting.h/cpp` | 371 | Where the harmonizer's voices go (2.1): the output device and channel pair chosen in the harmonizer window, the clock hint when input and output are different … |
+| `OutputRouting.h/cpp` | 388 | Where the harmonizer's voices go (2.1): the output device and channel pair chosen in the harmonizer window, the clock hint when input and output are different … |
 | `PadHud.h/cpp` | 303 | A small translucent XY display for the camera's scroll pad: a crosshair with a crimson cursor where the two values stand, and their percentages below. |
 | `Params.h/cpp` | 520 | Every setting that can be changed from outside the window, in one list: the MIDI mapping table shows exactly these, in this order. |
 | `PerformanceView.h/cpp` | 770 | 2.2: the performance view ("Performance-Ansicht"): a calm stage view over the main window. |
@@ -179,7 +179,7 @@ ihres Kopfkommentars im Original. Die Tabelle wurde aus dem Repository erzeugt (
 | `test_octavefreeze22.h` | 230 | Tests for the double-string harmony freeze (OctaveShifter, 2.2 review fixes): the freeze follows the stage (armed before the note, mode switch, panic), a re-freeze … |
 | `test_perf22.h` | 117 | 2.2: real-time efficiency - the detector's cached block correlations and the skipped analysis. |
 | `test_profiles.h` | 567 | tests for the instrument profiles (2.1, core/Profiles.h): the values and their round trip, changes made by another version, the preset rule, "Lowest Latenz", the list … |
-| `test_router30.h` | 167 | test_router30 |
+| `test_router30.h` | 186 | test_router30 |
 | `test_settings21.h` | 393 | tests for the shared model of 2.1: the settings table in the core with its scope column, the text form of the settings, the migration of "Ton halten", the preset … |
 | `test_smart26.h` | 344 | R11: exercise the chord palette at the MIDI boundary and at the audio frame. |
 | `test_sound30.h` | 294 | Fixed harmonizer slot, comparison, split outputs and companion controls. |
